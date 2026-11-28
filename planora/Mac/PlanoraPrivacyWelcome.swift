@@ -124,8 +124,9 @@ final class PlanoraWelcomeWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 
     static func preferredFrame(in available: NSRect) -> NSRect {
-        let scale = max(0.25, min(1, (available.width - 72) / 1024, (available.height - 64) / 768))
-        let size = NSSize(width: (1024 * scale).rounded(.down), height: (768 * scale).rounded(.down))
+        let standard = NSSize(width: 1120, height: 760)
+        let scale = max(0.25, min(1, (available.width - 72) / standard.width, (available.height - 64) / standard.height))
+        let size = NSSize(width: (standard.width * scale).rounded(.down), height: (standard.height * scale).rounded(.down))
         return NSRect(x: (available.midX - size.width / 2).rounded(),
                       y: (available.midY - size.height / 2).rounded(), width: size.width, height: size.height)
     }

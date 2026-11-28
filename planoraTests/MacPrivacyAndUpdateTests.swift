@@ -11,7 +11,7 @@ final class MacPrivacyAndUpdateTests: XCTestCase {
         let window = PlanoraWelcomeWindow(availableFrame: display)
         let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
         XCTAssertTrue(types.allSatisfy { window.standardWindowButton($0)?.isHidden != false })
-        XCTAssertEqual(window.frame.size, NSSize(width: 1024, height: 768))
+        XCTAssertEqual(window.frame.size, NSSize(width: 1120, height: 760))
         XCTAssertTrue(display.contains(window.frame))
         XCTAssertFalse(window.styleMask.contains(.resizable))
         XCTAssertTrue(window.collectionBehavior.contains(.fullScreenNone))
@@ -19,7 +19,7 @@ final class MacPrivacyAndUpdateTests: XCTestCase {
         let smaller = NSRect(x: 0, y: 0, width: 1280, height: 650)
         let frame = PlanoraWelcomeWindow.preferredFrame(in: smaller)
         XCTAssertTrue(smaller.contains(frame))
-        XCTAssertEqual(frame.width / frame.height, 4 / 3.0, accuracy: 0.005)
+        XCTAssertEqual(frame.width / frame.height, 1120 / 760.0, accuracy: 0.005)
     }
 
     func testAgreementRevisionAndWelcomeLayout() throws {
