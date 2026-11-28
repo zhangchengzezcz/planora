@@ -4,7 +4,7 @@ import SwiftUI
 
 enum PlanoraPrivacyConsent {
     static let key = "planora.acceptedPrivacyRevision"
-    static let revision = 1
+    static let revision = 2
 
     static func permitsUse(acceptedRevision: Int) -> Bool { acceptedRevision >= revision }
 
@@ -55,10 +55,7 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
         private func present() {
             guard !dismissed, presentation == nil, let window, let screen = window.screen ?? NSScreen.main else { return }
             mainWindow = window
-            let panel = PlanoraWelcomeWindow(availableFrame: screen.visibleFrame)
-            let hosting = NSHostingController(rootView: wrappedWelcome())
-            hosting.sizingOptions = []
-            panel.contentViewController = hosting
+            let panel = PlanoraWelcomeWindow(availableFrame: screen.visibleFrame, welcome: wrappedWelcome())
             presentation = panel
             panel.makeKeyAndOrderFront(nil)
             window.orderOut(nil)
@@ -66,7 +63,7 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
                 object: NSApp, queue: .main) { [weak panel] _ in
                     MainActor.assumeIsolated {
                         if let panel, let screen = panel.screen ?? NSScreen.main {
-                            panel.setFrame(PlanoraWelcomeWindow.preferredFrame(in: screen.visibleFrame), display: true)
+                            panel.fit(to: screen.visibleFrame)
                         }
                     }
                 }
@@ -74,9 +71,7 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
 
         func update(_ welcome: PlanoraPrivacyWelcome) {
             self.welcome = welcome
-            if let hosting = presentation?.contentViewController as? NSHostingController<PlanoraPrivacyWelcome> {
-                hosting.rootView = wrappedWelcome()
-            }
+            presentation?.update(wrappedWelcome())
         }
 
         private func wrappedWelcome() -> PlanoraPrivacyWelcome {
@@ -102,7 +97,9 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
 }
 
 final class PlanoraWelcomeWindow: NSWindow {
-    init(availableFrame: NSRect) {
+    private var hosting: NSHostingView<PlanoraPrivacyWelcome>?
+
+    init(availableFrame: NSRect, welcome: PlanoraPrivacyWelcome? = nil) {
         let frame = Self.preferredFrame(in: availableFrame)
         super.init(contentRect: frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
@@ -117,11 +114,30 @@ final class PlanoraWelcomeWindow: NSWindow {
             standardWindowButton(type)?.isHidden = true
         }
         backgroundColor = .windowBackgroundColor
-        setFrame(frame, display: false)
+        if let welcome {
+            let view = NSHostingView(rootView: welcome)
+            // The SwiftUI fitting size must not become the startup window size.
+            view.sizingOptions = []
+            view.frame = NSRect(origin: .zero, size: frame.size)
+            view.autoresizingMask = [.width, .height]
+            contentView = view
+            hosting = view
+        }
+        fit(to: availableFrame)
     }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    func update(_ welcome: PlanoraPrivacyWelcome) { hosting?.rootView = welcome }
+
+    func fit(to availableFrame: NSRect) {
+        let frame = Self.preferredFrame(in: availableFrame)
+        contentMinSize = .zero
+        contentMaxSize = frame.size
+        contentMinSize = frame.size
+        setFrame(frame, display: isVisible)
+    }
 
     static func preferredFrame(in available: NSRect) -> NSRect {
         let standard = NSSize(width: 1120, height: 760)
@@ -137,7 +153,10 @@ struct PlanoraPrivacyWelcome: View {
     var onContinue: () -> Void
     var onDecline: () -> Void
     var language = PlanoraLocalization.preferredLocale
+    var isUpgrade = false
     @State private var document: PlanoraAgreementDocument?
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func t(_ en: String, _ zh: String) -> String { PlanoraPrivacyConsent.localized(en, zh, in: language) }
 
@@ -157,27 +176,27 @@ struct PlanoraPrivacyWelcome: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .frame(minWidth: 500, minHeight: 530)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { appeared = true }
         .sheet(item: $document) { PlanoraPrivacyAgreementView(document: $0, language: language) }
     }
 
     private func introduction(headingGap: CGFloat, rowGap: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: headingGap) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Planora 2.0").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Planora 2.1").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("sparkles", t("Planora AI, on this Mac", "端内 Planora AI"),
-                    t("Turn notices into draft tasks, plan your week, and ask about your studies.",
-                      "从通知提取任务草稿、规划一周安排，或向本地学习助手提问。"))
-                feature("flag", t("Automatic task priority", "自动任务优先级"),
-                    t("Local rules and AI assess unfinished tasks. Your manual choices are kept.",
-                      "本地规则与 AI 检查未完成任务，并保留你明确设置的手动优先级。"))
-                feature("arrow.down.circle", t("Resumable downloads", "可续传下载"),
-                    t("Model and supported app downloads pick up where they left off.",
-                      "模型及支持的 App 更新下载可从已完成的分段继续。"))
+                feature("sparkles", t("Keep the conversation going", "连续对话"),
+                    t("Open Ask AI from the toolbar or return to a saved on-device chat.", "从顶栏打开「问问 AI」，或继续设备内保存的对话。"))
+                    .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
+                feature("calendar", t("Plan in steps", "分步安排学习计划"),
+                    t("Choose time, review the schedule, and apply only when you are ready.", "设置可用时间，预览安排，确认后再应用。"))
+                    .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
+                feature("text.badge.checkmark", t("Review subjects and deadlines", "核对科目和截止时间"),
+                    t("Task drafts use your subject choices and keep the date wording available for review.", "草稿对应你的科目选项，并保留截止时间原文供核对。"))
+                    .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }
     }
@@ -193,21 +212,27 @@ struct PlanoraPrivacyWelcome: View {
                     HStack(spacing: 18) { documentLinks }
                     VStack(alignment: .leading, spacing: 8) { documentLinks }
                 }
-                Toggle(t("I agree to the User Agreement and Privacy Policy", "我同意《用户协议》和《隐私政策》"), isOn: $hasAgreed)
-                    .toggleStyle(.checkbox)
+                if isUpgrade {
+                    Text(t("Choosing Agree and Continue confirms that you accept both documents.", "点击「同意并继续」即表示你接受上述两份文件。"))
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Toggle(t("I agree to the User Agreement and Privacy Policy", "我同意《用户协议》和《隐私政策》"), isOn: $hasAgreed)
+                        .toggleStyle(.checkbox)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                guard hasAgreed else { return }
+                guard isUpgrade || hasAgreed else { return }
                 onContinue()
             } label: {
-                Text(t("Continue", "继续")).font(.headline).frame(maxWidth: 290, minHeight: 24)
+                Text(isUpgrade ? t("Agree and Continue", "同意并继续") : t("Continue", "继续"))
+                    .font(.headline).frame(maxWidth: 290, minHeight: 24)
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
-            .disabled(!hasAgreed)
+            .disabled(!isUpgrade && !hasAgreed)
 
             Button(t("Decline and Quit", "拒绝并退出"), role: .cancel, action: onDecline)
                 .buttonStyle(.link)
@@ -241,6 +266,17 @@ struct PlanoraPrivacyWelcome: View {
             }
         }
     }
+
+    private struct WelcomeFeatureTransition: ViewModifier {
+        let visible: Bool
+        let delay: Double
+        let reduceMotion: Bool
+
+        func body(content: Content) -> some View {
+            content.opacity(visible ? 1 : 0).offset(y: visible ? 0 : 8)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22).delay(delay), value: visible)
+        }
+    }
 }
 
 struct PlanoraPrivacyAgreementView: View {
@@ -255,7 +291,7 @@ struct PlanoraPrivacyAgreementView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(document.title(in: language))
                         .font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    Text(t("Revision 1 · Planora 2.0 for Mac", "第 1 版 · 适用于 Mac 版 Planora 2.0"))
+                    Text(t("Planora 2.1 for Mac", "适用于 Mac 版 Planora 2.1"))
                         .foregroundStyle(.secondary)
                     if document == .privacy {
                         privacySections
@@ -284,6 +320,9 @@ struct PlanoraPrivacyAgreementView: View {
                     section(t("How Planora AI uses your data", "Planora AI 如何使用数据"),
                         t("Text extraction from supported images, model inference, and priority assessment run on this Mac. There is no cloud AI fallback. You can use manual priority and remove the model in Settings.",
                           "受支持图片的文字识别、模型推理与优先级判断都在此 Mac 上运行，不会退回到云端 AI。你可在设置中改用手动优先级或删除模型。"))
+                    section(t("Conversation history", "聊天记录"),
+                        t("Study Assistant conversations are saved on this Mac. When a conversation gets long, Planora sends recent turns and short excerpts from earlier messages to the on-device model. This does not replace the saved transcript. You can delete individual conversations from the history menu.",
+                          "学习助手的聊天记录保存在此 Mac。对话较长时，Planora 仅将近期对话和较早消息的部分摘录交给设备内模型，不会改写已保存的记录。你可以在聊天记录菜单中逐条删除对话。"))
                     section(t("When Planora uses the network", "什么时候需要联网"),
                         t("Checking for updates, downloading software, or downloading the optional model connects to the public download service. That service receives standard request information such as your IP address, but not your learning content. When you choose to connect ManageBac, its own login and sync run directly with your school's service. You can disconnect it; Planora does not route those requests through Planora servers.",
                           "检查更新、下载 App 或下载可选模型时，会连接公开下载服务。服务可收到 IP 地址等常规网络请求信息，但不会收到学习内容。仅当你选择连接 ManageBac 时，登录与同步才会直接与学校服务通信；你可随时断开连接，Planora 不会中转这些请求。"))

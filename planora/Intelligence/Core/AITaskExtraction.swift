@@ -15,9 +15,10 @@ nonisolated struct AITaskDraft: Codable, Identifiable, Sendable {
     var estimatedMinutes: Int
     var confidence: Double
     var importanceSignal: String? = nil
+    var customTypeName: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case title, subject, type, requirements, deadlineText, deadlineISO, estimatedMinutes, confidence, importanceSignal
+        case title, subject, type, requirements, deadlineText, deadlineISO, estimatedMinutes, confidence, importanceSignal, customTypeName
     }
 }
 
@@ -26,6 +27,7 @@ nonisolated struct AIValidatedTask: Identifiable, Sendable {
     var title: String
     var subject: String
     var type: String
+    var customTypeName: String? = nil
     var requirements: String
     var deadlineText: String
     var deadline: Date?
@@ -59,7 +61,7 @@ nonisolated enum AITaskValidator {
     }
 
     static func validate(_ extraction: AITaskExtraction, source: String, referenceDate: Date,
-                         calendar: Calendar, existingTitles: Set<String> = []) throws -> [AIValidatedTask] {
+                         calendar: Calendar, existingTitles: Set<String> = [], subjects: [String] = []) throws -> [AIValidatedTask] {
         guard extraction.tasks.count <= 12 else { throw AIOutputError.invalidDraft }
         var seen = existingTitles
         return try extraction.tasks.map { draft in
@@ -71,21 +73,15 @@ nonisolated enum AITaskValidator {
             var warnings: [String] = []
             let key = title.lowercased()
             if !seen.insert(key).inserted { warnings.append("A task with this title already exists.") }
-            let sourceDate = resolveSourceDate(draft.deadlineText, referenceDate: referenceDate, calendar: calendar)
+            let evidence = AIDeadlineMapping.evidence(draft.deadlineText, in: source)
+            let deadline = evidence.flatMap { AIDeadlineMapping.date($0, reference: referenceDate, calendar: calendar) }
             let modelDate = draft.deadlineISO.flatMap { parseDate($0, calendar: calendar) }
-            let deadline = sourceDate ?? modelDate
-            if sourceDate == nil, modelDate != nil {
-                warnings.append("The model's date interpretation needs confirmation.")
-            }
-            if let sourceDate, let modelDate, !calendar.isDate(sourceDate, inSameDayAs: modelDate) {
+            if let deadline, let modelDate, abs(deadline.timeIntervalSince(modelDate)) >= 60 {
                 warnings.append("The model's date disagreed with the source; the source date was used.")
             }
             if !draft.deadlineText.isEmpty {
-                if !source.localizedCaseInsensitiveContains(draft.deadlineText) {
-                    warnings.append("The deadline wording could not be found in the source.")
-                }
                 if deadline == nil { warnings.append("The deadline needs confirmation.") }
-            } else if deadline != nil {
+            } else if modelDate != nil {
                 warnings.append("A date was suggested without source wording.")
             }
             if let deadline {
@@ -94,13 +90,24 @@ nonisolated enum AITaskValidator {
                     warnings.append("The suggested deadline is unusually far away.")
                 }
             }
-            if draft.confidence < 0.8 { warnings.append("The model marked this task as uncertain.") }
+            if draft.type == "custom" || draft.confidence < 0.8 {
+                warnings.append(PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh"
+                    ? "请核对或选择任务类型。" : "Review or choose the task type.")
+            }
+            let typeName = draft.type == "custom" ? TaskType.normalizedCustomName(draft.customTypeName) : nil
+            let subject: String
+            if subjects.isEmpty || draft.subject.isEmpty { subject = draft.subject }
+            else if let option = AISubjectMapping.resolve(draft.subject, options: subjects) { subject = option }
+            else {
+                subject = ""
+                warnings.append("Choose a subject: \(draft.subject)")
+            }
             let signal = groundedImportance(draft.importanceSignal, source: source)
             let priority = AIPriorityEngine.suggest(deadline: deadline, type: draft.type,
                 remainingMinutes: draft.estimatedMinutes, progress: 0, referenceDate: referenceDate, semanticSignal: signal).priority
-            return AIValidatedTask(id: draft.id, title: title, subject: draft.subject, type: draft.type,
-                requirements: draft.requirements, deadlineText: draft.deadlineText,
-                deadline: draft.deadlineText.isEmpty ? nil : deadline, estimatedMinutes: draft.estimatedMinutes,
+            return AIValidatedTask(id: draft.id, title: title, subject: subject, type: draft.type, customTypeName: typeName,
+                requirements: draft.requirements, deadlineText: evidence ?? draft.deadlineText,
+                deadline: deadline, estimatedMinutes: draft.estimatedMinutes,
                 priority: priority, needsReview: !warnings.isEmpty, warnings: warnings)
         }
     }
@@ -120,11 +127,7 @@ nonisolated enum AITaskValidator {
     }
 
     static func resolveSourceDate(_ text: String, referenceDate: Date, calendar: Calendar) -> Date? {
-        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let absolute = parseDate(text.trimmingCharacters(in: .whitespacesAndNewlines), calendar: calendar) { return absolute }
-        let offsets = ["today": 0, "tomorrow": 1, "day after tomorrow": 2, "今天": 0, "明天": 1, "后天": 2]
-        guard let offset = offsets[normalized], let date = calendar.date(byAdding: .day, value: offset, to: referenceDate) else { return nil }
-        return calendar.date(bySettingHour: 23, minute: 59, second: 0, of: date)
+        AIDeadlineMapping.date(text, reference: referenceDate, calendar: calendar)
     }
 
     static func groundedImportance(_ value: String?, source: String) -> String {

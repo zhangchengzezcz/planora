@@ -18,6 +18,15 @@ nonisolated struct AIRequest: Sendable {
     let maximumOutputTokens: Int
     var expectedModelID: String? = nil
     var sampling: AISamplingProfile = .greedy
+    var history: [AIChatMessage] = []
+    var onPartial: (@Sendable (String) -> Void)? = nil
+}
+
+nonisolated struct AIChatMessage: Codable, Identifiable, Equatable, Sendable {
+    enum Role: String, Codable, Sendable { case user, assistant }
+    var id = UUID()
+    let role: Role
+    let text: String
 }
 
 nonisolated enum AISamplingProfile: String, Codable, Sendable {

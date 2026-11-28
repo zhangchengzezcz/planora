@@ -353,6 +353,7 @@ enum RecurringTaskEngine {
             plannedDate: shiftedPlannedDate(for: source, occurrenceDate: date)
         )
         occurrence.recurrenceRule = rule
+        occurrence.customTypeName = source.customTypeName
         occurrence.recurrenceSeriesID = seriesID
         occurrence.recurrenceSequence = sequence
         occurrence.recurrenceOccurrenceDate = date

@@ -51,6 +51,7 @@ struct PlanoraApp: App {
     @State private var showsMenuBar = true
     @State private var acceptsAgreement = false
     private var accepted: Bool { PlanoraPrivacyConsent.permitsUse(acceptedRevision: privacyRevision) }
+    private var isUpgrade: Bool { privacyRevision > 0 || PlanoraStorage.hasExistingProfile }
 
     var body: some Scene {
         Window("Planora", id: "main") {
@@ -58,13 +59,13 @@ struct PlanoraApp: App {
                 if accepted {
                     storedContent { ContentView(store: $0).background(MacMainWindowLifecycle()) }
                 } else {
-                    PlanoraPrivacyPresentation(welcome: PlanoraPrivacyWelcome(hasAgreed: $acceptsAgreement) {
-                        guard acceptsAgreement else { return }
+                    PlanoraPrivacyPresentation(welcome: PlanoraPrivacyWelcome(hasAgreed: $acceptsAgreement, onContinue: {
+                        guard isUpgrade || acceptsAgreement else { return }
                         privacyRevision = PlanoraPrivacyConsent.revision
-                    } onDecline: {
+                    }, onDecline: {
                         MacMainWindowLifecycle.isTerminating = true
                         NSApp.terminate(nil)
-                    })
+                    }, isUpgrade: isUpgrade))
                 }
             }
             .task(id: accepted) {

@@ -51,10 +51,90 @@ final class AIWorkflowTests: XCTestCase {
     }
 
     func testAmbiguousDateRequiresReviewAndNoDateInvented() throws {
-        let values = try AITaskValidator.validate(.init(tasks: [draft(deadline: "next Friday")]), source: "Due next Friday",
+        let values = try AITaskValidator.validate(.init(tasks: [draft(deadline: "Friday")]), source: "Due Friday",
             referenceDate: now, calendar: calendar)
         XCTAssertNil(values[0].deadline)
         XCTAssertTrue(values[0].needsReview)
+    }
+
+    func testWeekdayDeadlinesUseMondayBasedCalendarAndLocalClock() throws {
+        let reference = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-28T14:00:00+08:00"))
+        XCTAssertEqual(AIDeadlineMapping.referenceLabel(reference, calendar: calendar), "2026-11-28T14:00:00+08:00 (Saturday)")
+        let days = zip(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+                       ["一", "二", "三", "四", "五", "六", "天"])
+        let monday = try XCTUnwrap(AITaskValidator.parseDate("2026-11-23", calendar: calendar))
+        for (index, (en, zh)) in days.enumerated() {
+            for (english, chinese, offset) in [("this", "本周", 0), ("next", "下周", 7)] {
+                let expected = calendar.date(byAdding: .day, value: index + offset, to: monday)
+                XCTAssertEqual(AIDeadlineMapping.date("\(english) \(en)", reference: reference, calendar: calendar), expected)
+                XCTAssertEqual(AIDeadlineMapping.date("\(chinese)\(zh)", reference: reference, calendar: calendar), expected)
+            }
+        }
+        let source = "下周一下午3点半提交。"
+        let proposal = try XCTUnwrap(AITaskValidator.validate(.init(tasks: [draft(deadline: "下周一")]),
+            source: source, referenceDate: reference, calendar: calendar).first)
+        XCTAssertEqual(proposal.deadline, ISO8601DateFormatter().date(from: "2026-11-30T15:30:00+08:00"))
+        XCTAssertEqual(proposal.deadlineText, "下周一下午3点半")
+    }
+
+    func testDeadlineClockGroundingInBothLanguages() throws {
+        let cases: [(String, String, Int)] = [
+            ("Due 2026-10-08 at 3:30 PM.", "2026-10-08", 8),
+            ("明天下午3点半交。", "明天", 6)
+        ]
+        for (source, wording, day) in cases {
+            let proposal = try XCTUnwrap(AITaskValidator.validate(.init(tasks: [draft(deadline: wording)]),
+                source: source, referenceDate: now, calendar: calendar).first)
+            let date = try XCTUnwrap(proposal.deadline)
+            XCTAssertEqual(calendar.dateComponents([.day, .hour, .minute], from: date), DateComponents(day: day, hour: 15, minute: 30))
+            XCTAssertTrue(source.contains(proposal.deadlineText))
+        }
+    }
+
+    func testDeadlineAndSubjectAreNotInvented() throws {
+        var input = draft(deadline: "", iso: "2026-10-08")
+        input.subject = "化学"
+        let proposal = try XCTUnwrap(AITaskValidator.validate(.init(tasks: [input]), source: "Finish the worksheet.",
+            referenceDate: now, calendar: calendar, subjects: ["Mathematics"]).first)
+        XCTAssertTrue(proposal.needsReview)
+        XCTAssertNil(proposal.deadline)
+        XCTAssertEqual(proposal.subject, "")
+        XCTAssertEqual(AISubjectMapping.resolve("数学", options: ["Physics", "Mathematics"]), "Mathematics")
+        XCTAssertEqual(AISubjectMapping.resolve("物理", options: ["Chemistry", "Physics"]), "Physics")
+        XCTAssertNil(AISubjectMapping.resolve("物理", options: ["Ｐｈｙｓｉｃｓ", "Physics"]))
+    }
+
+    func testDeadlineDoesNotDropTimeZoneOrPartialDate() throws {
+        let iso = "2026-10-08T15:30:00+02:00"
+        let proposal = try XCTUnwrap(AITaskValidator.validate(.init(tasks: [draft()]),
+            source: "Due \(iso)", referenceDate: now, calendar: calendar).first)
+        XCTAssertEqual(proposal.deadline, ISO8601DateFormatter().date(from: iso))
+        XCTAssertNil(AIDeadlineMapping.evidence("2026-10-1", in: "Due 2026-10-10."))
+        XCTAssertEqual(AIDeadlineMapping.evidence("tomorrow", in: "Due day after tomorrow."), "day after tomorrow")
+        let ambiguous = try XCTUnwrap(AITaskValidator.validate(.init(tasks: [draft()]),
+            source: "Due 2026-10-08 at 3pm CST", referenceDate: now, calendar: calendar).first)
+        XCTAssertNil(ambiguous.deadline)
+        XCTAssertTrue(ambiguous.needsReview)
+    }
+
+    func testContextCompactionAndConversationReload() async throws {
+        let messages: [AIChatMessage] = (0..<18).map {
+            .init(role: $0.isMultiple(of: 2) ? .user : .assistant, text: "Turn \($0) " + String(repeating: "字", count: 150))
+        }
+        let context = AIChatContext.compact(messages)
+        XCTAssertEqual(context.recent.map(\.id), Array(messages.suffix(6)).map(\.id))
+        XCTAssertTrue(context.earlier.contains("user: Turn 0 "))
+        XCTAssertFalse(context.earlier.contains("Turn 17 "))
+        // Compaction only changes the request; the stored transcript remains intact.
+        #if os(macOS)
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("Planora-Chat-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let disk = AIChatDisk(root: root)
+        try await disk.save([AIChatThread(messages: messages)], revision: 2)
+        try await disk.save([], revision: 1)
+        let threads = try await AIChatDisk(root: root).load()
+        XCTAssertEqual(threads.first?.messages.map(\.text), messages.map(\.text))
+        #endif
     }
 
     func testDuplicateTaskRequiresExplicitReview() throws {
@@ -173,7 +253,7 @@ final class AIWorkflowTests: XCTestCase {
 
     func testCreationRequiresReviewAndUsesExistingPersistence() throws {
         let container = try ModelContainer(for: Schema(PlanoraPersistence.models), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        var proposal = try AITaskValidator.validate(.init(tasks: [draft(deadline: "next Friday")]), source: "next Friday", referenceDate: now, calendar: calendar)[0]
+        var proposal = try AITaskValidator.validate(.init(tasks: [draft(deadline: "Friday")]), source: "Friday", referenceDate: now, calendar: calendar)[0]
         XCTAssertThrowsError(try AIProposalPersistence.create([proposal], courses: [], container: container))
         XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<PlanoraTask>()), 0)
         proposal.isReviewed = true
@@ -182,6 +262,36 @@ final class AIWorkflowTests: XCTestCase {
         XCTAssertEqual(tasks.count, 1)
         XCTAssertEqual(tasks[0].estimatedMinutes, 60)
         XCTAssertNil(tasks[0].deadline)
+    }
+
+    func testCustomTypeRequiresReviewAndRoundTrips() throws {
+        let old = #"{"tasks":[{"title":"Presentation","subject":"Mathematics","type":"custom","requirements":"","deadlineText":"","estimatedMinutes":30,"confidence":0.95}]}"#
+        var draft = try XCTUnwrap(AITaskValidator.decode(old).tasks.first)
+        XCTAssertNil(draft.customTypeName)
+        draft.customTypeName = " Oral Presentation "
+        var proposal = try XCTUnwrap(AITaskValidator.validate(.init(tasks: [draft]), source: "Oral Presentation",
+            referenceDate: now, calendar: calendar).first)
+        XCTAssertTrue(proposal.needsReview)
+        XCTAssertFalse(proposal.warnings.isEmpty)
+        XCTAssertEqual(proposal.customTypeName, "Oral Presentation")
+        let container = try ModelContainer(for: Schema(PlanoraPersistence.models), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        XCTAssertThrowsError(try AIProposalPersistence.create([proposal], courses: [], container: container))
+        proposal.isReviewed = true
+        try AIProposalPersistence.create([proposal], courses: [], container: container)
+        let task = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PlanoraTask>()).first)
+        XCTAssertEqual(task.typeTitle, "Oral Presentation")
+        let backup = try TaskBackupCodec.json(for: [task])
+        let restored = try XCTUnwrap(TaskBackupCodec.tasks(from: backup).first)
+        XCTAssertEqual(restored.customTypeName, "Oral Presentation")
+        task.type = .assignment
+        XCTAssertNil(task.customTypeName)
+
+        draft.type = "assignment"
+        draft.confidence = 0.75
+        let uncertain = try XCTUnwrap(AITaskValidator.validate(.init(tasks: [draft]), source: "",
+            referenceDate: now, calendar: calendar).first)
+        XCTAssertTrue(uncertain.needsReview)
+        XCTAssertNil(uncertain.customTypeName)
     }
 
     func testContextDoesNotContainNotesOrDistantTasks() {
@@ -206,6 +316,31 @@ final class AIWorkflowTests: XCTestCase {
         XCTAssertEqual(saved.count, 1)
         do { try await store.apply(proposal, currentTasks: [source], calendar: calendar); XCTFail("Changed baseline must fail") }
         catch AIOutputError.stalePlan { }
+    }
+
+    func testApplyPreservesSessionsOutsideSelectedRange() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("AI-Planning-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AIPlanningStateStore(root: root)
+        let source = task(minutes: 60)
+        let reference = Date()
+        let start = reference.addingTimeInterval(3_600)
+        let later = reference.addingTimeInterval(86_400)
+        let original = try AIPlanningEngine.propose(tasks: [source], availability: [
+            .init(start: start, end: start.addingTimeInterval(1_800)),
+            .init(start: later, end: later.addingTimeInterval(1_800))
+        ], fixedSessions: [], constraint: .init(), referenceDate: reference, calendar: calendar)
+        try await store.apply(original, currentTasks: [source], calendar: calendar)
+        let preserved = try XCTUnwrap(original.sessions.first { $0.start == later })
+        let newStart = start.addingTimeInterval(3_600)
+        var replacement = try AIPlanningEngine.propose(tasks: [source],
+            availability: [.init(start: newStart, end: newStart.addingTimeInterval(1_800))],
+            fixedSessions: [preserved], constraint: .init(), referenceDate: reference, calendar: calendar)
+        replacement.priorAISessions = original.sessions
+        replacement.replacementEnd = later
+        try await store.apply(replacement, currentTasks: [source], calendar: calendar)
+        let stored = try await store.sessions()
+        XCTAssertEqual(stored, [preserved] + replacement.sessions)
     }
 
     #if os(macOS)
@@ -330,7 +465,18 @@ final class AIWorkflowTests: XCTestCase {
         let plan = try AIPlanningEngine.propose(tasks: [sample], availability: [
             .init(start: now.addingTimeInterval(86_400), end: now.addingTimeInterval(93_600))
         ], fixedSessions: [], constraint: .init(), referenceDate: now, calendar: calendar)
+        let chatDisk = AIChatDisk(root: localRoot.resolvingSymlinksInPath().appendingPathComponent("VisualChat"))
+        try await chatDisk.save([AIChatThread(messages: [
+            .init(role: .user, text: "怎么复习二次函数？"),
+            .init(role: .assistant, text: "先从顶点式开始。试着把 y = x² − 4x + 3 配方，再用顶点和对称轴画图。")
+        ])], revision: 1)
+        let chat = AIChatSession(disk: chatDisk)
+        await chat.load()
         let views: [(String, AnyView, NSSize, ColorScheme)] = [
+            ("Ask AI - dark", AnyView(IntelligenceChatView(userName: "Taylor", session: chat, onClose: {}).modelContainer(container)),
+             NSSize(width: 410, height: 620), .dark),
+            ("Study Assistant - light", AnyView(IntelligenceChatView(session: chat).modelContainer(container)),
+             NSSize(width: 880, height: 620), .light),
             ("Intelligence Create - light", AnyView(NavigationStack { IntelligenceCreateView(store: store) }.modelContainer(container)),
              NSSize(width: 680, height: 620), .light),
             ("Intelligence Planning - dark", AnyView(IntelligencePlanningView().modelContainer(container)),

@@ -7,6 +7,11 @@ struct PlanoraStorage {
 
     static let live = persistent(profileURL: profileURL, defaults: .standard)
 
+    static var hasExistingProfile: Bool {
+        UserDefaults.standard.object(forKey: Keys.profile) != nil ||
+            (profileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
+    }
+
     static func persistent(profileURL: URL?, defaults: UserDefaults) -> PlanoraStorage {
         PlanoraStorage(
         loadProfile: {

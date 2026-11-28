@@ -41,6 +41,11 @@ nonisolated struct AIPlanProposal: Sendable {
     let referenceDate: Date
     let unscheduledTaskIDs: [UUID]
     var priorAISessions: [AIStudySession] = []
+    var replacementEnd: Date? = nil
+
+    static func replaces(_ session: AIStudySession, taskIDs: Set<UUID>, from start: Date, until end: Date?) -> Bool {
+        taskIDs.contains(session.taskID) && session.start >= start && (end.map { session.start < $0 } ?? true)
+    }
 }
 
 nonisolated enum AIPlanningEngine {

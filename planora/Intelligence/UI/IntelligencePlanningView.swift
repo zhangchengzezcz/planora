@@ -63,20 +63,20 @@ struct IntelligencePlanningView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab = Workspace.planning
     @State private var request = ""
-    @State private var question = ""
-    @State private var answer = ""
     @State private var errorMessage: String?
     @State private var operation: Task<Void, Never>?
     @State private var activity: Activity?
     @State private var proposal: AIPlanProposal?
-    @State private var startHour = 18
+    @State private var startTime = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var dailyMinutes = 120
+    @State private var days = 7
+    @State private var applied = false
     @State private var showsModels = false
     @State private var showsIntake = false
     private var t: (String, String) -> String { IntelligenceSettingsView.title }
     private var isBusy: Bool { activity != nil }
     private enum Workspace: CaseIterable { case planning, assistant }
-    private enum Activity { case planning, applying, answering }
+    private enum Activity { case planning, applying }
 
     var body: some View {
         NavigationStack {
@@ -85,19 +85,25 @@ struct IntelligencePlanningView: View {
                     label: { $0 == .planning ? t("Planning", "计划") : t("Study Assistant", "学习助手") },
                     symbol: { $0 == .planning ? "calendar" : "bubble.left" }, showsLabels: true)
                     .padding(.top, 14).padding(.bottom, 4).disabled(isBusy)
+                if tab == .assistant {
+                    IntelligenceChatView(userName: store?.userName ?? "")
+                } else {
                 Form {
                     if tab == .planning {
-                        Section(t("Availability", "可用时间")) {
-                            Stepper(value: $startHour, in: 0...23) {
-                                LabeledContent(t("Start Time", "开始时间"), value: formattedStartHour)
-                            }
+                        Section(t("Schedule", "安排范围")) {
+                            LabeledContent(t("Available Tasks", "可安排任务"), value: "\(candidateTasks.count)")
+                            Picker(t("Plan For", "安排时段"), selection: $days) {
+                                Text(t("Today", "今天")).tag(1)
+                                Text(t("Next 7 Days", "未来 7 天")).tag(7)
+                            }.pickerStyle(.segmented)
+                            DatePicker(t("Study Starts At", "每日可开始时间"), selection: $startTime, displayedComponents: .hourAndMinute)
                             Stepper(value: $dailyMinutes, in: 30...360, step: 30) {
-                                LabeledContent(t("Daily Study Time", "每日学习时间"),
+                                LabeledContent(t("Time Available Each Day", "每日可用时长"),
                                     value: PlanoraDurationFormatter.text(minutes: dailyMinutes))
                             }
                         }.disabled(isBusy)
-                        Section(t("Planning Request", "计划调整要求")) {
-                            TextField(t("Optional", "选填"), text: $request, axis: .vertical)
+                        DisclosureGroup(t("Additional Constraints", "其他限制")) {
+                            TextField(t("Example: keep Sunday free", "例如：周日不安排"), text: $request, axis: .vertical)
                                 .lineLimit(2...4).accessibilityLabel(t("Planning Request", "计划调整要求"))
                             if request.utf8.count > 2_000 {
                                 IntelligenceFeedback(message: t("Shorten your request before previewing the plan.", "请缩短要求后再预览计划。"))
@@ -106,16 +112,8 @@ struct IntelligencePlanningView: View {
                         if let proposal {
                             IntelligencePlanPreview(proposal: proposal)
                         }
-                    } else {
-                        Section(t("Question", "问题")) {
-                            TextField(t("Ask About Your Upcoming Tasks", "询问近期任务与学习安排"), text: $question, axis: .vertical).lineLimit(3...6)
-                                .disabled(isBusy)
-                            if question.utf8.count > 4_000 {
-                                IntelligenceFeedback(message: t("Shorten your question before sending it.", "请缩短问题后再发送。"))
-                            }
-                        }
-                        if !answer.isEmpty { Section(t("Answer", "回复")) { Text(answer).textSelection(.enabled) } }
                     }
+                    if applied { Label(t("Plan Applied", "已应用计划"), systemImage: "checkmark.circle") }
                     if let errorMessage { Section { IntelligenceFeedback(message: errorMessage, isError: true) } }
                 }.formStyle(.grouped)
                 IntelligenceSheetActions {
@@ -129,26 +127,17 @@ struct IntelligencePlanningView: View {
                     if let activity {
                         IntelligenceActivityRow(title: activityTitle(activity),
                             cancel: activity == .applying ? nil : { operation?.cancel() })
-                    } else if tab == .planning {
+                    } else {
                         if let proposal, !proposal.sessions.isEmpty {
                             Button(t("Refresh Preview", "刷新预览"), systemImage: "arrow.clockwise") { generate() }
                             Button(t("Apply Plan", "应用计划")) { apply() }
                                 .buttonStyle(.borderedProminent)
                         } else {
                             Button(t("Preview Plan", "预览计划"), systemImage: "sparkles") { generate() }
-                                .buttonStyle(.borderedProminent).disabled(request.utf8.count > 2_000)
+                                .buttonStyle(.borderedProminent).disabled(request.utf8.count > 2_000 || candidateTasks.isEmpty)
                         }
-                    } else {
-                        if !answer.isEmpty {
-                            Button(t("Use Question in Plan", "用于计划调整"), systemImage: "calendar") {
-                                request = question
-                                tab = .planning
-                            }
-                        }
-                        Button(t("Ask", "提问"), systemImage: "paperplane") { ask() }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || question.utf8.count > 4_000)
                     }
+                }
                 }
             }
             .navigationTitle("Planora Intelligence")
@@ -161,10 +150,10 @@ struct IntelligencePlanningView: View {
             }
         }
         .onChange(of: request) { proposal = nil }
-        .onChange(of: startHour) { proposal = nil }
+        .onChange(of: startTime) { proposal = nil }
+        .onChange(of: days) { proposal = nil }
         .onChange(of: dailyMinutes) { proposal = nil }
         .onChange(of: tab) { errorMessage = nil }
-        .onChange(of: question) { answer = ""; errorMessage = nil }
         .interactiveDismissDisabled(activity == .applying)
         .onDisappear { if activity != .applying { operation?.cancel() } }
         .sheet(isPresented: $showsModels) { IntelligenceModelSheet() }
@@ -183,17 +172,15 @@ struct IntelligencePlanningView: View {
         }
     }
 
-    private var formattedStartHour: String {
-        let calendar = Calendar.current
-        return calendar.date(from: DateComponents(year: 2000, month: 1, day: 1, hour: startHour))?
-            .formatted(date: .omitted, time: .shortened) ?? "\(startHour):00"
+    private var candidateTasks: [AIPlanningTask] {
+        AIContextBuilder.upcoming(tasks: AIPlanningSnapshot.tasks(tasks), now: Date(), calendar: .current)
+            .filter { $0.plannedDate == nil }
     }
 
     private func activityTitle(_ activity: Activity) -> String {
         switch activity {
         case .planning: t("Preparing plan…", "正在生成计划…")
         case .applying: t("Applying plan…", "正在应用计划…")
-        case .answering: t("Preparing answer…", "正在生成答复…")
         }
     }
 
@@ -201,6 +188,7 @@ struct IntelligencePlanningView: View {
         guard !isBusy, request.utf8.count <= 2_000 else { return }
         activity = .planning
         errorMessage = nil
+        applied = false
         proposal = nil
         let now = Date(), calendar = Calendar.current
         let snapshot = AIContextBuilder.upcoming(tasks: AIPlanningSnapshot.tasks(tasks), now: now, calendar: calendar)
@@ -214,9 +202,10 @@ struct IntelligencePlanningView: View {
                     return
                 }
                 var intervals: [AIAvailableInterval] = []
-                for offset in 0..<7 {
+                let clock = calendar.dateComponents([.hour, .minute], from: startTime)
+                for offset in 0..<days {
                     guard let day = calendar.date(byAdding: .day, value: offset, to: now),
-                          let start = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: day),
+                          let start = calendar.date(bySettingHour: clock.hour ?? 18, minute: clock.minute ?? 0, second: 0, of: day),
                           let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day)),
                           calendar.isDate(start, inSameDayAs: day) else { continue }
                     let end = min(start.addingTimeInterval(Double(dailyMinutes) * 60), nextDay)
@@ -226,13 +215,18 @@ struct IntelligencePlanningView: View {
                     if end > availableStart { intervals.append(.init(start: availableStart, end: end)) }
                 }
                 // Reserve manual day-level workload; preserve unrelated timed sessions.
-                let selectedIDs = Set(snapshot.map(\.id))
+                let selectedIDs = Set(snapshot.filter { $0.plannedDate == nil }.map(\.id))
+                let replacementEnd = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
                 let previous = try await AIPlanningStateStore.shared.sessions()
                 let activeIDs = Set(AIPlanningSnapshot.tasks(tasks).map(\.id))
-                let fixed = previous.filter { $0.end > now && activeIDs.contains($0.taskID) && !selectedIDs.contains($0.taskID) }
+                let fixed = previous.filter {
+                    $0.end > now && activeIDs.contains($0.taskID) &&
+                        !AIPlanProposal.replaces($0, taskIDs: selectedIDs, from: now, until: replacementEnd)
+                }
                 var value = try await PlanoraIntelligence.shared.createPlan(tasks: snapshot, availability: intervals, fixedSessions: fixed,
                     constraint: constraint, referenceDate: now, calendar: calendar)
                 value.priorAISessions = previous
+                value.replacementEnd = replacementEnd
                 try Task.checkCancellation()
                 proposal = value
             } catch { if !(error is CancellationError) { errorMessage = error.localizedDescription } }
@@ -248,27 +242,11 @@ struct IntelligencePlanningView: View {
             defer { activity = nil; operation = nil }
             do {
                 try await AIPlanningStateStore.shared.apply(proposal, currentTasks: current, calendar: .current)
-                dismiss()
+                if isWorkspace { applied = true; self.proposal = nil } else { dismiss() }
             } catch { errorMessage = error.localizedDescription }
         }
     }
 
-    private func ask() {
-        guard !isBusy, question.utf8.count <= 4_000,
-              !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        activity = .answering
-        errorMessage = nil
-        answer = ""
-        let context = AIContextBuilder.text(tasks: AIPlanningSnapshot.tasks(tasks), now: Date(), calendar: .current)
-        operation = Task {
-            defer { activity = nil; operation = nil }
-            do {
-                let value = try await PlanoraIntelligence.shared.answer(question: question, context: context)
-                try Task.checkCancellation()
-                answer = value
-            } catch { if !(error is CancellationError) { errorMessage = error.localizedDescription } }
-        }
-    }
 }
 
 struct IntelligencePlanPreview: View {

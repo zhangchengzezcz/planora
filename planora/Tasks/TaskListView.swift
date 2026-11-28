@@ -352,7 +352,7 @@ private struct TaskListRow: View {
                     Spacer(minLength: 10)
 
                     VStack(alignment: .trailing, spacing: 6) {
-                        MiniStatusPill(title: task.type.title, tint: task.type.tint)
+                        MiniStatusPill(title: task.typeTitle, tint: task.type.tint)
                         PriorityPill(priority: task.displayPriority)
                     }
                 }
@@ -363,7 +363,7 @@ private struct TaskListRow: View {
                     if task.tracksProgress && (task.progressState.kind != .percentage || displaySettings.showsProgressPercentage) {
                         TaskListMetric(label: task.progressState.label, value: task.progressState.valueText, tint: task.type.tint)
                     } else {
-                        TaskListMetric(label: String(localized: "Type"), value: task.type.title, tint: task.type.tint)
+                        TaskListMetric(label: String(localized: "Type"), value: task.typeTitle, tint: task.type.tint)
                     }
                 }
 

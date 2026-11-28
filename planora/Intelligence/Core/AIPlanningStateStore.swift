@@ -21,8 +21,10 @@ actor AIPlanningStateStore {
         let previous = try sessions()
         guard previous == proposal.priorAISessions,
               proposal.sessions.allSatisfy({ $0.start >= Date() }) else { throw AIOutputError.stalePlan }
-        let proposedIDs = Set(proposal.sourceTasks.map(\.id))
-        let retained = previous.filter { !proposedIDs.contains($0.taskID) || $0.start < proposal.referenceDate }
+        let proposedIDs = Set(proposal.sourceTasks.filter { $0.plannedDate == nil }.map(\.id))
+        let retained = previous.filter {
+            !AIPlanProposal.replaces($0, taskIDs: proposedIDs, from: proposal.referenceDate, until: proposal.replacementEnd)
+        }
         let values = retained + proposal.sessions
         guard values.count <= 500 else { throw AIOutputError.invalidPlan }
         try JSONEncoder().encode(values).write(to: fileURL(), options: .atomic)

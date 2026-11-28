@@ -638,6 +638,7 @@ private struct PlanoraTaskBackupItem: Codable {
     var title: String
     var subject: String
     var typeRawValue: String
+    var customTypeName: String?
     var deadline: Date?
     var hasDeadline: Bool
     var tracksProgress: Bool
@@ -690,6 +691,7 @@ private struct PlanoraTaskBackupItem: Codable {
         title = task.title
         subject = task.subject
         typeRawValue = task.type.rawValue
+        customTypeName = task.customTypeName
         deadline = task.deadline
         hasDeadline = task.hasDeadline
         tracksProgress = task.tracksProgress
@@ -765,6 +767,7 @@ private struct PlanoraTaskBackupItem: Codable {
             importance: importance,
             plannedDate: plannedDate
         )
+        if type == .custom { restoredTask.customTypeName = TaskType.normalizedCustomName(customTypeName) }
 
         if let timelineData {
             restoredTask.timelineData = timelineData
@@ -1082,6 +1085,7 @@ private extension PlanoraTask {
         title = source.title
         subject = source.subject
         typeRawValue = source.type.rawValue
+        customTypeName = source.customTypeName
         setDeadline(source.deadline, enabled: source.hasDeadline)
         setPlannedDate(source.plannedDate)
         deadlineDayIdentifier = source.deadlineDayIdentifier

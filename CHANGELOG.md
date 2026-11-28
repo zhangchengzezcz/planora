@@ -1,5 +1,12 @@
 # Changelog / 更新说明
 
+## 2.1 - 2026-11-28
+
+- Mac 学习助手支持本地连续聊天、历史记录和自动上下文压缩。新增顶栏「问问 AI」、分步计划预览、科目与截止时间核对，以及「设置 → 账户」中的两份协议。
+- Mac Study Assistant now supports on-device multi-turn chat, saved conversations, and context compaction. Adds toolbar Ask AI, schedule previews, subject and deadline review, and access to both agreements in Settings → Account.
+
+[完整说明 / Full notes](updates/2.1.md)
+
 ## 2.0 - 2026-11-28
 
 - 端内 Planora AI、自动优先级、模型与 App 更新共用可续传下载设置。首次启动在固定比例窗口显示功能说明，底部独立展示用户协议和隐私政策。

@@ -8,7 +8,9 @@ import XCTest
 final class MacPrivacyAndUpdateTests: XCTestCase {
     func testWelcomeWindowKeepsItsRatioWithoutWindowControls() {
         let display = NSRect(x: 0, y: 0, width: 1512, height: 982)
-        let window = PlanoraWelcomeWindow(availableFrame: display)
+        let window = PlanoraWelcomeWindow(availableFrame: display,
+            welcome: PlanoraPrivacyWelcome(hasAgreed: .constant(false), onContinue: {}, onDecline: {}))
+        window.contentView?.layoutSubtreeIfNeeded()
         let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
         XCTAssertTrue(types.allSatisfy { window.standardWindowButton($0)?.isHidden != false })
         XCTAssertEqual(window.frame.size, NSSize(width: 1120, height: 760))
@@ -16,29 +18,40 @@ final class MacPrivacyAndUpdateTests: XCTestCase {
         XCTAssertFalse(window.styleMask.contains(.resizable))
         XCTAssertTrue(window.collectionBehavior.contains(.fullScreenNone))
         XCTAssertTrue(window.canBecomeKey)
+        XCTAssertEqual(window.contentView?.frame.size, window.frame.size)
         let smaller = NSRect(x: 0, y: 0, width: 1280, height: 650)
         let frame = PlanoraWelcomeWindow.preferredFrame(in: smaller)
         XCTAssertTrue(smaller.contains(frame))
         XCTAssertEqual(frame.width / frame.height, 1120 / 760.0, accuracy: 0.005)
+        window.fit(to: smaller)
+        XCTAssertEqual(window.frame, frame)
     }
 
-    func testAgreementRevisionAndWelcomeLayout() throws {
+    func testAgreementRevisionAndWelcomeLayout() async throws {
         XCTAssertFalse(PlanoraPrivacyConsent.permitsUse(acceptedRevision: 0))
+        XCTAssertFalse(PlanoraPrivacyConsent.permitsUse(acceptedRevision: 1))
         XCTAssertTrue(PlanoraPrivacyConsent.permitsUse(acceptedRevision: PlanoraPrivacyConsent.revision))
         XCTAssertEqual(PlanoraAgreementDocument.terms.title(in: .init(identifier: "en")), "Planora User Agreement")
         XCTAssertEqual(PlanoraAgreementDocument.privacy.title(in: .init(identifier: "zh-Hans")), "Planora 隐私政策")
-        for (label, scheme, checked, language) in [("Chinese, unchecked", ColorScheme.light, false, "zh-Hans"),
-                                                   ("English, checked", .dark, true, "en")] {
+        for (label, scheme, checked, language, isUpgrade) in [("Chinese, fresh", ColorScheme.light, false, "zh-Hans", false),
+                                                   ("English, upgrade", .dark, false, "en", true),
+                                                   ("Chinese, upgrade", .light, false, "zh-Hans", true)] {
             let view = NSHostingView(rootView: PlanoraPrivacyWelcome(hasAgreed: .constant(checked),
-                onContinue: {}, onDecline: {}, language: .init(identifier: language)).environment(\.colorScheme, scheme))
+                onContinue: {}, onDecline: {}, language: .init(identifier: language), isUpgrade: isUpgrade)
+                .environment(\.colorScheme, scheme))
             view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            view.frame = .init(x: 0, y: 0, width: 1280, height: 900)
+            view.frame = .init(x: 0, y: 0, width: 1120, height: 760)
+            let window = PlanoraWelcomeWindow(availableFrame: .init(x: 0, y: 0, width: 1512, height: 982))
+            window.contentView = view
+            window.orderFront(nil)
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(350))
             view.layoutSubtreeIfNeeded()
             let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: bitmap)
             let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
                                            uniformTypeIdentifier: "public.png")
-            attachment.name = "Planora 2.0 Privacy Welcome - \(label)"
+            attachment.name = "Planora 2.1 Privacy Welcome - \(label)"
             attachment.lifetime = .keepAlways
             add(attachment)
         }

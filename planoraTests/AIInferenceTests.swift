@@ -39,6 +39,12 @@ final class AIInferenceTests: XCTestCase {
         XCTAssertTrue(constraint.unsupported.isEmpty)
         let reply = try await service.answer(question: "What is 2 + 2? Reply with only the number.", context: "")
         XCTAssertEqual(reply.trimmingCharacters(in: .whitespacesAndNewlines), "4")
+        let english = try await service.answer(question: "What fruit name did I tell you? Reply only with that word.", context: "",
+            history: [.init(role: .user, text: "Remember the word apricot."), .init(role: .assistant, text: "I will remember it.")])
+        XCTAssertTrue(english.localizedCaseInsensitiveContains("apricot"), english)
+        let chinese = try await service.answer(question: "我刚才提到了哪一门课？只回答科目。", context: "",
+            history: [.init(role: .user, text: "我明天想复习化学。"), .init(role: .assistant, text: "好的。")])
+        XCTAssertTrue(chinese.contains("化学"), chinese)
         let assessment = try await service.assessPriority(.init(taskID: UUID(), title: "Physics lab report",
             requirements: "You must submit the lab report. This is mandatory, not an optional exercise.",
             type: "assignment", deadline: nil, minutes: 60, progress: 0, currentPriority: 0))

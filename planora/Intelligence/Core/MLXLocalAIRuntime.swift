@@ -66,7 +66,7 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
         guard try await storage.installed(model.manifest.id) == model else { throw LocalAIError.modelNotInstalled }
         guard !unloading, loading == nil, generating == nil else { throw LocalAIError.runtimeBusy }
         let templateOverride: String?
-        if model.manifest == LocalAIModelCatalog.miniCPM5 {
+        if model.manifest.containsSameArtifact(as: LocalAIModelCatalog.miniCPM5) {
             let template = try String(contentsOf: model.directory.appendingPathComponent("chat_template.jinja"), encoding: .utf8)
             // Python's Jinja drops the template file's final newline; Swift Jinja retains it.
             templateOverride = template.hasSuffix("\n") ? String(template.dropLast()) : template
@@ -120,7 +120,8 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
         guard let container, let model = loadedModel else { throw LocalAIError.modelNotInstalled }
         guard request.expectedModelID == nil || request.expectedModelID == model.manifest.id else { throw LocalAIError.runtimeBusy }
         guard (1...512).contains(request.maximumOutputTokens), !request.input.isEmpty else { throw LocalAIError.invalidRequest }
-        guard request.input.utf8.count + request.systemPrompt.utf8.count <= 24_000 else { throw LocalAIError.contextTooLong }
+        guard request.history.count <= 8, request.input.utf8.count + request.systemPrompt.utf8.count
+                + request.history.reduce(0, { $0 + $1.text.utf8.count }) <= 24_000 else { throw LocalAIError.contextTooLong }
         try Task.checkCancellation()
         idleTask?.cancel()
         state = .running
@@ -134,14 +135,17 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                 let input: LMInput
                 if let templateOverride {
                     let tokens = try context.tokenizer.applyChatTemplate(messages: [
-                        ["role": "system", "content": request.systemPrompt],
-                        ["role": "user", "content": request.input]
-                    ], chatTemplate: .literal(templateOverride), addGenerationPrompt: true,
+                        ["role": "system", "content": request.systemPrompt]
+                    ] + request.history.map { ["role": $0.role.rawValue, "content": $0.text] }
+                      + [["role": "user", "content": request.input]],
+                       chatTemplate: .literal(templateOverride), addGenerationPrompt: true,
                        truncation: false, maxLength: nil, tools: nil, additionalContext: ["enable_thinking": false])
                     input = LMInput(tokens: MLXArray(tokens))
                 } else {
                     input = try await context.processor.prepare(input: UserInput(
-                        chat: [.system(request.systemPrompt), .user(request.input)],
+                        chat: [.system(request.systemPrompt)]
+                            + request.history.map { $0.role == .user ? .user($0.text) : .assistant($0.text) }
+                            + [.user(request.input)],
                         additionalContext: ["enable_thinking": false]))
                 }
                 guard input.text.tokens.size <= 4_096 else { throw LocalAIError.contextTooLong }
@@ -151,8 +155,13 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                 let iterator = try TokenIterator(input: input, model: context.model,
                     processor: nil, sampler: sampler, maxTokens: request.maximumOutputTokens)
                 let result = MLXLMCommon.generate(input: input, context: context,
-                    iterator: iterator) { (_: [Int]) in
-                    Task.isCancelled ? .stop : .more
+                    iterator: iterator) { (tokens: [Int]) in
+                    guard !Task.isCancelled else { return .stop }
+                    if let publish = request.onPartial, tokens.count == 4 || tokens.count.isMultiple(of: 8) {
+                        let text = context.tokenizer.decode(tokens: tokens)
+                        if !text.hasSuffix("\u{FFFD}") { publish(text) }
+                    }
+                    return .more
                 }
                 try Task.checkCancellation()
                 return (result.output, AIInferenceDiagnostics(modelID: model.manifest.id,

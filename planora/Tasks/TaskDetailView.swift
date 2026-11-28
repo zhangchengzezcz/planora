@@ -195,7 +195,7 @@ struct TaskDetailView: View {
     private var overviewPanel: some View {
         GlassPanel {
             VStack(spacing: 0) {
-                DetailRow(icon: "square.grid.2x2.fill", title: String(localized: "Type"), value: task.type.title, tint: task.type.tint)
+                DetailRow(icon: "square.grid.2x2.fill", title: String(localized: "Type"), value: task.typeTitle, tint: task.type.tint)
                 if let course = courses.first(where: { $0.id == task.courseID }) {
                     Divider().padding(.leading, 50)
                     #if os(macOS)
@@ -843,6 +843,7 @@ struct EditTaskView: View {
     @State private var selectedCourseID: UUID?
     @State private var selectedUnitID: UUID?
     @State private var selectedType: TaskType
+    @State private var customTypeName: String
     @State private var hasDeadline: Bool
     @State private var deadline: Date
     @State private var hasPlannedDate: Bool
@@ -872,6 +873,7 @@ struct EditTaskView: View {
         _selectedCourseID = State(initialValue: task.courseID)
         _selectedUnitID = State(initialValue: task.unitID)
         _selectedType = State(initialValue: task.type)
+        _customTypeName = State(initialValue: task.customTypeName ?? "")
         _hasDeadline = State(initialValue: task.hasDeadline)
         _deadline = State(initialValue: task.deadline ?? Date())
         _hasPlannedDate = State(initialValue: task.plannedDate != nil)
@@ -939,6 +941,10 @@ struct EditTaskView: View {
                     ForEach(typeOptions) { type in
                         Label(type.title, systemImage: type.symbol).tag(type)
                     }
+                }
+                if selectedType == .custom {
+                    TextField(PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh"
+                        ? "自定义类型名称" : "Custom Type Name", text: $customTypeName)
                 }
 
                 Picker(String(localized: "Subject"), selection: $selectedSubject) {
@@ -1191,6 +1197,7 @@ struct EditTaskView: View {
         target.courseID = selectedCourseID
         target.unitID = selectedUnitID
         target.type = selectedType
+        target.customTypeName = selectedType == .custom ? TaskType.normalizedCustomName(customTypeName) : nil
         target.setDeadline(targetDeadline, enabled: hasDeadline)
         if target.id == task.id {
             target.setPlannedDate(hasPlannedDate ? plannedDate : nil)

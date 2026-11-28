@@ -23,7 +23,7 @@ struct MacSettingsView: View {
 
     var body: some View {
         TabView {
-            Tab(String(localized: "General"), systemImage: "gearshape") {
+            Tab(IntelligenceSettingsView.title("Account", "账户"), systemImage: "person.crop.circle") {
                 Form {
                     Section(String(localized: "Profile")) {
                         TextField(String(localized: "Name"), text: Binding(
@@ -38,13 +38,23 @@ struct MacSettingsView: View {
                         }
                     }
 
-                    Section(String(localized: "About")) {
-                        LabeledContent(String(localized: "App"), value: "Planora")
-                        LabeledContent(String(localized: "Version"), value: appVersion)
+                    Section(IntelligenceSettingsView.title("Agreements", "协议")) {
                         ForEach(PlanoraAgreementDocument.allCases) { document in
                             Button(document.title(in: PlanoraLocalization.preferredLocale),
                                    systemImage: document == .privacy ? "hand.raised" : "doc.text") { agreementDocument = document }
+                                .buttonStyle(.link)
                         }
+                    }
+                }
+                .formStyle(.grouped)
+                .padding()
+            }
+
+            Tab(String(localized: "General"), systemImage: "gearshape") {
+                Form {
+                    Section(String(localized: "About")) {
+                        LabeledContent(String(localized: "App"), value: "Planora")
+                        LabeledContent(String(localized: "Version"), value: appVersion)
                     }
                     Section(String(localized: "General")) {
                         Picker(PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh"

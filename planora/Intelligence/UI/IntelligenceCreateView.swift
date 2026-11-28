@@ -84,9 +84,24 @@ struct IntelligenceCreateView: View {
                             Toggle(t("Include Task", "包含此任务"), isOn: $proposal.isIncluded)
                             if proposal.isIncluded {
                             TextField(t("Title", "标题"), text: $proposal.title)
-                            TextField(t("Subject", "科目"), text: $proposal.subject)
-                            Picker(t("Type", "类型"), selection: $proposal.type) {
+                            Picker(t("Subject", "科目"), selection: $proposal.subject) {
+                                Text(t("Choose Subject", "选择科目")).tag("")
+                                ForEach(subjectOptions, id: \.self) { Text(PlanoraFormat.subjectDisplayName($0)).tag($0) }
+                            }
+                            Picker(t("Type", "类型"), selection: Binding(get: { proposal.type }, set: {
+                                proposal.type = $0
+                                if $0 != TaskType.custom.rawValue { proposal.customTypeName = nil }
+                                proposal.isReviewed = false
+                            })) {
                                 ForEach(TaskType.allCases) { type in Text(type.title).tag(type.rawValue) }
+                            }
+                            if proposal.type == TaskType.custom.rawValue {
+                                TextField(t("Custom Type Name", "自定义类型名称"), text: Binding(
+                                    get: { proposal.customTypeName ?? "" }, set: {
+                                        proposal.customTypeName = String($0.prefix(48))
+                                        proposal.needsReview = true
+                                        proposal.isReviewed = false
+                                    }))
                             }
                             Picker(t("Priority", "优先级"), selection: Binding(get: { proposal.priority }, set: {
                                 proposal.priority = $0; proposal.priorityWasSelected = true
@@ -168,6 +183,9 @@ struct IntelligenceCreateView: View {
     }
 
     private var includedCount: Int { proposals.filter(\.isIncluded).count }
+    private var subjectOptions: [String] {
+        Array(Set(courses.filter { !$0.isArchived }.map(\.displayName) + store.selectedSubjectTitles)).sorted()
+    }
 
     private func activityTitle(_ activity: Activity) -> String {
         switch activity {
@@ -215,7 +233,7 @@ struct IntelligenceCreateView: View {
         guard !isBusy, canReadSource else { return }
         errorMessage = nil
         activity = .extracting
-        let subjects = Array(Set(courses.filter { !$0.isArchived }.map(\.displayName) + store.selectedSubjectTitles)).sorted()
+        let subjects = subjectOptions
         let existing = Set(tasks.filter { !$0.isDeleted }.map { $0.title.lowercased() })
         operation = Task {
             defer { activity = nil; operation = nil }

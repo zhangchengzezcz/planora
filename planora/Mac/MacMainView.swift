@@ -40,6 +40,7 @@ struct MacMainView: View {
     @State private var syncFlow: ManageBacFlow?
     @State private var activeTaskID: UUID?
     @State private var editingTask: PlanoraTask?
+    @State private var showsAskAI = false
     @AppStorage(AIPriorityMode.storageKey) private var priorityMode = AIPriorityMode.automatic
     @Query(filter: MacTaskToolbarQuery.editableTasks) private var editableTasks: [PlanoraTask]
     @Query(filter: #Predicate<PlanoraMessage> { $0.isUnread }) private var unreadMessages: [PlanoraMessage]
@@ -76,6 +77,15 @@ struct MacMainView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(IntelligenceSettingsView.title("Ask AI", "问问 AI"), systemImage: "sparkles") { showsAskAI.toggle() }
+                    .labelStyle(.titleAndIcon)
+                    .help(IntelligenceSettingsView.title("Ask AI", "问问 AI"))
+                    .popover(isPresented: $showsAskAI, arrowEdge: .bottom) {
+                        IntelligenceChatView(userName: store.userName, onClose: { showsAskAI = false })
+                            .frame(width: 410, height: min(620, (NSScreen.main?.visibleFrame.height ?? 775) - 125))
+                    }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     selection = .messages

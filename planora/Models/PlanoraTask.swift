@@ -10,6 +10,7 @@ final class PlanoraTask {
     var title: String
     var subject: String
     var typeRawValue: String
+    var customTypeName: String?
     var deadline: Date?
     var hasDeadline: Bool
     var tracksProgress: Bool = true
@@ -133,7 +134,14 @@ final class PlanoraTask {
     // SwiftData persists enum raw values; these typed wrappers keep UI code safer.
     var type: TaskType {
         get { TaskType(rawValue: typeRawValue) ?? .custom }
-        set { typeRawValue = newValue.rawValue }
+        set {
+            typeRawValue = newValue.rawValue
+            if newValue != .custom { customTypeName = nil }
+        }
+    }
+
+    var typeTitle: String {
+        (type == .custom ? TaskType.normalizedCustomName(customTypeName) : nil) ?? type.title
     }
 
     var progressState: ProgressState {
@@ -589,6 +597,13 @@ enum TaskType: String, Codable, CaseIterable, Identifiable, Hashable {
     case custom
 
     var id: String { rawValue }
+
+    nonisolated static func normalizedCustomName(_ input: String?) -> String? {
+        guard let name = input?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name.count <= 48, name.utf8.count <= 192,
+              name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return nil }
+        return name
+    }
 
     var title: String {
         switch self {

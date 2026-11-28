@@ -19,8 +19,14 @@ enum AIProposalPersistence {
                 tracksProgress: type.tracksProgressByDefault, progressState: type.defaultProgressState,
                 notes: draft.requirements, importance: draft.priority)
             task.estimatedMinutes = draft.estimatedMinutes
-            let matches = courses.filter { !$0.isArchived && $0.displayName.caseInsensitiveCompare(draft.subject) == .orderedSame }
-            if matches.count == 1 { task.courseID = matches[0].id }
+            if type == .custom { task.customTypeName = TaskType.normalizedCustomName(draft.customTypeName) }
+            if !draft.subject.isEmpty {
+                let active = courses.filter { !$0.isArchived }
+                let exact = active.filter { AISubjectMapping.key($0.displayName) == AISubjectMapping.key(draft.subject) }
+                let aliases = active.filter { [$0.displayName, $0.originalName].contains { AISubjectMapping.family($0) == AISubjectMapping.family(draft.subject) } }
+                if exact.count == 1 { task.courseID = exact[0].id }
+                else if exact.isEmpty, aliases.count == 1 { task.courseID = aliases[0].id }
+            }
             tasks.append(task)
         }
         for task in tasks { context.insert(task) }
