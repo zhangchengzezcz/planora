@@ -6,18 +6,20 @@ import XCTest
 
 @MainActor
 final class MacPrivacyAndUpdateTests: XCTestCase {
-    func testWelcomeTemporarilyHidesWindowControls() throws {
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 680),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    func testWelcomeWindowKeepsItsRatioWithoutWindowControls() {
+        let display = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        let window = PlanoraWelcomeWindow(availableFrame: display)
         let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-        let visibleBefore = try types.map { try XCTUnwrap(window.standardWindowButton($0)).isHidden }
-        let probe = PlanoraPrivacyFullscreen.WindowProbe()
-        window.contentView = probe
-        XCTAssertTrue(types.allSatisfy { window.standardWindowButton($0)?.isHidden == true })
-        XCTAssertFalse(window.isMovable)
-        probe.restoreWindow()
-        XCTAssertEqual(types.map { window.standardWindowButton($0)?.isHidden }, visibleBefore.map(Optional.some))
-        XCTAssertTrue(window.isMovable)
+        XCTAssertTrue(types.allSatisfy { window.standardWindowButton($0)?.isHidden != false })
+        XCTAssertEqual(window.frame.size, NSSize(width: 1024, height: 768))
+        XCTAssertTrue(display.contains(window.frame))
+        XCTAssertFalse(window.styleMask.contains(.resizable))
+        XCTAssertTrue(window.collectionBehavior.contains(.fullScreenNone))
+        XCTAssertTrue(window.canBecomeKey)
+        let smaller = NSRect(x: 0, y: 0, width: 1280, height: 650)
+        let frame = PlanoraWelcomeWindow.preferredFrame(in: smaller)
+        XCTAssertTrue(smaller.contains(frame))
+        XCTAssertEqual(frame.width / frame.height, 4 / 3.0, accuracy: 0.005)
     }
 
     func testAgreementRevisionAndWelcomeLayout() throws {

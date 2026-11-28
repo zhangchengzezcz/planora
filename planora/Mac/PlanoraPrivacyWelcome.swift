@@ -25,90 +25,109 @@ enum PlanoraAgreementDocument: String, CaseIterable, Identifiable {
     }
 }
 
-struct PlanoraPrivacyFullscreen: NSViewRepresentable {
-    var onEnter: (NSWindow) -> Void
+struct PlanoraPrivacyPresentation: NSViewRepresentable {
+    var welcome: PlanoraPrivacyWelcome
 
-    func makeNSView(context: Context) -> WindowProbe {
-        let view = WindowProbe()
-        view.onEnter = onEnter
-        return view
-    }
-
-    func updateNSView(_ view: WindowProbe, context: Context) {
-        view.onEnter = onEnter
-    }
-
-    static func dismantleNSView(_ view: WindowProbe, coordinator: ()) { view.restoreWindow() }
+    func makeNSView(context: Context) -> WindowProbe { WindowProbe(welcome: welcome) }
+    func updateNSView(_ view: WindowProbe, context: Context) { view.update(welcome) }
+    static func dismantleNSView(_ view: WindowProbe, coordinator: ()) { view.dismiss(restoreMain: false) }
 
     final class WindowProbe: NSView {
-        var onEnter: ((NSWindow) -> Void)?
-        private var observers: [NSObjectProtocol] = []
-        private var requested = false
-        private weak var welcomeWindow: NSWindow?
-        private var windowState: (movable: Bool, resizable: Bool, title: NSWindow.TitleVisibility, transparent: Bool)?
-        private let controlTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-        private var buttonStates: [(NSButton, Bool, Bool)] = []
+        private var welcome: PlanoraPrivacyWelcome
+        private weak var mainWindow: NSWindow?
+        private var presentation: PlanoraWelcomeWindow?
+        private var screenObserver: NSObjectProtocol?
+        private var dismissed = false
+
+        init(welcome: PlanoraPrivacyWelcome) {
+            self.welcome = welcome
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window else { return }
-            guard welcomeWindow !== window else { return }
-            restoreWindow()
-            welcomeWindow = window
-            windowState = (window.isMovable, window.styleMask.contains(.resizable), window.titleVisibility, window.titlebarAppearsTransparent)
-            window.isMovable = false
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            for kind in controlTypes {
-                if let button = window.standardWindowButton(kind) {
-                    buttonStates.append((button, button.isHidden, button.isEnabled))
-                    button.isHidden = true
-                    button.isEnabled = false
-                }
-            }
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
-                object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.requestFullscreen() }
-                })
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification,
-                object: window, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.present() }
+        }
+
+        private func present() {
+            guard !dismissed, presentation == nil, let window, let screen = window.screen ?? NSScreen.main else { return }
+            mainWindow = window
+            let panel = PlanoraWelcomeWindow(availableFrame: screen.visibleFrame)
+            let hosting = NSHostingController(rootView: wrappedWelcome())
+            hosting.sizingOptions = []
+            panel.contentViewController = hosting
+            presentation = panel
+            panel.makeKeyAndOrderFront(nil)
+            window.orderOut(nil)
+            screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                object: NSApp, queue: .main) { [weak panel] _ in
                     MainActor.assumeIsolated {
-                        self?.welcomeWindow?.styleMask.remove(.resizable)
+                        if let panel, let screen = panel.screen ?? NSScreen.main {
+                            panel.setFrame(PlanoraWelcomeWindow.preferredFrame(in: screen.visibleFrame), display: true)
+                        }
                     }
-                })
-            Task { @MainActor [weak self] in self?.requestFullscreen() }
-        }
-
-        private func requestFullscreen() {
-            guard !requested, let window = welcomeWindow, window.isKeyWindow else { return }
-            requested = true
-            guard !window.styleMask.contains(.fullScreen) else { return }
-            onEnter?(window)
-            window.toggleFullScreen(nil)
-        }
-
-        func restoreWindow() {
-            observers.forEach(NotificationCenter.default.removeObserver)
-            observers.removeAll()
-            if let window = welcomeWindow, let state = windowState {
-                window.isMovable = state.movable
-                window.titleVisibility = state.title
-                window.titlebarAppearsTransparent = state.transparent
-                if state.resizable && !window.styleMask.contains(.resizable) {
-                    window.styleMask.insert(.resizable)
                 }
-            }
-            for (button, hidden, enabled) in buttonStates {
-                button.isHidden = hidden
-                button.isEnabled = enabled
-            }
-            buttonStates.removeAll()
-            welcomeWindow = nil
-            windowState = nil
-            requested = false
         }
 
-        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+        func update(_ welcome: PlanoraPrivacyWelcome) {
+            self.welcome = welcome
+            if let hosting = presentation?.contentViewController as? NSHostingController<PlanoraPrivacyWelcome> {
+                hosting.rootView = wrappedWelcome()
+            }
+        }
+
+        private func wrappedWelcome() -> PlanoraPrivacyWelcome {
+            var view = welcome
+            let accept = view.onContinue
+            view.onContinue = { [weak self] in
+                self?.dismiss(restoreMain: true)
+                accept()
+            }
+            return view
+        }
+
+        func dismiss(restoreMain: Bool) {
+            dismissed = true
+            if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+            screenObserver = nil
+            presentation?.orderOut(nil)
+            presentation?.close()
+            presentation = nil
+            if restoreMain { mainWindow?.makeKeyAndOrderFront(nil) }
+        }
+    }
+}
+
+final class PlanoraWelcomeWindow: NSWindow {
+    init(availableFrame: NSRect) {
+        let frame = Self.preferredFrame(in: availableFrame)
+        super.init(contentRect: frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        isMovableByWindowBackground = true
+        isExcludedFromWindowsMenu = true
+        animationBehavior = .none
+        collectionBehavior = [.fullScreenNone, .ignoresCycle]
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        titlebarSeparatorStyle = .none
+        for type: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            standardWindowButton(type)?.isHidden = true
+        }
+        backgroundColor = .windowBackgroundColor
+        setFrame(frame, display: false)
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    static func preferredFrame(in available: NSRect) -> NSRect {
+        let scale = max(0.25, min(1, (available.width - 72) / 1024, (available.height - 64) / 768))
+        let size = NSSize(width: (1024 * scale).rounded(.down), height: (768 * scale).rounded(.down))
+        return NSRect(x: (available.midX - size.width / 2).rounded(),
+                      y: (available.midY - size.height / 2).rounded(), width: size.width, height: size.height)
     }
 }
 
@@ -124,15 +143,15 @@ struct PlanoraPrivacyWelcome: View {
     var body: some View {
         GeometryReader { geometry in
             let height = geometry.size.height
-            let room = min(260, max(0, height - 590))
             ScrollView {
-                VStack(alignment: .leading, spacing: min(42, max(28, height * 0.046))) {
-                    introduction(room: room)
-                    consentControls(spacing: 17 + room * 0.085)
+                VStack(alignment: .leading, spacing: min(34, max(24, height * 0.041))) {
+                    introduction(headingGap: min(42, max(24, height * 0.052)),
+                                 rowGap: min(35, max(18, height * 0.044)))
+                    consentControls(spacing: min(28, max(16, height * 0.035)))
                 }
                 .frame(maxWidth: 650, alignment: .leading)
                 .padding(.horizontal, 30)
-                .padding(.top, min(128, max(34, height * 0.137)))
+                .padding(.top, min(110, max(38, height * 0.137)))
                 .padding(.bottom, 28)
                 .frame(maxWidth: .infinity)
             }
@@ -142,13 +161,13 @@ struct PlanoraPrivacyWelcome: View {
         .sheet(item: $document) { PlanoraPrivacyAgreementView(document: $0, language: language) }
     }
 
-    private func introduction(room: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 26 + room * 0.13) {
+    private func introduction(headingGap: CGFloat, rowGap: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: headingGap) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Planora 2.0").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 22 + room * 0.17) {
+            VStack(alignment: .leading, spacing: rowGap) {
                 feature("sparkles", t("Planora AI, on this Mac", "端内 Planora AI"),
                     t("Turn notices into draft tasks, plan your week, and ask about your studies.",
                       "从通知提取任务草稿、规划一周安排，或向本地学习助手提问。"))

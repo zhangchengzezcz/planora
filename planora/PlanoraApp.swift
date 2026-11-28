@@ -50,7 +50,6 @@ struct PlanoraApp: App {
     @AppStorage(PlanoraPrivacyConsent.key) private var privacyRevision = 0
     @State private var showsMenuBar = true
     @State private var acceptsAgreement = false
-    @State private var welcomeWindow: NSWindow?
     private var accepted: Bool { PlanoraPrivacyConsent.permitsUse(acceptedRevision: privacyRevision) }
 
     var body: some Scene {
@@ -59,18 +58,13 @@ struct PlanoraApp: App {
                 if accepted {
                     storedContent { ContentView(store: $0).background(MacMainWindowLifecycle()) }
                 } else {
-                    PlanoraPrivacyWelcome(hasAgreed: $acceptsAgreement) {
+                    PlanoraPrivacyPresentation(welcome: PlanoraPrivacyWelcome(hasAgreed: $acceptsAgreement) {
                         guard acceptsAgreement else { return }
-                        if let welcomeWindow, welcomeWindow.styleMask.contains(.fullScreen) {
-                            welcomeWindow.toggleFullScreen(nil)
-                        }
-                        welcomeWindow = nil
                         privacyRevision = PlanoraPrivacyConsent.revision
                     } onDecline: {
                         MacMainWindowLifecycle.isTerminating = true
                         NSApp.terminate(nil)
-                    }
-                    .background(PlanoraPrivacyFullscreen { welcomeWindow = $0 })
+                    })
                 }
             }
             .task(id: accepted) {
