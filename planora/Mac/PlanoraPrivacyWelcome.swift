@@ -38,34 +38,77 @@ struct PlanoraPrivacyFullscreen: NSViewRepresentable {
         view.onEnter = onEnter
     }
 
+    static func dismantleNSView(_ view: WindowProbe, coordinator: ()) { view.restoreWindow() }
+
     final class WindowProbe: NSView {
         var onEnter: ((NSWindow) -> Void)?
-        private var observer: NSObjectProtocol?
+        private var observers: [NSObjectProtocol] = []
         private var requested = false
+        private weak var welcomeWindow: NSWindow?
+        private var windowState: (movable: Bool, resizable: Bool, title: NSWindow.TitleVisibility, transparent: Bool)?
+        private let controlTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        private var buttonStates: [(NSButton, Bool, Bool)] = []
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
             guard let window else { return }
-            observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
+            guard welcomeWindow !== window else { return }
+            restoreWindow()
+            welcomeWindow = window
+            windowState = (window.isMovable, window.styleMask.contains(.resizable), window.titleVisibility, window.titlebarAppearsTransparent)
+            window.isMovable = false
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            for kind in controlTypes {
+                if let button = window.standardWindowButton(kind) {
+                    buttonStates.append((button, button.isHidden, button.isEnabled))
+                    button.isHidden = true
+                    button.isEnabled = false
+                }
+            }
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
                 object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.requestFullscreen() }
-                }
+                })
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification,
+                object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.welcomeWindow?.styleMask.remove(.resizable)
+                    }
+                })
             Task { @MainActor [weak self] in self?.requestFullscreen() }
         }
 
         private func requestFullscreen() {
-            guard !requested, let window, window.isKeyWindow else { return }
+            guard !requested, let window = welcomeWindow, window.isKeyWindow else { return }
             requested = true
             guard !window.styleMask.contains(.fullScreen) else { return }
             onEnter?(window)
             window.toggleFullScreen(nil)
         }
 
-        deinit {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
+        func restoreWindow() {
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers.removeAll()
+            if let window = welcomeWindow, let state = windowState {
+                window.isMovable = state.movable
+                window.titleVisibility = state.title
+                window.titlebarAppearsTransparent = state.transparent
+                if state.resizable && !window.styleMask.contains(.resizable) {
+                    window.styleMask.insert(.resizable)
+                }
+            }
+            for (button, hidden, enabled) in buttonStates {
+                button.isHidden = hidden
+                button.isEnabled = enabled
+            }
+            buttonStates.removeAll()
+            welcomeWindow = nil
+            windowState = nil
+            requested = false
         }
+
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
     }
 }
 
@@ -80,74 +123,75 @@ struct PlanoraPrivacyWelcome: View {
 
     var body: some View {
         GeometryReader { geometry in
-        let verticalSpace = max(0, geometry.size.height - 620)
-        VStack(spacing: 0) {
+            let height = geometry.size.height
+            let room = min(260, max(0, height - 590))
             ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Planora 2.0")
-                            .font(.system(.largeTitle, weight: .bold))
-                            .accessibilityAddTraits(.isHeader)
-                        Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 22) {
-                        feature("sparkles", t("Planora AI, on this Mac", "端内 Planora AI"),
-                            t("Turn notices into draft tasks, plan your week, and ask about your studies.",
-                              "从通知提取任务草稿、规划一周安排，或向本地学习助手提问。"))
-                        feature("flag", t("Automatic task priority", "自动任务优先级"),
-                            t("Local rules and AI assess unfinished tasks. Your manual choices are kept.",
-                              "本地规则与 AI 检查未完成任务，并保留你明确设置的手动优先级。"))
-                        feature("arrow.down.circle", t("Resumable downloads", "可续传下载"),
-                            t("Model and supported app downloads pick up where they left off.",
-                              "模型及支持的 App 更新下载可从已完成的分段继续。"))
-                    }
+                VStack(alignment: .leading, spacing: min(42, max(28, height * 0.046))) {
+                    introduction(room: room)
+                    consentControls(spacing: 17 + room * 0.085)
                 }
                 .frame(maxWidth: 650, alignment: .leading)
                 .padding(.horizontal, 30)
-                .padding(.top, 48 + min(92, verticalSpace * 0.19))
-                .padding(.bottom, 24)
+                .padding(.top, min(128, max(34, height * 0.137)))
+                .padding(.bottom, 28)
                 .frame(maxWidth: .infinity)
             }
-
-            VStack(spacing: 17) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(t("Your learning content stays on this Mac. Planora never uploads it to Planora servers or cloud AI services.",
-                           "学习内容保留在此 Mac。Planora 不会将这些内容上传到 Planora 服务器或云端 AI 服务。"))
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 18) { documentLinks }
-                        VStack(alignment: .leading, spacing: 8) { documentLinks }
-                    }
-                    Toggle(t("I agree to the User Agreement and Privacy Policy", "我同意《用户协议》和《隐私政策》"), isOn: $hasAgreed)
-                        .toggleStyle(.checkbox)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    guard hasAgreed else { return }
-                    onContinue()
-                } label: {
-                    Text(t("Continue", "继续")).font(.headline).frame(maxWidth: 290, minHeight: 24)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!hasAgreed)
-
-                Button(t("Decline and Quit", "拒绝并退出"), role: .cancel, action: onDecline)
-                    .buttonStyle(.link)
-            }
-            .frame(maxWidth: 650)
-            .padding(.horizontal, 30)
-            .padding(.top, 12)
-            .padding(.bottom, 30 + min(55, verticalSpace * 0.12))
-        }
         }
         .frame(minWidth: 500, minHeight: 530)
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $document) { PlanoraPrivacyAgreementView(document: $0, language: language) }
+    }
+
+    private func introduction(room: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 26 + room * 0.13) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Planora 2.0").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 22 + room * 0.17) {
+                feature("sparkles", t("Planora AI, on this Mac", "端内 Planora AI"),
+                    t("Turn notices into draft tasks, plan your week, and ask about your studies.",
+                      "从通知提取任务草稿、规划一周安排，或向本地学习助手提问。"))
+                feature("flag", t("Automatic task priority", "自动任务优先级"),
+                    t("Local rules and AI assess unfinished tasks. Your manual choices are kept.",
+                      "本地规则与 AI 检查未完成任务，并保留你明确设置的手动优先级。"))
+                feature("arrow.down.circle", t("Resumable downloads", "可续传下载"),
+                    t("Model and supported app downloads pick up where they left off.",
+                      "模型及支持的 App 更新下载可从已完成的分段继续。"))
+            }
+        }
+    }
+
+    private func consentControls(spacing: CGFloat) -> some View {
+        VStack(spacing: spacing) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(t("Your learning content stays on this Mac. Planora never uploads it to Planora servers or cloud AI services.",
+                       "学习内容保留在此 Mac。Planora 不会将这些内容上传到 Planora 服务器或云端 AI 服务。"))
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 18) { documentLinks }
+                    VStack(alignment: .leading, spacing: 8) { documentLinks }
+                }
+                Toggle(t("I agree to the User Agreement and Privacy Policy", "我同意《用户协议》和《隐私政策》"), isOn: $hasAgreed)
+                    .toggleStyle(.checkbox)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                guard hasAgreed else { return }
+                onContinue()
+            } label: {
+                Text(t("Continue", "继续")).font(.headline).frame(maxWidth: 290, minHeight: 24)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .disabled(!hasAgreed)
+
+            Button(t("Decline and Quit", "拒绝并退出"), role: .cancel, action: onDecline)
+                .buttonStyle(.link)
+        }
     }
 
     private var documentLinks: some View {
