@@ -9,6 +9,35 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.0</title>
+            <pubDate>Sat, 28 Nov 2026 18:58:31 +0800</pubDate>
+            <sparkle:version>47</sparkle:version>
+            <sparkle:shortVersionString>2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.0
+
+## 中文
+
+- 全新 Planora AI 工作区：用端内模型读取通知、提取任务草稿、优化学习计划，并向本地学习助手提问。
+- 自动检查现有未完成任务，综合本地算法和 AI 判断；已明确设置的手动优先级不变。可在设置中切换模式。
+- 模型及支持的 App 更新共用多线程下载设置，默认上限 64 路。已完成分段支持断线续传；遇到反复重置会自动降低本次并发。
+- 首次启动以固定比例窗口展示更新说明，底部分别提供《Planora 用户协议》和《Planora 隐私政策》。学习内容不会上传到 Planora 或云端 AI 服务；隐私政策也说明下载、ManageBac 和主动分享的通信范围。
+- 更新内置 Sparkle 至 2.10.1。更新文件仍由 Sparkle 校验签名；已有任务和设置不需要重置或重导。
+
+## English
+
+- New Planora AI workspace for drafting tasks from notices, planning and local study assistance.
+- Existing unfinished tasks are checked automatically when priority mode is Automatic. Explicit manual choices are retained.
+- Model and supported software updates share the parallel download setting. The default cap is 64, with recovery from interruptions and automatic backoff when connections reset.
+- First launch presents a fixed-size welcome window with separate links to the Planora User Agreement and Privacy Policy. Learning content is not uploaded to Planora or cloud AI services. The policy describes download traffic, optional ManageBac connections and user-initiated sharing.
+- Includes Sparkle 2.10.1 and continues to verify signed updates. No data reset or reimport is required.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.0/Planora-2.0-macOS.zip" length="20734133" type="application/octet-stream" sparkle:edSignature="geMbB6g4BHFphrZSBbdqPEWOwTgVABK620KLUQ5SpSLTt8TBdiFFzwccq7R9/gy53LgP7ajVQQ6GZ+3BazM/BA=="/>
+        </item>
+        <item>
             <title>1.8.13</title>
             <pubDate>Fri, 02 Oct 2026 18:56:14 +0800</pubDate>
             <sparkle:version>46</sparkle:version>
@@ -65,39 +94,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - This Mac distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/1.8.12/Planora-1.8.12-macOS.zip" length="7141242" type="application/octet-stream" sparkle:edSignature="cCrwVSZ9iAPHWNU1tfY7/+j8wBA6Jf0iC9/MUYQ491eZBiKugAreTeJpU7o5V86aEwZD88Z8UpeggIa5RTvCAQ=="/>
-        </item>
-        <item>
-            <title>1.8.11</title>
-            <pubDate>Fri, 02 Oct 2026 13:51:51 +0800</pubDate>
-            <sparkle:version>44</sparkle:version>
-            <sparkle:shortVersionString>1.8.11</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 1.8.11
-
-## 中文
-
-- 修复从其他应用通过菜单栏打开任务时，窗口恢复后消失、重现及桌面来回切换的问题。先收起菜单栏弹窗，等待应用激活，再恢复已有主窗口；仅在没有已有窗口时打开窗口。
-- 任务页右侧采用原生消息、头像、编辑共框。编辑仅在选中可编辑任务时出现，置顶独立居中。
-- 移除与双击重复的任务详情按钮，保留双击及右键详情入口。
-- 继承 1.8.10 的任务选择崩溃修复，无需重置或重新导入数据。
-
-## English
-
-- Fix menu-bar task activation flicker by dismissing the popover, waiting for application activation and restoring the existing main window instead of reopening it while inactive.
-- Group notifications, profile and selected-task Edit in the native right-hand toolbar. Keep Pin centered separately.
-- Remove the redundant detail button while retaining double-click and context-menu detail actions.
-- Include the 1.8.10 task-selection crash fix. No data reset or reimport is required.
-
-## Verification
-
-- Eleven focused Mac regression tests passed before packaging, including activation sequencing, repeated requests, task-query safety and selected-task toolbar rendering.
-- Native toolbar appearance and Edit opening/cancellation were checked in the local build. The user confirmed the menu-bar activation no longer flickered.
-- Double-click implementation is unchanged; computer-use tooling did not complete a double-click runtime check.
-- Vlog fixes remain local and are not distributed.
-- This Mac distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/1.8.11/Planora-1.8.11-macOS.zip" length="7177064" type="application/octet-stream" sparkle:edSignature="xPux8LaH+D1CMAwNh0759gvQmS7qsOwUyETVFiskYIl80asWYvFyDvnz7AdMAWj60G3NtCqHlKB8lO2/j9IUBg=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -190,6 +186,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: cusrpgI4nIvqva9TEN2lDjYrjXLq8a9myluIhd9EcuHVyc+v/DvyxEUJqFDQI+eCneFnGyD6e/U4GfTAteaEAQ==
-length: 14878
+edSignature: C1TK8sTv5LOg9YDjZO5nqynYSWBYAzm3TCEUGIXD4VHN7mw502YPnAxQuyjf5FyPc01N/5sQ++b0Na/sEWDsCg==
+length: 14976
 -->
