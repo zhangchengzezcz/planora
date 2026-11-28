@@ -10,13 +10,14 @@ This directory contains Planora's public release notes, Mac software-update feed
 - `1.7.3.md` — Planora 1.7.3 release notes
 - `1.7.4.md` — Planora 1.7.4 release notes
 - `1.7.5.md` — Planora 1.7.5 release notes
+- `2.0.md` — Planora 2.0 release notes
 - `appcast.xml` — signed Sparkle update feed for Mac
 - `INSTALLATION.txt` — bilingual Mac installation and security guide
 - `assets/dmg-background.png` — embedded Finder background used by the Mac DMG
 
 ## Mac Update System
 
-Planora for Mac uses Sparkle 2.9.6.
+Planora for Mac uses Sparkle 2.10.1.
 
 Sparkle is used only by the macOS build. iPhone and iPad builds do not include the Sparkle updater.
 
@@ -24,7 +25,9 @@ The Mac update system uses:
 
 - a signed `appcast.xml`;
 - Ed25519 signatures for update archives;
-- Sparkle 2.9.6 for update discovery, download, verification, installation, and relaunch.
+- Sparkle 2.10.1 for discovery, verification, installation, and relaunch;
+- the shared parallel downloader for eligible GitHub ZIP enclosures. The archive
+  bytes are passed back to Sparkle, which checks the signature before extraction.
 
 The private Sparkle signing key must never be committed to this repository.
 

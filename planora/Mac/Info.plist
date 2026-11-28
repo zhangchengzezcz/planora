@@ -39,6 +39,17 @@
 	<string>Copyright © 2026 Planora</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>127.0.0.1</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/zhangchengzezcz/planora/main/updates/appcast.xml</string>
 	<key>SUPublicEDKey</key>

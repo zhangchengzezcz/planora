@@ -191,6 +191,23 @@ final class LocalAIInfrastructureTests: XCTestCase {
         XCTAssertEqual(LocalAIDownloadPolicy.configured(defaults).connections, 1)
     }
 
+    func testRepeatedConnectionLossReducesConcurrencyWithoutLosingRanges() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let part = 4 * 1_024 * 1_024
+        let bytes = Data(repeating: 81, count: 2 * part + 1)
+        let model = manifest(data: bytes)
+        let fixture = ParallelTransportFixture(root: root, data: bytes, breakFirstRange: true)
+        let storage = LocalAIStorage(root: root, transport: await fixture.transport())
+        _ = try await storage.install(model, policy: .init(connections: 3, retries: 1)) { _, _, _ in }
+        let starts = await fixture.starts
+        let resets = await fixture.resets
+        XCTAssertEqual(resets, 1)
+        XCTAssertEqual(starts.filter { $0 == 0 }.count, 3)
+        XCTAssertEqual(starts.filter { $0 == Int64(part) }.count, 1)
+        XCTAssertEqual(starts.filter { $0 == Int64(2 * part) }.count, 1)
+    }
+
     func testWeightRangeMapsToHostedPart() throws {
         let file = try XCTUnwrap(LocalAIModelCatalog.miniCPM5.files.first { $0.path == "model.safetensors" })
         let part = try XCTUnwrap(file.downloadPartSize)
@@ -475,9 +492,10 @@ private actor AITestRuntime: LocalAIRuntime {
 private actor ParallelTransportFixture {
     let root: URL
     let data: Data
-    let breakFirstRange: Bool
+    private var breakFirstRange: Bool
     private(set) var peak = 0
     private(set) var starts: [Int64] = []
+    private(set) var resets = 0
     private var active = 0
 
     init(root: URL, data: Data, breakFirstRange: Bool) {
@@ -487,7 +505,12 @@ private actor ParallelTransportFixture {
     }
 
     func transport() -> AIModelTransport {
-        AIModelTransport { [self] _, range in try await get(range) }
+        AIModelTransport(download: { [self] _, range in try await get(range) }, resetConnections: { [self] in await reset() })
+    }
+
+    private func reset() {
+        resets += 1
+        breakFirstRange = false
     }
 
     private func get(_ range: Range<Int64>) async throws -> AIModelDownloadChunk {

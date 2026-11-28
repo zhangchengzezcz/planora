@@ -12,8 +12,8 @@ notes="$2"
 output="$3"
 plist="$app/Contents/Info.plist"
 account="com.zhangchengze.planora.mac"
-cache="${HOME}/Library/Caches/PlanoraReleaseTools/Sparkle-2.9.6"
-expected="8d5fb41d960b43f4a68aa14126bf62b098544ec8d191cdcc73eb14e63a8e7606"
+cache="${HOME}/Library/Caches/PlanoraReleaseTools/Sparkle-2.10.1"
+expected="4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"
 
 [[ -f "$plist" && -f "$notes" ]] || { printf 'App or release notes are missing.\n' >&2; exit 1; }
 [[ ! -e "$output" ]] || { printf 'Output must be a new directory.\n' >&2; exit 1; }
@@ -31,7 +31,7 @@ bash "$root/scripts/verify-mac-signing.sh" "$app"
 if [[ ! -x "$cache/bin/generate_appcast" ]]; then
     mkdir -p "$cache"
     /usr/bin/curl -fL --connect-timeout 15 --max-time 180 --retry 2 \
-        'https://github.com/sparkle-project/Sparkle/releases/download/2.9.6/Sparkle-for-Swift-Package-Manager.zip' \
+        'https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip' \
         -o "$cache/distribution.zip"
     actual=$(/usr/bin/shasum -a 256 "$cache/distribution.zip")
     [[ "${actual%% *}" == "$expected" ]] || { printf 'Sparkle checksum mismatch.\n' >&2; exit 1; }

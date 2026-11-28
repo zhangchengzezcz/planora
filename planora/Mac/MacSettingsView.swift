@@ -18,6 +18,7 @@ struct MacSettingsView: View {
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @State private var isShowingAlert = false
+    @State private var agreementDocument: PlanoraAgreementDocument?
     @AppStorage(MacCloseBehavior.key) private var closeBehavior = MacCloseBehavior.ask.rawValue
 
     var body: some View {
@@ -40,6 +41,10 @@ struct MacSettingsView: View {
                     Section(String(localized: "About")) {
                         LabeledContent(String(localized: "App"), value: "Planora")
                         LabeledContent(String(localized: "Version"), value: appVersion)
+                        ForEach(PlanoraAgreementDocument.allCases) { document in
+                            Button(document.title(in: PlanoraLocalization.preferredLocale),
+                                   systemImage: document == .privacy ? "hand.raised" : "doc.text") { agreementDocument = document }
+                        }
                     }
                     Section(String(localized: "General")) {
                         Picker(PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh"
@@ -179,6 +184,7 @@ struct MacSettingsView: View {
         }
         .padding(.top, 8)
         .frame(minWidth: 620, minHeight: 480)
+        .sheet(item: $agreementDocument) { PlanoraPrivacyAgreementView(document: $0) }
         .fileExporter(
             isPresented: $isShowingBackupExporter,
             document: backupDocument,

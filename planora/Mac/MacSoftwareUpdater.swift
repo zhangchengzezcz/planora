@@ -13,14 +13,23 @@ final class MacSoftwareUpdater: ObservableObject {
     @Published private(set) var lastUpdateCheckDate: Date?
 
     private let controller: SPUStandardUpdaterController
+    private let downloadDelegate = MacUpdateDownloadDelegate()
+    private var hasStarted = false
 
     private init() {
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: downloadDelegate, userDriverDelegate: nil)
         let updater = controller.updater
         updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheckForUpdates)
         updater.publisher(for: \.automaticallyChecksForUpdates).assign(to: &$automaticallyChecksForUpdates)
         updater.publisher(for: \.automaticallyDownloadsUpdates).assign(to: &$automaticallyDownloadsUpdates)
         updater.publisher(for: \.lastUpdateCheckDate).assign(to: &$lastUpdateCheckDate)
+    }
+
+    func start() {
+        guard !hasStarted else { return }
+        hasStarted = true
+        downloadDelegate.bridge.start()
+        controller.startUpdater()
     }
 
     func checkForUpdates() {
@@ -34,6 +43,22 @@ final class MacSoftwareUpdater: ObservableObject {
 
     func setAutomaticDownloads(_ enabled: Bool) {
         controller.updater.automaticallyDownloadsUpdates = enabled
+    }
+}
+
+@MainActor
+private final class MacUpdateDownloadDelegate: NSObject, SPUUpdaterDelegate {
+    let bridge = MacUpdateDownloadBridge()
+
+    func updater(_ updater: SPUUpdater, willDownloadUpdate item: SUAppcastItem, with request: NSMutableURLRequest) {
+        guard let source = item.fileURL, request.url == source,
+              let local = bridge.route(url: source, length: item.contentLength, version: item.versionString) else { return }
+        request.url = local
+        request.timeoutInterval = 300
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        bridge.cancelSession()
     }
 }
 
@@ -69,13 +94,13 @@ struct MacSoftwareUpdateSettings: View {
                 .disabled(!updater.automaticallyChecksForUpdates)
             }
             Section(t("Downloads", "下载")) {
-                Toggle(t("Parallel Model Downloads", "模型多线程下载"), isOn: $parallelDownloads)
+                Toggle(t("Parallel Downloads", "多线程下载"), isOn: $parallelDownloads)
                 Stepper(value: $connections, in: 1...LocalAIDownloadPolicy.maximumConnections) {
                     LabeledContent(t("Maximum Parallel Connections", "最大并行连接数"), value: String(connections))
                 }
                 .disabled(!parallelDownloads)
                 if !parallelDownloads {
-                    Label(t("Model downloads may take longer with one connection. For faster downloads, keep parallel downloads on.",
+                    Label(t("Downloads may take longer with one connection. For faster downloads, keep parallel downloads on.",
                             "关闭后将使用单连接下载，下载时间可能更长。建议保持开启。"),
                           systemImage: "exclamationmark.triangle")
                         .font(.callout)

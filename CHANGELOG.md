@@ -1,5 +1,12 @@
 # Changelog / 更新说明
 
+## 2.0 - 2026-11-28
+
+- 端内 Planora AI、自动优先级、模型与 App 更新共用可续传下载设置。首次启动全屏显示功能说明，底部独立展示用户协议和隐私政策。
+- On-device Planora AI, automatic priority, and shared resumable download settings for models and compatible app updates. First launch includes separate User Agreement and Privacy Policy links.
+
+[完整说明 / Full notes](updates/2.0.md)
+
 ## 1.7.4 - 2026-09-15
 
 ### 中文

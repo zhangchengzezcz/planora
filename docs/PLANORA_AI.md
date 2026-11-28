@@ -15,12 +15,15 @@ or verifiable evidence, only the local rules affect priority.
 Install MiniCPM5 1B v5 hybrid from the Planora AI tab. Set the model download
 connection limit in **Settings > Software Update > Downloads**. The default is
 64 concurrent byte-range requests, with single-connection mode available. This
-setting applies to the AI model, not Sparkle's app updater. A changed limit takes
+setting applies to the AI model and supported Planora software update packages.
+Sparkle still verifies the signed feed and the original package before extraction.
+A changed limit takes
 effect when the next transfer starts or resumes; actual concurrency and speed
 also depend on the network, the OS and the server.
 
 Completed ranges survive pause, network errors and quitting. Downloads retry
-temporary network failures and resume when the app reopens unless explicitly
+temporary network failures, lowering concurrency if the connection repeatedly
+resets. Downloads resume when the app reopens unless explicitly
 paused or cancelled. Resume retains already downloaded ranges with any new
 connection limit. Only a model whose files match the pinned sizes and SHA-256
 hashes is installed. The model folder can still be imported offline.
