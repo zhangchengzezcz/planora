@@ -1,7 +1,7 @@
 import Foundation
 
 enum PlanoraLocalization {
-    static var preferredLocale: Locale {
+    nonisolated static var preferredLocale: Locale {
         let identifier = Bundle.main.preferredLocalizations.first ?? "en"
         return Locale(identifier: identifier)
     }

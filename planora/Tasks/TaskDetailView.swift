@@ -223,7 +223,15 @@ struct TaskDetailView: View {
                 Divider().padding(.leading, 50)
                 DetailRow(icon: "repeat", title: String(localized: "Repeat"), value: task.recurrenceSummary, tint: .planoraBlue)
                 Divider().padding(.leading, 50)
+                #if os(macOS)
+                if task.isDeleted {
+                    DetailRow(icon: "flag.fill", title: String(localized: "Priority"), value: task.priorityDisplayTitle, tint: task.displayPriority.tint)
+                } else {
+                    IntelligencePriorityControl(task: task)
+                }
+                #else
                 DetailRow(icon: "flag.fill", title: String(localized: "Priority"), value: task.priorityDisplayTitle, tint: task.displayPriority.tint)
+                #endif
                 Divider().padding(.leading, 50)
                 DetailRow(
                     icon: "hourglass",
@@ -840,6 +848,7 @@ struct EditTaskView: View {
     @State private var hasPlannedDate: Bool
     @State private var plannedDate: Date
     @State private var priority: TaskPriority
+    @State private var priorityWasSelected = false
     @State private var estimatedMinutes: Int
     @State private var selectedTopicIDs: Set<UUID>
     @State private var examScope: String
@@ -967,7 +976,10 @@ struct EditTaskView: View {
                     DatePicker(String(localized: "Plan For"), selection: $plannedDate, displayedComponents: .date)
                 }
 
-                Picker(String(localized: "Priority"), selection: $priority) {
+                Picker(String(localized: "Priority"), selection: Binding(get: { priority }, set: {
+                    priority = $0
+                    priorityWasSelected = true
+                })) {
                     ForEach(TaskPriority.allCases) { priority in
                         Label(priority.title, systemImage: priority.symbol).tag(priority)
                     }
@@ -1143,10 +1155,14 @@ struct EditTaskView: View {
             createdTasks = RecurringTaskEngine.materializeSeries(from: task, in: modelContext)
         }
 
-        PlanoraTaskPersistence.saveAndReconcile(
-            fallbackTasks: createdTasks.isEmpty ? allTasks : allTasks + createdTasks,
-            in: modelContext
-        )
+        if PlanoraTaskPersistence.save(modelContext) {
+            #if os(macOS)
+            if priorityWasSelected {
+                for target in [task] + targets + createdTasks { AISmartPriorityState.shared.markManual(target.id) }
+            }
+            #endif
+            PlanoraTaskPersistence.reconcile(fallbackTasks: allTasks + createdTasks, in: modelContext)
+        }
         dismiss()
     }
 
@@ -1188,7 +1204,7 @@ struct EditTaskView: View {
         if target.isRecurring {
             target.recurrenceOccurrenceDate = targetDeadline
         }
-        target.priority = priority
+        if priorityWasSelected { target.priority = priority }
         target.estimatedMinutes = estimatedMinutes
         target.topicIDs = Array(selectedTopicIDs)
         target.examScope = examScope.trimmingCharacters(in: .whitespacesAndNewlines)

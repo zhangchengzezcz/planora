@@ -15,6 +15,7 @@ struct QuickCreateTaskView: View {
     @State private var deadline = Date()
     @State private var recognizedTaskType: TaskType?
     @State private var priority: TaskPriority = .medium
+    @State private var priorityWasSelected = false
 
     private var taskType: TaskType {
         if let recognizedTaskType, availableTaskTypes.contains(recognizedTaskType) {
@@ -129,7 +130,12 @@ struct QuickCreateTaskView: View {
             ? QuickCreatePreferences.relativeReminders
             : []
         modelContext.insert(task)
-        PlanoraTaskPersistence.saveAndSynchronize(task, in: modelContext)
+        guard PlanoraTaskPersistence.save(modelContext) else { return }
+        #if os(macOS)
+        if priorityWasSelected { AISmartPriorityState.shared.markManual(task.id) }
+        #endif
+        let reminderSnapshot = TaskReminderTaskSnapshot(task: task)
+        Task { await TaskReminderScheduler.synchronize(snapshot: reminderSnapshot) }
         QuickCreatePreferences.save(
             subject: selectedSubject,
             type: taskType,
@@ -158,6 +164,7 @@ struct QuickCreateTaskView: View {
         }
         if let priority = result.priority {
             self.priority = priority
+            priorityWasSelected = true
         }
     }
 }

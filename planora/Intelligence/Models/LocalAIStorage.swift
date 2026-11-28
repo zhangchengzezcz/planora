@@ -1,0 +1,385 @@
+import CryptoKit
+import Foundation
+
+nonisolated struct AIModelDownloadChunk: Sendable {
+    let temporaryURL: URL
+    let length: Int64
+}
+
+nonisolated struct AIModelTransport: Sendable {
+    var download: @Sendable (LocalAIModelFile, Range<Int64>) async throws -> AIModelDownloadChunk
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpMaximumConnectionsPerHost = LocalAIDownloadPolicy.maximumConnections
+        configuration.waitsForConnectivity = true
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 180
+        return URLSession(configuration: configuration)
+    }()
+
+    static let live = AIModelTransport { file, logicalRange in
+        let (downloadURL, range, total) = try file.location(for: logicalRange)
+        var request = URLRequest(url: downloadURL)
+        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (url, response) = try await session.download(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            try? FileManager.default.removeItem(at: url)
+            throw LocalAIError.invalidResponse
+        }
+        let expectedRange = "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(total)"
+        let isCompleteFile = range.lowerBound == 0 && range.upperBound == total
+        if http.statusCode == 408 || http.statusCode == 429 || (500...599).contains(http.statusCode) {
+            try? FileManager.default.removeItem(at: url)
+            throw URLError(.resourceUnavailable)
+        }
+        guard (http.statusCode == 206 && http.value(forHTTPHeaderField: "Content-Range") == expectedRange)
+                || (http.statusCode == 200 && isCompleteFile) else {
+            try? FileManager.default.removeItem(at: url)
+            throw LocalAIError.invalidResponse
+        }
+        let size = (try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
+        guard Int64(size) == range.count else {
+            try? FileManager.default.removeItem(at: url)
+            throw LocalAIError.invalidResponse
+        }
+        return AIModelDownloadChunk(temporaryURL: url, length: Int64(size))
+    }
+}
+
+nonisolated struct LocalAIDownloadPolicy: Sendable {
+    static let maximumConnections = 64
+    static let rangeSize: Int64 = 4 * 1_024 * 1_024
+    static let parallelKey = "planora.modelDownloads.parallel"
+    static let connectionsKey = "planora.modelDownloads.connections"
+    static let resumeKey = "planora.modelDownloads.resume"
+
+    var connections = 1
+    var retries = 0
+
+    static func configured(_ defaults: UserDefaults) -> Self {
+        let enabled = defaults.object(forKey: parallelKey) == nil || defaults.bool(forKey: parallelKey)
+        let count = defaults.object(forKey: connectionsKey) == nil ? maximumConnections : defaults.integer(forKey: connectionsKey)
+        return Self(connections: enabled ? min(maximumConnections, max(1, count)) : 1, retries: 4)
+    }
+}
+
+actor LocalAIStorage {
+    let root: URL
+    private let transport: AIModelTransport
+    private let fileManager = FileManager.default
+    private let availableBytes: (@Sendable () throws -> Int64)?
+    private let chunkSize = LocalAIDownloadPolicy.rangeSize
+
+    init(root: URL, transport: AIModelTransport = .live,
+         availableBytes: (@Sendable () throws -> Int64)? = nil) {
+        self.root = root.standardizedFileURL
+        self.transport = transport
+        self.availableBytes = availableBytes
+    }
+
+    static var defaultRoot: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let name = Bundle.main.bundleIdentifier?.contains(".vlog") == true ? "Planora-Vlog" : "Planora"
+        return support.appendingPathComponent(name).appendingPathComponent("AI", isDirectory: true)
+    }
+
+    private func prepare() throws {
+        guard root.resolvingSymlinksInPath().path == root.path else { throw LocalAIError.unsafeStorage }
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        for name in ["Models", "Cache", "State"] {
+            _ = try directory(name)
+        }
+    }
+
+    private func directory(_ name: String) throws -> URL {
+        let url = root.appendingPathComponent(name, isDirectory: true)
+        guard url.resolvingSymlinksInPath().path == url.path else { throw LocalAIError.unsafeStorage }
+        try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func checkedChild(_ parent: URL, _ name: String) throws -> URL {
+        guard LocalAIModelManifest.isSafeComponent(name) else { throw LocalAIError.invalidManifest }
+        let url = parent.appendingPathComponent(name)
+        guard url.resolvingSymlinksInPath().path == url.path else { throw LocalAIError.unsafeStorage }
+        return url
+    }
+
+    func install(_ manifest: LocalAIModelManifest,
+                 policy: LocalAIDownloadPolicy = .init(),
+                 beforeCommit: @Sendable () async throws -> Void = {},
+                 progress: @Sendable (Int64, Int64, Bool) async -> Void) async throws -> InstalledAIModel {
+        try manifest.validate()
+        guard !manifest.isLocalImport else { throw LocalAIError.invalidManifest }
+        try prepare()
+        let staging = try checkedChild(directory("Cache"), "\(manifest.id)-\(manifest.version).partial")
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+        let manifestURL = try checkedChild(staging, "manifest.json")
+        if fileManager.fileExists(atPath: manifestURL.path) {
+            let saved = try JSONDecoder().decode(LocalAIModelManifest.self, from: Data(contentsOf: manifestURL))
+            guard saved == manifest else { throw LocalAIError.invalidManifest }
+        } else {
+            try JSONEncoder().encode(manifest).write(to: manifestURL, options: .atomic)
+        }
+        var rangesByFile: [String: Set<Int64>] = [:]
+        var completed: Int64 = 0
+        let connections = min(LocalAIDownloadPolicy.maximumConnections, max(1, policy.connections))
+        for file in manifest.files {
+            let url = try checkedChild(staging, file.path)
+            let ranges = try prepareRanges(file, at: url, staging: staging)
+            rangesByFile[file.path] = ranges
+            completed += ranges.reduce(0) { $0 + rangeLength(file, start: $1) }
+        }
+        let free = try availableBytes?() ?? Int64(root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity ?? 0)
+        let temporaryBytes = min(manifest.downloadSize - completed, Int64(connections) * chunkSize)
+        guard free >= manifest.downloadSize - completed + temporaryBytes + 32 * 1_024 * 1_024 else {
+            throw LocalAIError.insufficientStorage
+        }
+        await progress(completed, manifest.downloadSize, false)
+        for file in manifest.files {
+            let url = try checkedChild(staging, file.path)
+            let journal = try journalURL(file, staging: staging)
+            let saved = rangesByFile[file.path] ?? []
+            var pending = stride(from: Int64(0), to: file.size, by: Int(chunkSize))
+                .filter { !saved.contains($0) }.makeIterator()
+            try await withThrowingTaskGroup(of: Int64.self) { group in
+                for _ in 0..<connections {
+                    guard let start = pending.next() else { break }
+                    group.addTask { try await self.receiveRange(file, start: start, output: url, journal: journal, retries: policy.retries) }
+                }
+                while let bytes = try await group.next() {
+                    completed += bytes
+                    await progress(completed, manifest.downloadSize, false)
+                    if let start = pending.next() {
+                        group.addTask { try await self.receiveRange(file, start: start, output: url, journal: journal, retries: policy.retries) }
+                    }
+                }
+            }
+            await progress(completed, manifest.downloadSize, true)
+            do {
+                try verifyFile(file, at: url)
+            } catch {
+                if !(error is CancellationError) {
+                    try? fileManager.removeItem(at: url)
+                    try? fileManager.removeItem(at: journal)
+                }
+                throw error
+            }
+        }
+        for file in manifest.files { try fileManager.removeItem(at: journalURL(file, staging: staging)) }
+        return try await commit(manifest, staging: staging, beforeCommit: beforeCommit)
+    }
+
+    private func journalURL(_ file: LocalAIModelFile, staging: URL) throws -> URL {
+        try checkedChild(staging, ".ranges-\(file.path).json")
+    }
+
+    private func rangeLength(_ file: LocalAIModelFile, start: Int64) -> Int64 {
+        min(chunkSize, file.size - start)
+    }
+
+    private func prepareRanges(_ file: LocalAIModelFile, at output: URL, staging: URL) throws -> Set<Int64> {
+        let journal = try journalURL(file, staging: staging)
+        let size = try sizeOfFile(output)
+        guard size <= file.size else { throw LocalAIError.verificationFailed(file.path) }
+        let ranges: Set<Int64>
+        if fileManager.fileExists(atPath: journal.path) {
+            ranges = try JSONDecoder().decode(Set<Int64>.self, from: Data(contentsOf: journal))
+            guard ranges.allSatisfy({ $0 >= 0 && $0 < file.size && $0 % chunkSize == 0 && $0 + rangeLength(file, start: $0) <= size }) else {
+                throw LocalAIError.verificationFailed(file.path)
+            }
+        } else {
+            // The old downloader saved a contiguous prefix. Only whole ranges count.
+            ranges = Set(stride(from: Int64(0), to: size, by: Int(chunkSize)).filter { $0 + rangeLength(file, start: $0) <= size })
+            try JSONEncoder().encode(ranges).write(to: journal, options: .atomic)
+        }
+        if !fileManager.fileExists(atPath: output.path) { fileManager.createFile(atPath: output.path, contents: nil) }
+        return ranges
+    }
+
+    private func receiveRange(_ file: LocalAIModelFile, start: Int64, output: URL, journal: URL, retries: Int) async throws -> Int64 {
+        let length = rangeLength(file, start: start)
+        var failures = 0
+        let chunk: AIModelDownloadChunk
+        while true {
+            try Task.checkCancellation()
+            do {
+                chunk = try await transport.download(file, start..<(start + length))
+                break
+            } catch let error as URLError where failures < retries && Self.isRetryable(error) {
+                failures += 1
+                try await Task.sleep(for: .seconds(1 << (failures - 1)))
+            }
+        }
+        defer { try? fileManager.removeItem(at: chunk.temporaryURL) }
+        try Task.checkCancellation()
+        guard chunk.length == length, try sizeOfFile(chunk.temporaryURL) == length else { throw LocalAIError.invalidResponse }
+        let handle = try FileHandle(forWritingTo: output)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: UInt64(start))
+        let input = try FileHandle(forReadingFrom: chunk.temporaryURL)
+        defer { try? input.close() }
+        while let data = try input.read(upToCount: 256 * 1_024), !data.isEmpty { try handle.write(contentsOf: data) }
+        try handle.synchronize()
+        var saved = try JSONDecoder().decode(Set<Int64>.self, from: Data(contentsOf: journal))
+        saved.insert(start)
+        try JSONEncoder().encode(saved).write(to: journal, options: .atomic)
+        return length
+    }
+
+    nonisolated static func isRetryable(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost,
+             .notConnectedToInternet, .resourceUnavailable: true
+        default: false
+        }
+    }
+
+    func importModel(_ manifest: LocalAIModelManifest, from source: URL,
+                     beforeCommit: @Sendable () async throws -> Void = {},
+                     progress: @Sendable (Int64, Int64, Bool) async -> Void) async throws -> InstalledAIModel {
+        try manifest.validate()
+        guard source.isFileURL else { throw LocalAIError.invalidManifest }
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let source = source.standardizedFileURL
+        guard source.resolvingSymlinksInPath().path == source.path else { throw LocalAIError.unsafeStorage }
+        try prepare()
+        let free = try availableBytes?() ?? Int64(root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity ?? 0)
+        guard free >= manifest.downloadSize + 32 * 1_024 * 1_024 else { throw LocalAIError.insufficientStorage }
+
+        let staging = try checkedChild(directory("Cache"), "model-import-\(UUID().uuidString)")
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: staging) }
+        var completed: Int64 = 0
+        for file in manifest.files {
+            try Task.checkCancellation()
+            let original = try checkedChild(source, file.path)
+            let attributes = try? original.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard attributes?.isRegularFile == true, attributes?.fileSize.map(Int64.init) == file.size else {
+                throw LocalAIError.verificationFailed(file.path)
+            }
+            let copy = try checkedChild(staging, file.path)
+            try fileManager.copyItem(at: original, to: copy)
+            completed += file.size
+            await progress(completed, manifest.downloadSize, true)
+            try verifyFile(file, at: try checkedChild(staging, file.path))
+        }
+        try JSONEncoder().encode(manifest).write(to: checkedChild(staging, "manifest.json"), options: .atomic)
+        return try await commit(manifest, staging: staging, beforeCommit: beforeCommit)
+    }
+
+    private func commit(_ manifest: LocalAIModelManifest, staging: URL,
+                        beforeCommit: @Sendable () async throws -> Void) async throws -> InstalledAIModel {
+        try Task.checkCancellation()
+        try await beforeCommit()
+        try Task.checkCancellation()
+        let destination = try checkedChild(directory("Models"), manifest.id)
+        if fileManager.fileExists(atPath: destination.path) {
+            _ = try fileManager.replaceItemAt(destination, withItemAt: staging)
+        } else {
+            try fileManager.moveItem(at: staging, to: destination)
+        }
+        return InstalledAIModel(manifest: manifest, directory: URL(fileURLWithPath: destination.path, isDirectory: true))
+    }
+
+    func installed(_ modelID: String) throws -> InstalledAIModel? {
+        try prepare()
+        let location = try checkedChild(directory("Models"), modelID)
+        guard fileManager.fileExists(atPath: location.path) else { return nil }
+        let manifestURL = try checkedChild(location, "manifest.json")
+        let manifest = try JSONDecoder().decode(LocalAIModelManifest.self, from: Data(contentsOf: manifestURL))
+        try manifest.validate()
+        guard manifest.id == modelID else { throw LocalAIError.invalidManifest }
+        if manifest.isLocalImport {
+            let expected = Set(manifest.files.map(\.path) + ["manifest.json"])
+            guard Set(try fileManager.contentsOfDirectory(atPath: location.path)) == expected else {
+                throw LocalAIError.invalidManifest
+            }
+        }
+        for file in manifest.files { try verifyFile(file, at: checkedChild(location, file.path)) }
+        return InstalledAIModel(manifest: manifest, directory: URL(fileURLWithPath: location.path, isDirectory: true))
+    }
+
+    func hasPartial(_ manifest: LocalAIModelManifest) throws -> Bool {
+        try manifest.validate()
+        return fileManager.fileExists(atPath: try checkedChild(directory("Cache"), "\(manifest.id)-\(manifest.version).partial").path)
+    }
+
+    func removePartial(_ manifest: LocalAIModelManifest) throws {
+        try manifest.validate()
+        let location = try checkedChild(directory("Cache"), "\(manifest.id)-\(manifest.version).partial")
+        if fileManager.fileExists(atPath: location.path) { try fileManager.removeItem(at: location) }
+    }
+
+    func delete(_ modelID: String) throws {
+        try prepare()
+        let location = try checkedChild(directory("Models"), modelID)
+        if fileManager.fileExists(atPath: location.path) { try fileManager.removeItem(at: location) }
+    }
+
+    func clearCache() throws {
+        try prepare()
+        let location = try directory("Cache")
+        try fileManager.removeItem(at: location)
+        _ = try directory("Cache")
+    }
+
+    func removeAllModels() throws {
+        try prepare()
+        let location = try directory("Models")
+        try fileManager.removeItem(at: location)
+        _ = try directory("Models")
+        try clearCache()
+    }
+
+    func preferences() throws -> LocalAIPreferences {
+        try prepare()
+        let url = try checkedChild(directory("State"), "preferences.json")
+        guard fileManager.fileExists(atPath: url.path) else { return LocalAIPreferences() }
+        return try JSONDecoder().decode(LocalAIPreferences.self, from: Data(contentsOf: url))
+    }
+
+    func savePreferences(_ preferences: LocalAIPreferences) throws {
+        try prepare()
+        try JSONEncoder().encode(preferences).write(to: checkedChild(directory("State"), "preferences.json"), options: .atomic)
+    }
+
+    func usage() throws -> AIStorageUsage {
+        try prepare()
+        return AIStorageUsage(models: try directorySize(directory("Models")), cache: try directorySize(directory("Cache")))
+    }
+
+    private func directorySize(_ url: URL) throws -> Int64 {
+        guard let enumerator = fileManager.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey]) else { return 0 }
+        var size: Int64 = 0
+        for case let item as URL in enumerator {
+            let values = try item.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+            guard values.isSymbolicLink != true else { throw LocalAIError.unsafeStorage }
+            if values.isRegularFile == true { size += Int64(values.fileSize ?? 0) }
+        }
+        return size
+    }
+
+    private func sizeOfFile(_ url: URL) throws -> Int64 {
+        guard fileManager.fileExists(atPath: url.path) else { return 0 }
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        return (attributes[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    private func verifyFile(_ file: LocalAIModelFile, at url: URL) throws {
+        guard try sizeOfFile(url) == file.size else { throw LocalAIError.verificationFailed(file.path) }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let data = try handle.read(upToCount: 1_024 * 1_024), !data.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: data)
+        }
+        let actual = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        guard actual == file.sha256 else { throw LocalAIError.verificationFailed(file.path) }
+    }
+}

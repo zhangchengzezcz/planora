@@ -1,0 +1,35 @@
+import Foundation
+import SwiftData
+
+@MainActor
+enum AIProposalPersistence {
+    static func create(_ drafts: [AIValidatedTask], courses: [PlanoraCourse], container: ModelContainer) throws {
+        guard !drafts.isEmpty, drafts.count <= 12 else { throw AIOutputError.invalidDraft }
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        var tasks: [PlanoraTask] = []
+        for draft in drafts {
+            let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, title.count <= 200, draft.subject.count <= 120,
+                  draft.requirements.count <= 2_000, let type = TaskType(rawValue: draft.type),
+                  (0...2).contains(draft.priority), (0...1_440).contains(draft.estimatedMinutes),
+                  !draft.needsReview || draft.isReviewed else { throw AIOutputError.invalidDraft }
+            let task = PlanoraTask(title: title, subject: draft.subject, type: type,
+                deadline: draft.deadline, hasDeadline: draft.deadline != nil,
+                tracksProgress: type.tracksProgressByDefault, progressState: type.defaultProgressState,
+                notes: draft.requirements, importance: draft.priority)
+            task.estimatedMinutes = draft.estimatedMinutes
+            let matches = courses.filter { !$0.isArchived && $0.displayName.caseInsensitiveCompare(draft.subject) == .orderedSame }
+            if matches.count == 1 { task.courseID = matches[0].id }
+            tasks.append(task)
+        }
+        for task in tasks { context.insert(task) }
+        guard PlanoraTaskPersistence.save(context) else { throw AIOutputError.saveFailed }
+        #if os(macOS)
+        for (draft, task) in zip(drafts, tasks) where draft.priorityWasSelected {
+            AISmartPriorityState.shared.markManual(task.id)
+        }
+        #endif
+        PlanoraTaskPersistence.reconcile(fallbackTasks: tasks, in: context)
+    }
+}

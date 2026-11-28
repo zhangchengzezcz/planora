@@ -169,6 +169,9 @@ struct MacSettingsView: View {
                 .formStyle(.grouped)
                 .padding()
             }
+            Tab("Planora AI", systemImage: "sparkles") {
+                IntelligenceSettingsView(manager: .shared, showsPriorityMode: true).padding()
+            }
             Tab(String(localized: "Software Update"), systemImage: "arrow.triangle.2.circlepath") {
                 MacSoftwareUpdateSettings()
                     .padding()

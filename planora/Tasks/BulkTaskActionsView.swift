@@ -201,7 +201,11 @@ struct BulkTaskActionsView: View {
             PlanoraTaskPersistence.save(modelContext)
         case .priority:
             targets.forEach { $0.priority = priority }
-            PlanoraTaskPersistence.save(modelContext)
+            if PlanoraTaskPersistence.save(modelContext) {
+                #if os(macOS)
+                for target in targets { AISmartPriorityState.shared.markManual(target.id) }
+                #endif
+            }
         case .plannedDate:
             targets.forEach { $0.setPlannedDate(hasPlannedDate ? plannedDate : nil) }
             PlanoraTaskPersistence.save(modelContext)

@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		519684FA304EDECB00D5A704 /* Planora Full.icon in Resources */ = {isa = PBXBuildFile; fileRef = 519684F9304EDECB00D5A704 /* Planora Full.icon */; };
+		A10000000000000000000001 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = A10000000000000000000003 /* MLXLLM */; };
+		A10000000000000000000002 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = A10000000000000000000004 /* MLXLMCommon */; };
 		E10000000000000000000001 /* Vendor/Sparkle/Sparkle.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E10000000000000000000002 /* Vendor/Sparkle/Sparkle.framework */; platformFilters = (macos, ); };
 		E10000000000000000000004 /* Vendor/Sparkle/Sparkle.framework in Embed Mac Frameworks */ = {isa = PBXBuildFile; fileRef = E10000000000000000000002 /* Vendor/Sparkle/Sparkle.framework */; platformFilters = (macos, ); settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -73,6 +75,8 @@
 		000000000000000130000000 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				A10000000000000000000001 /* MLXLLM in Frameworks */,
+				A10000000000000000000002 /* MLXLMCommon in Frameworks */,
 				E10000000000000000000001 /* Vendor/Sparkle/Sparkle.framework in Frameworks */,
 			);
 		};
@@ -122,6 +126,10 @@
 				51CCC42930401F7600D004E9 /* planora */,
 			);
 			name = planora;
+			packageProductDependencies = (
+				A10000000000000000000003 /* MLXLLM */,
+				A10000000000000000000004 /* MLXLMCommon */,
+			);
 			productName = MyApp;
 			productReference = 000000000000000000000120 /* planora.app */;
 			productType = "com.apple.product-type.application";
@@ -177,6 +185,9 @@
 			);
 			mainGroup = 000000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A10000000000000000000005 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = 000000000000000000000020 /* Products */;
 			projectDirPath = "";
@@ -582,6 +593,30 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A10000000000000000000005 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm";
+			requirement = {
+				kind = exactVersion;
+				version = 2.30.6;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000000003 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000005 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		A10000000000000000000004 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000005 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 000000000000000000000000 /* Project object */;
 }

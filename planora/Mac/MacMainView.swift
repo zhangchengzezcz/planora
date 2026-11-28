@@ -40,6 +40,7 @@ struct MacMainView: View {
     @State private var syncFlow: ManageBacFlow?
     @State private var activeTaskID: UUID?
     @State private var editingTask: PlanoraTask?
+    @AppStorage(AIPriorityMode.storageKey) private var priorityMode = AIPriorityMode.automatic
     @Query(filter: MacTaskToolbarQuery.editableTasks) private var editableTasks: [PlanoraTask]
     @Query(filter: #Predicate<PlanoraMessage> { $0.isUnread }) private var unreadMessages: [PlanoraMessage]
 
@@ -164,6 +165,23 @@ struct MacMainView: View {
         .background { ManageBacAutomaticSyncHost(store: store) }
         .onAppear(perform: acceptPendingSync)
         .onAppear(perform: acceptPendingTask)
+        .task {
+            await LocalAIModelManager.shared.restoreDownloads()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(45)) } catch { return }
+                LocalAIModelManager.shared.retryInterruptedDownloads()
+            }
+        }
+        .task(id: priorityScanKey) {
+            guard priorityMode == .automatic else { return }
+            while !Task.isCancelled {
+                // Fetch afresh each pass; edits and imports after startup join the scan.
+                if let tasks = try? modelContext.fetch(FetchDescriptor(predicate: MacTaskToolbarQuery.editableTasks)) {
+                    await AISmartPriorityScanner.shared.scan(tasks, in: modelContext)
+                }
+                do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             acceptPendingSync()
             acceptPendingTask()
@@ -183,6 +201,16 @@ struct MacMainView: View {
                 onComplete: { _ in syncFlow = nil }, onCancel: { syncFlow = nil })
                 .frame(minWidth: 700, idealWidth: 760, minHeight: 600, idealHeight: 700)
         }
+    }
+
+    private struct PriorityScanKey: Equatable {
+        let mode: AIPriorityMode
+        let modelAvailable: Bool
+    }
+
+    private var priorityScanKey: PriorityScanKey {
+        PriorityScanKey(mode: priorityMode,
+            modelAvailable: LocalAIModelManager.shared.modelForRequest(needsEnhancedUnderstanding: false) != nil)
     }
 
     private var activeToolbarTask: PlanoraTask? {
@@ -236,6 +264,8 @@ struct MacMainView: View {
             AttendanceView()
         case .messages:
             MacMessagesWorkspaceView()
+        case .intelligence:
+            IntelligencePlanningView(isWorkspace: true, store: store)
         case .profile:
             MacProfileView(store: store)
         }
@@ -275,6 +305,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
     case courses
     case attendance
     case messages
+    case intelligence
     case profile
 
     var id: String { rawValue }
@@ -288,6 +319,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
         case .courses: String(localized: "Courses")
         case .attendance: String(localized: "Attendance")
         case .messages: String(localized: "Messages")
+        case .intelligence: "Planora AI"
         case .profile: String(localized: "Profile")
         }
     }
@@ -301,6 +333,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
         case .courses: "books.vertical"
         case .attendance: "person.badge.clock"
         case .messages: "envelope"
+        case .intelligence: "sparkles"
         case .profile: "person.crop.circle"
         }
     }
@@ -360,6 +393,7 @@ private struct MacSidebar: View {
                 Section(String(localized: "Planning")) {
                     link(.today)
                     link(.week)
+                    link(.intelligence)
                 }
 
                 if !pinnedTasks.isEmpty {

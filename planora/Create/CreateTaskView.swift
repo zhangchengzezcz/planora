@@ -67,6 +67,27 @@ struct CreateTaskView: View {
                 }
                 .buttonStyle(.plain)
 
+                #if os(macOS)
+                NavigationLink {
+                    IntelligenceCreateView(store: store, onComplete: onComplete)
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "sparkles")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 44, height: 36)
+                            .accessibilityHidden(true)
+                        Text(IntelligenceSettingsView.title("Add with Intelligence", "智能添加"))
+                            .font(.headline).foregroundStyle(Color.planoraInk)
+                        Spacer(minLength: 12)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #endif
+
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(taskTypes) { type in
                         NavigationLink(value: type) {
@@ -154,6 +175,7 @@ private struct CreateTaskFormView: View {
     @State private var percentageProgress: Double
     @State private var stageName: String
     @State private var priority: TaskPriority = .medium
+    @State private var priorityWasSelected = false
     @State private var estimatedMinutes = 0
     @State private var selectedTopicIDs: Set<UUID> = []
     @State private var examScope = ""
@@ -330,7 +352,8 @@ private struct CreateTaskFormView: View {
                         Divider()
 
                         PlanoraFieldLabel(String(localized: "Priority"))
-                        Picker(String(localized: "Priority"), selection: $priority) {
+                        Picker(String(localized: "Priority"), selection: Binding(
+                            get: { priority }, set: { priority = $0; priorityWasSelected = true })) {
                             ForEach(TaskPriority.allCases) { priority in
                                 Text(priority.title).tag(priority)
                             }
@@ -456,7 +479,12 @@ private struct CreateTaskFormView: View {
             task.recurrenceOccurrenceDate = task.deadline
             createdTasks = RecurringTaskEngine.materializeSeries(from: task, in: modelContext)
         }
-        PlanoraTaskPersistence.save(modelContext)
+        guard PlanoraTaskPersistence.save(modelContext) else { return }
+        #if os(macOS)
+        if priorityWasSelected {
+            for task in createdTasks { AISmartPriorityState.shared.markManual(task.id) }
+        }
+        #endif
         QuickCreatePreferences.save(
             subject: selectedSubject,
             type: taskType,

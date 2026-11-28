@@ -39,6 +39,9 @@ final class MacSoftwareUpdater: ObservableObject {
 
 struct MacSoftwareUpdateSettings: View {
     @ObservedObject private var updater = MacSoftwareUpdater.shared
+    @AppStorage(LocalAIDownloadPolicy.parallelKey) private var parallelDownloads = true
+    @AppStorage(LocalAIDownloadPolicy.connectionsKey) private var connections = LocalAIDownloadPolicy.maximumConnections
+    private var t: (String, String) -> String { IntelligenceSettingsView.title }
 
     var body: some View {
         Form {
@@ -64,6 +67,20 @@ struct MacSoftwareUpdateSettings: View {
                     set: updater.setAutomaticDownloads
                 ))
                 .disabled(!updater.automaticallyChecksForUpdates)
+            }
+            Section(t("Downloads", "下载")) {
+                Toggle(t("Parallel Model Downloads", "模型多线程下载"), isOn: $parallelDownloads)
+                Stepper(value: $connections, in: 1...LocalAIDownloadPolicy.maximumConnections) {
+                    LabeledContent(t("Maximum Parallel Connections", "最大并行连接数"), value: String(connections))
+                }
+                .disabled(!parallelDownloads)
+                if !parallelDownloads {
+                    Label(t("Model downloads may take longer with one connection. For faster downloads, keep parallel downloads on.",
+                            "关闭后将使用单连接下载，下载时间可能更长。建议保持开启。"),
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)

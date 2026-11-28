@@ -1,0 +1,252 @@
+import Foundation
+
+#if os(macOS) && arch(arm64)
+import MLX
+import MLXLLM
+import MLXLMCommon
+import Tokenizers
+
+nonisolated struct QwenNonThinkingSampler: LogitSampler {
+    private let nucleus = TopPSampler(temperature: 0.7, topP: 0.8)
+
+    func filteredLogits(_ logits: MLXArray) -> MLXArray {
+        let values = logits.asType(.float32)
+        let ordered = sorted(values, axis: -1)
+        let threshold = ordered[.ellipsis, (values.dim(-1) - min(20, values.dim(-1)))]
+            .expandedDimensions(axis: -1)
+        return MLX.where(values .>= threshold, values, MLXArray(-Float.infinity))
+    }
+
+    func sample(logits: MLXArray) -> MLXArray {
+        nucleus.sample(logits: filteredLogits(logits))
+    }
+}
+
+nonisolated struct AIInferenceDiagnostics: Codable, Sendable {
+    let modelID: String
+    let loadSeconds: Double
+    let firstTokenSeconds: Double
+    let inputTokens: Int
+    let outputTokens: Int
+    let tokensPerSecond: Double
+    let activeMemoryBytes: Int
+    let peakMemoryBytes: Int
+}
+
+actor MLXLocalAIRuntime: LocalAIRuntime {
+    static let shared = MLXLocalAIRuntime()
+    private(set) var state: AIRuntimeState = .unloaded
+    private(set) var diagnostics: AIInferenceDiagnostics?
+    private var container: ModelContainer?
+    private var loadedModel: InstalledAIModel?
+    private var chatTemplateOverride: String?
+    private var loading: Task<ModelContainer, Error>?
+    private var loadingID: UUID?
+    private var generating: Task<(String, AIInferenceDiagnostics), Error>?
+    private var generationID: UUID?
+    private var idleTask: Task<Void, Never>?
+    private var pressureSource: DispatchSourceMemoryPressure?
+    private var unloading = false
+    private var unloadOperation: Task<Void, Never>?
+    private var loadSeconds = 0.0
+    private let idleSeconds: UInt64
+
+    init(idleSeconds: UInt64 = 120) { self.idleSeconds = idleSeconds }
+
+    func load(model: InstalledAIModel) async throws {
+        try Task.checkCancellation()
+        guard !unloading, loading == nil, generating == nil else { throw LocalAIError.runtimeBusy }
+        if loadedModel == model, container != nil { return }
+        try model.manifest.validate()
+        guard ProcessInfo.processInfo.physicalMemory >= UInt64(model.manifest.minimumMemoryGB) * 1_073_741_824 else {
+            throw LocalAIError.runtimeUnavailable
+        }
+        // Reverify before loading; the factory receives a local directory, never a Hub model ID.
+        let storage = LocalAIStorage(root: model.directory.deletingLastPathComponent().deletingLastPathComponent())
+        guard try await storage.installed(model.manifest.id) == model else { throw LocalAIError.modelNotInstalled }
+        guard !unloading, loading == nil, generating == nil else { throw LocalAIError.runtimeBusy }
+        let templateOverride: String?
+        if model.manifest == LocalAIModelCatalog.miniCPM5 {
+            let template = try String(contentsOf: model.directory.appendingPathComponent("chat_template.jinja"), encoding: .utf8)
+            // Python's Jinja drops the template file's final newline; Swift Jinja retains it.
+            templateOverride = template.hasSuffix("\n") ? String(template.dropLast()) : template
+        } else {
+            templateOverride = nil
+        }
+        idleTask?.cancel()
+        container = nil
+        loadedModel = nil
+        chatTemplateOverride = nil
+        state = .loading
+        let operationID = UUID()
+        loadingID = operationID
+        Memory.cacheLimit = 32 * 1_024 * 1_024
+        observeMemoryPressure()
+        let start = Date()
+        let worker = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let value = try await LLMModelFactory.shared.loadContainer(configuration: .init(directory: model.directory))
+            try Task.checkCancellation()
+            return value
+        }
+        loading = worker
+        do {
+            let value = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: { worker.cancel() }
+            try Task.checkCancellation()
+            guard !unloading else { throw CancellationError() }
+            guard loadingID == operationID else { throw CancellationError() }
+            loading = nil
+            loadingID = nil
+            container = value
+            loadedModel = model
+            chatTemplateOverride = templateOverride
+            loadSeconds = Date().timeIntervalSince(start)
+            state = .ready
+            scheduleIdleUnload()
+        } catch {
+            if loadingID == operationID {
+                loading = nil
+                loadingID = nil
+                if !unloading { state = error is CancellationError ? .unloaded : .failed(error.localizedDescription) }
+            }
+            throw error
+        }
+    }
+
+    func generate(request: AIRequest) async throws -> String {
+        guard !unloading, loading == nil, generating == nil else { throw LocalAIError.runtimeBusy }
+        guard let container, let model = loadedModel else { throw LocalAIError.modelNotInstalled }
+        guard request.expectedModelID == nil || request.expectedModelID == model.manifest.id else { throw LocalAIError.runtimeBusy }
+        guard (1...512).contains(request.maximumOutputTokens), !request.input.isEmpty else { throw LocalAIError.invalidRequest }
+        guard request.input.utf8.count + request.systemPrompt.utf8.count <= 24_000 else { throw LocalAIError.contextTooLong }
+        try Task.checkCancellation()
+        idleTask?.cancel()
+        state = .running
+        let operationID = UUID()
+        generationID = operationID
+        let loadSeconds = self.loadSeconds
+        let templateOverride = self.chatTemplateOverride
+        let worker = Task.detached(priority: .userInitiated) {
+            try await container.perform { context in
+                try Task.checkCancellation()
+                let input: LMInput
+                if let templateOverride {
+                    let tokens = try context.tokenizer.applyChatTemplate(messages: [
+                        ["role": "system", "content": request.systemPrompt],
+                        ["role": "user", "content": request.input]
+                    ], chatTemplate: .literal(templateOverride), addGenerationPrompt: true,
+                       truncation: false, maxLength: nil, tools: nil, additionalContext: ["enable_thinking": false])
+                    input = LMInput(tokens: MLXArray(tokens))
+                } else {
+                    input = try await context.processor.prepare(input: UserInput(
+                        chat: [.system(request.systemPrompt), .user(request.input)],
+                        additionalContext: ["enable_thinking": false]))
+                }
+                guard input.text.tokens.size <= 4_096 else { throw LocalAIError.contextTooLong }
+                try Task.checkCancellation()
+                let sampler: any LogitSampler = request.sampling == .greedy
+                    ? ArgMaxSampler() : QwenNonThinkingSampler()
+                let iterator = try TokenIterator(input: input, model: context.model,
+                    processor: nil, sampler: sampler, maxTokens: request.maximumOutputTokens)
+                let result = MLXLMCommon.generate(input: input, context: context,
+                    iterator: iterator) { (_: [Int]) in
+                    Task.isCancelled ? .stop : .more
+                }
+                try Task.checkCancellation()
+                return (result.output, AIInferenceDiagnostics(modelID: model.manifest.id,
+                    loadSeconds: loadSeconds, firstTokenSeconds: result.promptTime,
+                    inputTokens: result.promptTokenCount, outputTokens: result.generationTokenCount,
+                    tokensPerSecond: result.tokensPerSecond, activeMemoryBytes: Memory.activeMemory,
+                    peakMemoryBytes: Memory.peakMemory))
+            }
+        }
+        generating = worker
+        do {
+            let result = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: { worker.cancel() }
+            try Task.checkCancellation()
+            guard !unloading else { throw CancellationError() }
+            guard generationID == operationID else { throw CancellationError() }
+            generating = nil
+            generationID = nil
+            diagnostics = result.1
+            state = .ready
+            scheduleIdleUnload()
+            return result.0
+        } catch {
+            if generationID == operationID {
+                generating = nil
+                generationID = nil
+                if !unloading, self.container != nil {
+                    state = .ready
+                    scheduleIdleUnload()
+                }
+            }
+            throw error
+        }
+    }
+
+    func unload() async {
+        if let operation = unloadOperation { await operation.value; return }
+        unloading = true
+        idleTask?.cancel()
+        idleTask = nil
+        let load = loading
+        let generation = generating
+        load?.cancel()
+        generation?.cancel()
+        let operation = Task { [weak self] in
+            _ = try? await load?.value
+            _ = try? await generation?.value
+            await self?.finishUnload()
+        }
+        unloadOperation = operation
+        await operation.value
+    }
+
+    private func finishUnload() {
+        loading = nil
+        loadingID = nil
+        generating = nil
+        generationID = nil
+        container = nil
+        loadedModel = nil
+        chatTemplateOverride = nil
+        Memory.clearCache()
+        state = .unloaded
+        unloading = false
+        unloadOperation = nil
+    }
+
+    private func scheduleIdleUnload() {
+        let delay = idleSeconds
+        idleTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) } catch { return }
+            await self?.unload()
+        }
+    }
+
+    private func observeMemoryPressure() {
+        guard pressureSource == nil else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global())
+        source.setEventHandler { [weak self] in Task { await self?.handleMemoryPressure() } }
+        source.resume()
+        pressureSource = source
+    }
+
+    func handleMemoryPressure() async { await unload() }
+}
+#endif
+
+nonisolated enum LocalAIRuntimeFactory {
+    static var shared: (any LocalAIRuntime)? {
+        #if os(macOS) && arch(arm64)
+        MLXLocalAIRuntime.shared
+        #else
+        nil
+        #endif
+    }
+}

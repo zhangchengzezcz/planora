@@ -81,6 +81,7 @@ private struct PlanningDestinationLabel: View {
 struct TodayPlanningView: View {
     let store: PlanoraStore
     @Query(sort: \PlanoraTask.createdDate) private var tasks: [PlanoraTask]
+    @State private var hasIntelligenceSessions = false
 
     var body: some View {
         let snapshot = TodayPlanningSnapshot(tasks: tasks)
@@ -92,7 +93,11 @@ struct TodayPlanningView: View {
                     subtitle: snapshot.titleDate.formatted(date: .complete, time: .omitted)
                 )
 
-                if snapshot.isEmpty {
+                #if os(macOS)
+                IntelligencePlanningControl(tasks: tasks, todayOnly: true, hasSessions: $hasIntelligenceSessions)
+                #endif
+
+                if snapshot.isEmpty && !hasIntelligenceSessions {
                     PlanningEmptyState(title: String(localized: "Nothing Planned Today"))
                 } else {
                     PlanningTaskSection(title: String(localized: "Overdue"), tasks: snapshot.overdue, store: store, tint: .red)
@@ -113,6 +118,7 @@ struct TodayPlanningView: View {
 struct WeekPlanningView: View {
     let store: PlanoraStore
     @Query(sort: \PlanoraTask.createdDate) private var tasks: [PlanoraTask]
+    @State private var hasIntelligenceSessions = false
 
     var body: some View {
         let snapshot = WeekPlanningSnapshot(tasks: tasks)
@@ -123,6 +129,10 @@ struct WeekPlanningView: View {
                     title: String(localized: "This Week"),
                     subtitle: snapshot.summaryText
                 )
+
+                #if os(macOS)
+                IntelligencePlanningControl(tasks: tasks, hasSessions: $hasIntelligenceSessions)
+                #endif
 
                 ForEach(snapshot.days, id: \.self) { day in
                     let dayTasks = snapshot.tasks(on: day)
