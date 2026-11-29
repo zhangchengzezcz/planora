@@ -9,33 +9,33 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
-            <title>2.1</title>
-            <pubDate>Sat, 28 Nov 2026 23:24:10 +0800</pubDate>
-            <sparkle:version>48</sparkle:version>
-            <sparkle:shortVersionString>2.1</sparkle:shortVersionString>
+            <title>2.2</title>
+            <pubDate>Sun, 29 Nov 2026 09:13:30 +0800</pubDate>
+            <sparkle:version>49</sparkle:version>
+            <sparkle:shortVersionString>2.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.1
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.2
 
 ## 中文
 
-- 从顶栏「问问 AI」或 Planora AI 工作区继续聊天。学习助手可边生成边显示回复，也可以手动停止。聊天记录保存在当前 Mac；较长的对话自动压缩送入端内模型的上下文，已保存的记录不变。
-- 学习计划分为设置可用时间、预览安排和确认应用。单日计划保留范围外已有的学习安排。
-- 任务草稿匹配中英文科目名，保留截止时间原文，并支持「本周／下周 + 星期几」。可为自定义任务类型命名；遇到自定义或不确定的类型时会提示核对。
-- 更新后的首次启动，在固定比例的宽窗口展示 2.1 新功能。已有用户可阅读单独的用户协议和隐私政策，然后选「同意并继续」；全新安装仍须先勾选同意。两份文件也可在「设置 → 账户」查看。
-- 沿用原有端内模型和可续传下载设置，不需要重新下载模型或重置数据。
+- 菜单栏的 Planora 常驻项新增「问问 AI」。点击后菜单收起，学习助手在独立小窗打开，无需打开主窗口。
+- 应用内和小窗的聊天输入框都加强了灰色玻璃和边缘对比，继续共用本机聊天记录。
+- 「设置 → Planora AI」可选择 MiniCPM5 v7 或 v5。切换版本时，下载并校验成功才替换原模型，本机只保留一个版本。v7 支持自定义任务类型名称，保存前仍需复核。
+- 模型下载显示实时速度和活跃请求数。点下载曲线图标可查看最近两分钟的速度。软件更新下载窗口也恢复了实时速度，多线程下载、断点续传和签名校验继续保留。
+- 暂停模型下载会保留分片；确认取消模型或软件更新下载会清理本次临时文件，不影响已安装版本。
 
 ## English
 
-- Continue a conversation from Ask AI in the toolbar or the Planora AI workspace. Study Assistant streams its reply and can be stopped. Conversations stay on your Mac. Long prompts use a compact version of the context without rewriting the saved transcript.
-- Choose available time, preview the schedule, then confirm before applying it. A one-day plan preserves existing sessions outside that range.
-- Task drafts match available subjects in English and Chinese, retain original deadline wording, and support explicit this/next-week weekdays. Custom task types can be named. Custom or uncertain task types are flagged for review.
-- The wide, fixed-size welcome window presents what's new in 2.1. Returning users can read both documents and select Agree and Continue; new installations still require the checkbox. Both documents are available in Settings → Account.
-- Keeps the existing on-device model and resumable download settings. No model download or data reset is required for an update.
+- Open Ask AI from the persistent Planora menu bar item. The menu closes and a separate Study Assistant window opens without opening the workspace.
+- Both chat surfaces use a clearer gray glass composer and share local conversation history.
+- Choose MiniCPM5 v7 or v5 in Settings → Planora AI. The current model remains usable until its replacement is downloaded and verified. Only one version is kept installed. v7 supports named custom task types, which still require review.
+- Model downloads show live speed and active range requests. Click the chart to see the last two minutes of throughput. Software updates also show live download speed while retaining parallel downloads, resume, and signature verification.
+- Pausing a model download retains the completed ranges. Confirming cancellation removes temporary model or app-update files without affecting the installed version.
 
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.1/Planora-2.1-macOS.zip" length="20897984" type="application/octet-stream" sparkle:edSignature="BYLecel3wbiy2EBG6Gswe5Ypz4q+xkPNkAhD2mKzw6ghAATX9myuz+QRs/q8kO6Bx0Gw1PqYahrftCst5HGEBg=="/>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.2/Planora-2.2-macOS.zip" length="20994145" type="application/octet-stream" sparkle:edSignature="TcIqDsuuJIAt9iw0otiaSwg309czJeuFl8v+YIEq3qfTVVvaZaEZoZJxF0RSCAl/aeRZd2Di+4ZELIFbZbT+DA=="/>
         </item>
         <item>
             <title>1.8.13</title>
@@ -186,6 +186,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: n8kh/UL2kgEQ5AK1h0gFZCwIw2Jr6k59IaKOEpV/FoRQAzGLtWItqpnymEnro0JbH2o229W3rzpjTLAVJevXAQ==
-length: 15284
+edSignature: CQcZfwHxXhmqLxA9jYJN8uVqUL5I+akUIYj70iFxoybybLkUKiaCK0N5p+JfAixJ26z1/SvwZbIif+b/1DmoCw==
+length: 15054
 -->
