@@ -5,28 +5,20 @@
 - 升级端内模型至 MiniCPM5 v10，重构悬浮聊天输入框（含模型切换与实时速度），新增日历就地任务详情与 ManageBac 老师说明只读读取，并优化科目映射与顶栏布局。
 - Upgrade on-device AI to MiniCPM5 v10, redesign the floating chat composer with live throughput and model switching, add in-place calendar task details with read-only ManageBac teacher instructions, and refine subject mapping and the Mac toolbar.
 
-[完整说明 / Full notes](updates/2.3.md)
-
 ## 2.2 - 2026-11-29
 
 - 恢复 Mac 菜单栏常驻项并加入独立的「问问 AI」小窗。支持升级到端内 MiniCPM5 v7，并在模型和软件更新下载中显示实时速度。
 - Restore the persistent menu bar item with a separate Ask AI window. Upgrade to MiniCPM5 v7 and view live model and app download speed.
-
-[完整说明 / Full notes](updates/2.2.md)
 
 ## 2.1 - 2026-11-28
 
 - Mac 学习助手支持本地连续聊天、历史记录和自动上下文压缩。新增顶栏「问问 AI」、分步计划预览、科目与截止时间核对，以及「设置 → 账户」中的两份协议。
 - Mac Study Assistant now supports on-device multi-turn chat, saved conversations, and context compaction. Adds toolbar Ask AI, schedule previews, subject and deadline review, and access to both agreements in Settings → Account.
 
-[完整说明 / Full notes](updates/2.1.md)
-
 ## 2.0 - 2026-11-28
 
 - 端内 Planora AI、自动优先级、模型与 App 更新共用可续传下载设置。首次启动在固定比例窗口显示功能说明，底部独立展示用户协议和隐私政策。
 - On-device Planora AI, automatic priority, and shared resumable download settings for models and compatible app updates. First launch includes separate User Agreement and Privacy Policy links.
-
-[完整说明 / Full notes](updates/2.0.md)
 
 ## 1.7.4 - 2026-09-15
 
@@ -54,9 +46,6 @@
 - The DMG retains its embedded bilingual installation background and standalone `INSTALLATION.txt`.
 - Known issue: tapping a date or week area in the mobile Home weekly calendar may cause the interface to become unresponsive and crash.
 
-完整说明 / Full notes: `updates/1.7.4.md`
-
-
 ## 1.7.3 - 2026-09-14
 
 - 修复 ManageBac 重复键导入崩溃，改用数据库实时索引，保留已有数据。
@@ -64,8 +53,6 @@
 - Mac 通知/头像分组与周历自适应布局调整。
 - Duplicate-safe imports, consistent legacy-store migration and shared persistence; Mac toolbar and calendar layout fixes.
 - 提供签名更新 ZIP 及内嵌中英文安装背景的 DMG；macOS 26 实机和在线安装由用户继续验收。
-
-完整中英文说明见 [1.7.3](updates/1.7.3.md)。
 
 ## 1.7.2 - 2026-09-13
 
@@ -75,8 +62,6 @@
 - 新增 DMG 安装示意背景、中英文安装说明及签名发布脚本。
 - 首个含更新器的版本需要手动安装；本版未经 Apple Developer ID 公证。
 - Mac updater with signed feeds and archives; independent iPhone builds; weekly calendar and completion fixes.
-
-完整说明见 [1.7.2](updates/1.7.2.md)。
 
 ## 1.7.1 - 2026-09-12
 

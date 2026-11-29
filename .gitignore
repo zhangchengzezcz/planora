@@ -19,3 +19,8 @@
 **/.gradle/
 **/.kotlin/
 /planora/Build planora_*.txt
+
+# Local-only tests, model research & internal docs (kept off GitHub)
+planoraTests/
+docs/
+scripts/intelligence/

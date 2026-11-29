@@ -56,7 +56,7 @@ Version 1.7.13 fixes failed-save handling and rolling recurrence, clarifies sync
 
 The menu bar uses a transparent task-bar template icon. Tasks due within 24 hours or overdue display automatic high priority without overwriting manual settings. Course rows in task details open the associated course.
 
-**下载 / Download:** [Planora 2.3 for Mac](https://github.com/zhangchengzezcz/planora/releases/tag/2.3) · [更新说明 / Release notes](updates/2.3.md)
+**下载 / Download:** [Planora 2.3 for Mac](https://github.com/zhangchengzezcz/planora/releases/tag/2.3)
 
 2.3 升级端内 MiniCPM5 v10 模型、全新悬浮聊天输入框，新增日历就地任务详情与 ManageBac 老师说明只读获取，并改进科目映射与任务说明上下文。
 
