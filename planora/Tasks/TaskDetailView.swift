@@ -50,6 +50,17 @@ struct TaskDetailView: View {
                 TaskSubtasksPanel(task: task)
                 TaskAcademicPlanningPanel(task: task, topics: topics)
                 TaskResourcesPanel(task: task)
+                if let instructions = task.remoteInstructions, task.externalSource == .manageBac {
+                    GlassPanel {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(CalendarTaskDetails.text("Teacher Instructions", "老师说明"), systemImage: "doc.text")
+                                .font(.headline)
+                            Text(verbatim: instructions).font(.subheadline)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 notesPanel
                 if task.isDeleted {
                     recentlyDeletedActions

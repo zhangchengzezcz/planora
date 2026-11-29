@@ -4,12 +4,15 @@ import SwiftData
 
 @MainActor
 enum AIPlanningSnapshot {
-    static func tasks(_ tasks: [PlanoraTask]) -> [AIPlanningTask] {
+    static func tasks(_ tasks: [PlanoraTask], includeNotes: Bool = false) -> [AIPlanningTask] {
         tasks.filter { !$0.isDeleted && !$0.isArchived && !$0.isCompleted }.map {
             AIPlanningTask(id: $0.id, title: $0.title, subject: $0.subject, type: $0.typeRawValue,
                 deadline: $0.hasDeadline ? $0.deadline : nil, plannedDate: $0.plannedDate,
                 priority: $0.importance, estimatedMinutes: $0.estimatedMinutes,
-                progress: min(1, max(0, $0.progressFraction)))
+                progress: min(1, max(0, $0.progressFraction)),
+                notes: includeNotes ? [ $0.examScope, $0.remoteInstructions ?? "", $0.notes ]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                    .map { String($0.prefix(160)) }.joined(separator: "\n") : nil)
         }
     }
 }

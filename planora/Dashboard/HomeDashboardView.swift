@@ -325,7 +325,9 @@ struct HomeDashboardView: View {
                     Spacer(minLength: 0)
                     }
                     if showsMonthCalendar {
-                        CalendarPreview(store: store, tasks: snapshot.deadlineTasks, monthDate: $calendarMonthDate)
+                        CalendarPreview(store: store, tasks: snapshot.deadlineTasks, monthDate: $calendarMonthDate) {
+                            selectedCalendarTaskID = $0.id
+                        }
                     } else {
                         HomeWeekCalendar(store: store, tasks: tasks, selectedDate: $calendarMonthDate) {
                             selectedCalendarTaskID = $0.id
@@ -1116,6 +1118,7 @@ struct CalendarPreview: View {
     let store: PlanoraStore
     let tasks: [PlanoraTask]
     @Binding var monthDate: Date
+    var onSelectTask: ((PlanoraTask) -> Void)? = nil
     @State private var selectedDate: Date?
 
     private var weekdays: [String] { PlanoraFormat.weekdays }
@@ -1266,12 +1269,9 @@ struct CalendarPreview: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(snapshot.selectedTasks.enumerated()), id: \.element.id) { index, task in
-                            NavigationLink {
-                                TaskDetailView(store: store, task: task)
-                            } label: {
+                            CalendarTaskDetailsButton(task: task, openTask: onSelectTask.map { action in { action(task) } }) {
                                 CalendarTaskRow(task: task)
                             }
-                            .buttonStyle(.plain)
 
                             if index != snapshot.selectedTasks.indices.last {
                                 Divider().padding(.leading, 44)

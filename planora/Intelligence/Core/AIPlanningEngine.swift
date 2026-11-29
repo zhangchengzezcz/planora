@@ -10,6 +10,7 @@ nonisolated struct AIPlanningTask: Codable, Equatable, Identifiable, Sendable {
     let priority: Int
     let estimatedMinutes: Int
     let progress: Double
+    var notes: String? = nil
 }
 
 nonisolated struct AIStudySession: Codable, Equatable, Identifiable, Sendable {
@@ -148,14 +149,31 @@ nonisolated enum AIContextBuilder {
     }
 
     static func text(tasks: [AIPlanningTask], now: Date, calendar: Calendar) -> String {
-        let compact = upcoming(tasks: tasks, now: now, calendar: calendar).map { task in
-            ["title": String(task.title.prefix(160)), "subject": String(task.subject.prefix(80)),
-             "deadline": task.deadline.map { ISO8601DateFormatter().string(from: $0) } ?? "none",
-             "priority": String(task.priority), "remainingMinutes": String(Int(Double(task.estimatedMinutes) * (1 - task.progress)))]
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = calendar.timeZone
+        let current = formatter.string(from: now)
+        func encode(_ rows: [[String: String]]) -> Data? {
+            try? JSONSerialization.data(withJSONObject: ["now": current, "tasks": rows], options: [.sortedKeys])
         }
-        let payload: [String: Any] = ["now": ISO8601DateFormatter().string(from: now), "tasks": compact]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]), data.count <= 8_000 else {
-            return "Task context exceeds the safe limit. No task data supplied."
+        var rows: [[String: String]] = []
+        var data = encode(rows) ?? Data()
+        for task in upcoming(tasks: tasks, now: now, calendar: calendar) {
+            var row = ["title": String(task.title.prefix(160)), "subject": String(task.subject.prefix(80)),
+                "deadline": task.deadline.map(formatter.string(from:)) ?? "none", "priority": String(task.priority),
+                "remainingMinutes": String(Int(Double(task.estimatedMinutes) * (1 - task.progress)))]
+            if let notes = task.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                row["notes"] = AIChatContext.prefix(String(notes.prefix(160)), bytes: 640)
+            }
+            if let full = encode(rows + [row]), full.count <= 4_000 {
+                data = full
+                rows.append(row)
+                continue
+            }
+            row["notes"] = nil
+            if let core = encode(rows + [row]), core.count <= 4_000 {
+                data = core
+                rows.append(row)
+            }
         }
         return String(decoding: data, as: UTF8.self)
     }

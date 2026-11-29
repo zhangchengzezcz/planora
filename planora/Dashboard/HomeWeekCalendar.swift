@@ -4,7 +4,7 @@ struct HomeWeekCalendar: View {
     let store: PlanoraStore
     let tasks: [PlanoraTask]
     @Binding var selectedDate: Date
-    var onSelectTask: (PlanoraTask) -> Void = { _ in }
+    var onSelectTask: ((PlanoraTask) -> Void)? = nil
     @State private var showsDatePicker = false
     @State private var availableWidth: CGFloat = 0
 
@@ -83,9 +83,7 @@ struct HomeWeekCalendar: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(scheduled) { task in
-                Button {
-                    onSelectTask(task)
-                } label: {
+                CalendarTaskDetailsButton(task: task, openTask: onSelectTask.map { action in { action(task) } }) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(task.title).font(.subheadline.weight(.semibold)).lineLimit(3)
                         Text(PlanoraFormat.subjectDisplayName(task.subject)).font(.caption).foregroundStyle(.secondary)
@@ -103,7 +101,6 @@ struct HomeWeekCalendar: View {
                     .background(task.type.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

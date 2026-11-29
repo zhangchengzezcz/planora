@@ -39,6 +39,7 @@ final class PlanoraTask {
     var courseID: UUID?
     var unitID: UUID?
     var remoteStatusRawValue: String?
+    var remoteInstructions: String?
     var completionAppliedBySync: Bool?
     var remoteGradeText: String?
     var remoteScoreEarned: Double?

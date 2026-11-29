@@ -1,28 +1,53 @@
 import Foundation
 
 nonisolated enum AISubjectMapping {
+    private static let aliases: [([String], [String])] = [
+        (["mathematics", "math", "maths", "数学", "數學"], ["aa", "ai", "aahl", "aasl", "aihl", "aisl", "hl", "sl"]),
+        (["physics", "物理"], ["hl", "sl"]),
+        (["chemistry", "化学", "化學"], ["hl", "sl"]),
+        (["biology", "生物"], ["hl", "sl"]),
+        (["economics", "经济", "经济学", "經濟學"], ["hl", "sl"]),
+        (["history", "历史", "歷史"], ["hl", "sl"]),
+        (["geography", "地理"], ["hl", "sl"]),
+        (["business", "商科", "商业", "商業", "工商管理"], ["studies", "managementhl", "managementsl", "management"]),
+        (["english", "英语", "英語"], ["firstlanguage", "secondlanguage", "literature", "asanadditionallanguage", "bhl", "bsl",
+            "alanguageandliteraturehl", "alanguageandliteraturesl", "aliteraturehl", "aliteraturesl"]),
+        (["chinese", "中文", "语文", "語文", "汉语", "漢語"], ["firstlanguage", "secondlanguage", "foreignlanguage", "bhl", "bsl", "abinitiosl",
+            "alanguageandliteraturehl", "alanguageandliteraturesl", "aliteraturehl", "aliteraturesl"]),
+        (["computerscience", "计算机科学", "計算機科學"], ["hl", "sl"]),
+        (["general", "通用"], [])
+    ]
+
     static func key(_ name: String) -> String {
         let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
         return folded.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
     }
 
-    static func family(_ name: String) -> String {
-        let value = key(name)
-        let aliases = [
-            ["mathematics", "math", "maths", "数学", "數學"], ["physics", "物理"],
-            ["chemistry", "化学", "化學"], ["biology", "生物"], ["economics", "经济", "经济学", "經濟學"],
-            ["history", "历史", "歷史"], ["geography", "地理"], ["english", "英语", "英語"],
-            ["chinese", "中文", "语文", "語文"], ["computerscience", "计算机科学", "計算機科學"],
-            ["general", "通用"]
-        ]
-        return aliases.first { $0.contains(value) }?.first ?? value
+    private static func descriptor(for value: String) -> (family: String, qualifier: String) {
+        for (names, qualifiers) in aliases {
+            for stem in names where value.hasPrefix(stem) {
+                let suffix = String(value.dropFirst(stem.count))
+                if suffix.isEmpty || qualifiers.contains(suffix) { return (names[0], suffix) }
+            }
+        }
+        return (value, "")
     }
 
     static func resolve(_ input: String, options: [String]) -> String? {
-        let exact = options.filter { key($0) == key(input) }
-        if exact.count == 1 { return exact[0] }
-        let similar = options.filter { family($0) == family(input) }
+        let value = key(input)
+        guard !value.isEmpty else { return nil }
+        let exact = options.filter { key($0) == value }
+        if !exact.isEmpty { return exact.count == 1 ? exact[0] : nil }
+        let similar = options.filter { matches(input, candidate: $0) }
         return similar.count == 1 ? similar[0] : nil
+    }
+
+    static func matches(_ input: String, candidate: String) -> Bool {
+        let value = key(input)
+        guard !value.isEmpty else { return false }
+        let source = descriptor(for: value)
+        let option = descriptor(for: key(candidate))
+        return option.family == source.family && (source.qualifier.isEmpty || option.qualifier == source.qualifier)
     }
 }
 

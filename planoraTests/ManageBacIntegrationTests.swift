@@ -323,6 +323,7 @@ final class ManageBacIntegrationTests: XCTestCase {
             <div class="f-tile__body">
               <p class="f-tile__title"><a href="/student/classes/11501444/core_tasks/27538517">Homework 03</a></p>
               <div class="f-tile__description"><div><span>Sep 8, 1:20 PM</span><a href="/student/classes/11501444">HS Math PDP2 (Grade 10)</a><span>Summative</span><span>Classwork</span></div></div>
+              <div data-task-instructions><p>Review straight-line graphs.</p><p>Bring a ruler.</p></div>
             </div>
             <span>Not Assessed Yet</span>
           </div>
@@ -348,9 +349,57 @@ final class ManageBacIntegrationTests: XCTestCase {
         XCTAssertEqual(payload.records[0].courseIdentifier, "11501444")
         XCTAssertEqual(payload.records[0].subject, "HS Math PDP2 (Grade 10)")
         XCTAssertEqual(payload.records[0].remoteStatus, .past)
+        XCTAssertTrue(payload.records[0].instructions?.contains("Review straight-line graphs.") == true)
+        XCTAssertFalse(payload.records[0].instructions?.contains("Summative") == true)
         let deadline = try XCTUnwrap(payload.records[0].deadline)
         XCTAssertEqual(Calendar.current.component(.month, from: deadline), 9)
         XCTAssertEqual(Calendar.current.component(.day, from: deadline), 8)
+    }
+
+    func testTaskDetailReadsOnlyMarkedInstructionsAndUsesSchoolBoundURL() async throws {
+        let host = "school.managebac.cn"
+        let path = "https://\(host)/student/classes/42/core_tasks/17"
+        XCTAssertEqual(ManageBacTaskInstructions.destination(path + "?view=student#notes", schoolHost: host)?.absoluteString, path)
+        XCTAssertNil(ManageBacTaskInstructions.destination(path, schoolHost: "other.managebac.cn"))
+        XCTAssertNil(ManageBacTaskInstructions.destination("https://\(host)/student/tasks/17/edit", schoolHost: host))
+        XCTAssertNil(ManageBacTaskInstructions.destination("https://\(host)/student/classes/42/core_tasks/17%2Fedit", schoolHost: host))
+        let html = #"""
+        <html><body><main>
+          <h1>Quiz</h1><h2>Instructions</h2><div><p>Chapter 6</p><p>Gradient and intercepts.</p></div>
+          <h2>Comments</h2><div>Do not import this block.</div>
+        </main></body></html>
+        """#
+        let view = try await loadedWebView(html: html, url: path, allowsPageScripts: false)
+        let value = try await view.callAsyncJavaScript(ManageBacTaskInstructions.script,
+            arguments: [:], in: nil, contentWorld: .defaultClient)
+        let text = try XCTUnwrap(value as? String)
+        XCTAssertTrue(text.contains("Chapter 6"))
+        XCTAssertTrue(text.contains("\n"))
+        XCTAssertFalse(text.contains("Do not import"))
+    }
+
+    func testSyncedInstructionsSurviveSparseRefreshWithoutOverwritingLocalNotes() throws {
+        let container = try ModelContainer(for: Schema(PlanoraPersistence.models),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        var row = record(title: "Synthetic quiz", deadline: "2026-12-01T13:20:00+08:00", identifier: "instructions-test")
+        row.instructions = "Chapter 6\nStraight-line graphs"
+        let snapshot = ManageBacSyncSnapshot(schoolHost: "school.managebac.cn", programmeText: nil,
+            courses: [], units: [], tasks: [row])
+        _ = try ManageBacTaskImporter.importSnapshot(snapshot, currentCurriculum: .igcse, existingTasks: [], into: context)
+        let saved = try XCTUnwrap(try context.fetch(FetchDescriptor<PlanoraTask>()).first)
+        saved.notes = "Bring my own ruler."
+        try context.save()
+        row.instructions = nil
+        row.detailURL = nil
+        _ = try ManageBacTaskImporter.importSnapshot(.init(schoolHost: snapshot.schoolHost, programmeText: nil,
+            courses: [], units: [], tasks: [row]), currentCurriculum: .igcse, existingTasks: [saved], into: context)
+        XCTAssertEqual(saved.notes, "Bring my own ruler.")
+        XCTAssertEqual(saved.remoteInstructions, "Chapter 6\nStraight-line graphs")
+        XCTAssertNotNil(saved.externalURLString)
+        let recovered = try TaskBackupCodec.tasks(from: TaskBackupCodec.json(for: [saved]))
+        XCTAssertEqual(recovered.first?.remoteInstructions, saved.remoteInstructions)
+        XCTAssertEqual(recovered.first?.notes, saved.notes)
     }
 
     func testClassTasksReadCompletedSectionIndependentlyOfAssessment() async throws {
@@ -1254,12 +1303,15 @@ final class ManageBacIntegrationTests: XCTestCase {
         )
     }
 
-    private func loadedWebView(html: String, url: String) async throws -> WKWebView {
-        let webView = WKWebView(frame: .zero)
+    private func loadedWebView(html: String, url: String, allowsPageScripts: Bool = true) async throws -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = allowsPageScripts
+        let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.loadHTMLString(html, baseURL: try XCTUnwrap(URL(string: url)))
         for _ in 0..<250 {
             if !webView.isLoading, webView.url?.host == URL(string: url)?.host,
-               let ready = try? await webView.evaluateJavaScript("document.readyState === 'complete' && document.body !== null"),
+               let ready = try? await webView.callAsyncJavaScript("return document.readyState === 'complete' && document.body !== null",
+                   arguments: [:], in: nil, contentWorld: .defaultClient),
                ready as? Bool == true {
                 return webView
             }

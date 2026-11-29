@@ -23,7 +23,9 @@ enum AIProposalPersistence {
             if !draft.subject.isEmpty {
                 let active = courses.filter { !$0.isArchived }
                 let exact = active.filter { AISubjectMapping.key($0.displayName) == AISubjectMapping.key(draft.subject) }
-                let aliases = active.filter { [$0.displayName, $0.originalName].contains { AISubjectMapping.family($0) == AISubjectMapping.family(draft.subject) } }
+                let aliases = active.filter { course in
+                    [course.displayName, course.originalName].contains { AISubjectMapping.matches(draft.subject, candidate: $0) }
+                }
                 if exact.count == 1 { task.courseID = exact[0].id }
                 else if exact.isEmpty, aliases.count == 1 { task.courseID = aliases[0].id }
             }

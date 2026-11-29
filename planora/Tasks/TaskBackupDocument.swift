@@ -667,6 +667,7 @@ private struct PlanoraTaskBackupItem: Codable {
     var courseID: UUID?
     var unitID: UUID?
     var remoteStatusRawValue: String?
+    var remoteInstructions: String?
     var completionAppliedBySync: Bool?
     var remoteGradeText: String?
     var remoteScoreEarned: Double?
@@ -720,6 +721,7 @@ private struct PlanoraTaskBackupItem: Codable {
         courseID = task.courseID
         unitID = task.unitID
         remoteStatusRawValue = task.remoteStatusRawValue
+        remoteInstructions = task.remoteInstructions
         completionAppliedBySync = task.completionAppliedBySync
         remoteGradeText = task.remoteGradeText
         remoteScoreEarned = task.remoteScoreEarned
@@ -792,6 +794,7 @@ private struct PlanoraTaskBackupItem: Codable {
         restoredTask.courseID = courseID
         restoredTask.unitID = unitID
         restoredTask.remoteStatusRawValue = remoteStatusRawValue
+        restoredTask.remoteInstructions = remoteInstructions
         restoredTask.completionAppliedBySync = completionAppliedBySync
         restoredTask.remoteGradeText = remoteGradeText
         restoredTask.remoteScoreEarned = remoteScoreEarned
@@ -1112,6 +1115,7 @@ private extension PlanoraTask {
         courseID = source.courseID
         unitID = source.unitID
         remoteStatusRawValue = source.remoteStatusRawValue
+        remoteInstructions = source.remoteInstructions ?? remoteInstructions
         completionAppliedBySync = source.completionAppliedBySync
         remoteGradeText = source.remoteGradeText
         remoteScoreEarned = source.remoteScoreEarned

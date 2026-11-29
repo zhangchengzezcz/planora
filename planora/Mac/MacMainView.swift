@@ -93,14 +93,6 @@ struct MacMainView: View {
                 .help(String(localized: "Messages"))
                 .accessibilityLabel(String(localized: "Messages"))
                 .accessibilityValue(Text(unreadMessages.count, format: .number))
-                Button { selection = .profile } label: {
-                    ProfileAvatarView(name: store.userName, size: 24)
-                        .frame(width: 24, height: 32)
-                        .fixedSize()
-                        .contentShape(Circle())
-                }
-                .help(String(localized: "Profile"))
-                .accessibilityLabel(String(localized: "Profile"))
                 if let task = activeToolbarTask {
                     Button { editingTask = task } label: {
                         Image(systemName: "square.and.pencil")

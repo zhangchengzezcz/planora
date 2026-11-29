@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 import SwiftData
 #if os(macOS)
@@ -154,6 +155,56 @@ final class AIWorkflowTests: XCTestCase {
         let threads = try await AIChatDisk(root: root).load()
         XCTAssertEqual(threads.first?.messages.map(\.text), messages.map(\.text))
         #endif
+    }
+
+    func testAnswerFallbackPreservesSavedTasksWhenHistoryOverflows() async throws {
+        actor FallbackRuntime: LocalAIRuntime {
+            var state: AIRuntimeState = .ready
+            var calls: [AIRequest] = []
+            func load(model: InstalledAIModel) async throws {}
+            func unload() async {}
+            func generate(request: AIRequest) async throws -> String {
+                calls.append(request)
+                if calls.count <= 2 { throw LocalAIError.contextTooLong }
+                return "Weekly Quiz 8 covers Chapter 6."
+            }
+            func recordedCalls() -> [AIRequest] { calls }
+        }
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("Planora-Fallback-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = LocalAIStorage(root: root)
+        let source = root.appendingPathComponent("src")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let dummy = Data("{}".utf8)
+        try dummy.write(to: source.appendingPathComponent("config.json"))
+        let digest = SHA256.hash(data: dummy).map { String(format: "%02x", $0) }.joined()
+        let manifest = LocalAIModelManifest(
+            id: "test-fallback", displayName: "Test", version: "1.0", parameterCount: "1B", quantization: "4-bit",
+            minimumMemoryGB: 8, recommendedMemoryGB: 8, capabilities: AIModelCapabilities(),
+            files: [.init(path: "config.json", downloadURL: URL(string: "https://example.com/config.json")!, size: Int64(dummy.count), sha256: digest)],
+            license: "Apache-2.0", sourceURL: URL(string: "https://example.com")!
+        )
+        _ = try await storage.importModel(manifest, from: source) { _, _, _ in }
+        let runtime = FallbackRuntime()
+        let manager = LocalAIModelManager(storage: storage, models: [manifest], alternatives: [], runtime: runtime)
+        await manager.refreshModels()
+        let service = PlanoraIntelligence(manager: manager, runtime: runtime)
+        let history: [AIChatMessage] = (0..<8).map {
+            .init(role: $0.isMultiple(of: 2) ? .user : .assistant, text: "Old turn \($0)")
+        }
+        let context = #"{"now":"2026-11-29T10:00:00+08:00","tasks":[{"title":"Weekly Quiz 8","notes":"Chapter 6"}]}"#
+        let reply = try await service.answer(question: "Weekly Quiz 8 范围是什么？", context: context, history: history)
+        XCTAssertEqual(reply, "Weekly Quiz 8 covers Chapter 6.")
+        let calls = await runtime.recordedCalls()
+        XCTAssertEqual(calls.count, 3)
+        XCTAssertTrue(calls[1].systemPrompt.contains("Saved tasks:"))
+        XCTAssertTrue(calls[1].systemPrompt.contains("Chapter 6"))
+        XCTAssertFalse(calls[1].systemPrompt.contains("Earlier conversation excerpts"))
+        XCTAssertLessThanOrEqual(calls[1].history.count, 2)
+        XCTAssertTrue(calls[2].systemPrompt.contains("Saved tasks:"))
+        XCTAssertTrue(calls[2].systemPrompt.contains("Chapter 6"))
+        XCTAssertTrue(calls[2].history.isEmpty)
+        XCTAssertEqual(calls[2].input, "Weekly Quiz 8 范围是什么？")
     }
 
     func testDuplicateTaskRequiresExplicitReview() throws {
@@ -313,12 +364,33 @@ final class AIWorkflowTests: XCTestCase {
         XCTAssertNil(uncertain.customTypeName)
     }
 
-    func testContextDoesNotContainNotesOrDistantTasks() {
+    func testContextContainsBoundedNotesWithoutDistantTasks() throws {
         let distant = task(deadline: now.addingTimeInterval(30 * 86_400))
-        let near = task(deadline: now.addingTimeInterval(86_400))
+        var near = task(deadline: now.addingTimeInterval(86_400))
+        near.notes = "直线图像\n" + String(repeating: "字", count: 200)
         let value = AIContextBuilder.upcoming(tasks: [distant, near], now: now, calendar: calendar)
         XCTAssertEqual(value.map(\.id), [near.id])
-        XCTAssertFalse(AIContextBuilder.text(tasks: value, now: now, calendar: calendar).contains("requirements"))
+        let text = AIContextBuilder.text(tasks: Array(repeating: near, count: 30), now: now, calendar: calendar)
+        XCTAssertLessThanOrEqual(text.utf8.count, 4_000)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let rows = try XCTUnwrap(payload["tasks"] as? [[String: String]])
+        XCTAssertEqual(rows.first?["notes"], String(near.notes!.prefix(160)))
+        XCTAssertTrue(rows.first?["deadline"]?.hasSuffix("+08:00") == true)
+        let empty = AIContextBuilder.text(tasks: [distant, task()], now: now, calendar: calendar)
+        XCTAssertFalse(empty.contains("\"notes\""))
+    }
+
+    func testSubjectMappingKeepsExactCourseNamesAndRejectsWrongLevels() {
+        let options = ["Chinese First Language", "Business Studies", "Mathematics AA HL", "Physics HL", "English First Language"]
+        for (input, output) in [("语文", options[0]), ("商科", options[1]), ("数学", options[2]), ("物理", options[3]),
+                                ("英语", options[4]), ("物理 HL", options[3])] {
+            XCTAssertEqual(AISubjectMapping.resolve(input, options: options), output)
+        }
+        XCTAssertNil(AISubjectMapping.resolve("物理", options: ["Physics HL", "Physics SL"]))
+        XCTAssertNil(AISubjectMapping.resolve("Physics HL", options: ["Physics SL"]))
+        XCTAssertNil(AISubjectMapping.resolve("数学 AA HL", options: ["Mathematics AI HL"]))
+        XCTAssertNil(AISubjectMapping.resolve("物理", options: ["Physics Club"]))
+        XCTAssertEqual(AISubjectMapping.resolve("Physics HL", options: ["Physics HL", "Physics SL"]), "Physics HL")
     }
 
     func testPlanningStoreRejectsChangedBaseline() async throws {

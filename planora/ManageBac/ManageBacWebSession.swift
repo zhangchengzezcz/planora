@@ -1055,6 +1055,8 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
       const explicitUngraded = currentSourceView === 'course' && results.some(result =>
         /^(not assessed yet|not assessed|ungraded|N\/A)$/i.test(normalize(result.textContent)));
       const completed = binaryComplete || isInCompletedSection(container);
+      const instructionsNode = container?.querySelector('[data-task-description], [data-task-instructions], .task-description, .assignment-description');
+      const instructions = (instructionsNode?.innerText ?? '').trim();
       candidates.push({
         remoteIdentifier,
         title,
@@ -1067,6 +1069,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         remoteStatus: completed ? 'completed' : (explicitIncomplete ? 'incomplete' : (['upcoming','past','overdue'].includes(currentSourceView) ? currentSourceView : 'unknown')),
         statusIsAuthoritative: currentSourceView === 'course' && (completed || explicitIncomplete),
         assessmentIsAuthoritative: currentSourceView === 'course' && (explicitUngraded || Boolean(gradeText || pointsMatch)),
+        instructions: instructions && instructions.length <= 12000 ? instructions : null,
         remoteGradeText: gradeText,
         remoteScoreEarned: pointsMatch ? Number(pointsMatch[1]) : null,
         remoteScorePossible: pointsMatch ? Number(pointsMatch[2]) : null

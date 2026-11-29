@@ -371,7 +371,10 @@ enum ManageBacTaskImporter {
         if let deadline = record.deadline {
             task.setDeadline(deadline, enabled: true)
         }
-        task.externalURLString = record.detailURL
+        if let detailURL = record.detailURL { task.externalURLString = detailURL }
+        if let instructions = ManageBacTaskInstructions.normalized(record.instructions) {
+            task.remoteInstructions = instructions
+        }
         task.externalUpdatedAt = Date()
         if record.statusIsAuthoritative == true || record.remoteStatus == .completed ||
             (record.remoteStatus != .unknown && task.remoteStatusRawValue != ManageBacRemoteTaskStatus.completed.rawValue &&
@@ -415,6 +418,11 @@ enum ManageBacTaskImporter {
                 }
                 if result[index].unitIdentifier == nil {
                     result[index].unitIdentifier = record.unitIdentifier
+                }
+                if result[index].detailURL == nil { result[index].detailURL = record.detailURL }
+                if let instructions = ManageBacTaskInstructions.normalized(record.instructions),
+                   result[index].instructions == nil || record.sourceView == "course" {
+                    result[index].instructions = instructions
                 }
                 if result[index].assessmentIsAuthoritative != true,
                    let grade = ManageBacAssessment.grade(record.remoteGradeText),
