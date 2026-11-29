@@ -9,6 +9,33 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.3</title>
+            <pubDate>Sun, 29 Nov 2026 14:16:40 +0800</pubDate>
+            <sparkle:version>50</sparkle:version>
+            <sparkle:shortVersionString>2.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.3
+
+## 中文
+
+- 端内模型升级至 **MiniCPM5 v10**（单阶段训练，保留 `v7` 作为备选）。真实 IGCSE/IB 英文课程名识别、跨语言科目筛选与多轮回忆大幅提升；聊天上下文附带截断后的任务说明，有说明时原样读出、无说明时明确提示而不编造。
+- 聊天输入框全面改版为双层边框悬浮卡片：支持宽敞多行输入（`Return` 发送、`Shift+Return` 换行）、底部快捷 `+` 新建对话、点击切换已安装模型、实时显示近期任务数与本机 MLX `tok/s` 速度，以及「端内运行」标识。
+- 周历与月历新增就地任务/事件详情卡，可直接查看完整时间、个人笔记与 ManageBac 老师原文；未同步原文时支持在应用内只读获取，不再强制跳转浏览器。
+- 移除 Mac 右侧顶栏重复的个人头像（保留通知铃铛与侧栏底部个人入口）；科目自动映射支持唯一匹配防误选，聊天超出上下文时优先裁剪旧历史以保留当前问题与任务资料。
+
+## English
+
+- Upgrades the on-device model catalog to **MiniCPM5 v10** (single-stage fine-tune, keeping `v7` as fallback). Improves IGCSE/IB course-name extraction, cross-lingual subject filtering, and multi-turn recall; chat now includes bounded task notes so the assistant quotes real scope when present and stays honest when missing.
+- Redesigns the Study Assistant composer as a floating rounded card with spacious multiline input (`Return` to send, `Shift+Return` for newline), quick `+` new chat, clickable installed-model switcher, live upcoming-task & MLX `tok/s` telemetry, and an On-Device indicator.
+- Adds in-place task and event detail popovers to weekly and monthly calendars, separating ManageBac teacher instructions from personal notes and fetching teacher instructions read-only inside Planora without forcing a browser redirect.
+- Removes the duplicate top-right profile avatar in the Mac toolbar (keeping Notifications and the bottom-sidebar profile entry), adds unique-match subject mapping, and preserves saved task context when trimming overflowing chat history.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.3/Planora-2.3-macOS.zip" length="21102336" type="application/octet-stream" sparkle:edSignature="fCmxTJP5aSoFNMB1v2/2fv/gxMo/lJeq6e8862hYSsAK34mdpNjnrfqxihcWG+FE+vYHrPvPVTK/DZEOkgX6DA=="/>
+        </item>
+        <item>
             <title>2.2</title>
             <pubDate>Sun, 29 Nov 2026 09:13:30 +0800</pubDate>
             <sparkle:version>49</sparkle:version>
@@ -65,35 +92,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 - This Mac distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/1.8.13/Planora-1.8.13-macOS.zip" length="7183759" type="application/octet-stream" sparkle:edSignature="mcK/2TQfkrjssJlSGT3twgyEyWYPPtxwnqOOO38TnM2T9988rYGpiWPQZ+6e+iIyRxkKKFameAXw8en2SsKCDg=="/>
-        </item>
-        <item>
-            <title>1.8.12</title>
-            <pubDate>Fri, 02 Oct 2026 14:50:09 +0800</pubDate>
-            <sparkle:version>45</sparkle:version>
-            <sparkle:shortVersionString>1.8.12</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 1.8.12
-
-## 中文
-
-- Mac 任务列表双击任务或使用右键「任务详情」，现在直接进入完整详情页，不再打开弹窗或右侧任务检查器。
-- 首页和任务列表复用同一个详情页面。宽窗口中的内容居中并限制阅读宽度，避免字段被拉到两端；窄窗口保持自适应。
-- 单击任务仅选择列表行，保留多选和批量操作。返回后可以再次打开同一任务；置顶和编辑由当前详情页提供。
-- 无需重置或重新导入数据。未完成的引导页工作不包含在此次更新中。
-
-## English
-
-- Double-click a task or choose Task Details from its context menu to navigate to a full-page detail view on Mac. Remove the task inspector and detail sheet.
-- Home and Tasks share the same detail view, with centered, width-limited content on wide windows and adaptive layout on narrow windows.
-- Single-click selects rows without opening an inspector. Multi-selection and bulk actions remain available; detail pages own their Pin and Edit controls.
-- No data reset or reimport is required.
-
-## Distribution
-
-- This Mac distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/1.8.12/Planora-1.8.12-macOS.zip" length="7141242" type="application/octet-stream" sparkle:edSignature="cCrwVSZ9iAPHWNU1tfY7/+j8wBA6Jf0iC9/MUYQ491eZBiKugAreTeJpU7o5V86aEwZD88Z8UpeggIa5RTvCAQ=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -186,6 +184,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: CQcZfwHxXhmqLxA9jYJN8uVqUL5I+akUIYj70iFxoybybLkUKiaCK0N5p+JfAixJ26z1/SvwZbIif+b/1DmoCw==
-length: 15054
+edSignature: LsWKuh4RxMLQJ4nRD4fRg4veLMxTxAaXTw9T3geqNthoxsr5cl21TBl4l5iIreoi+VIhZCOi7EM42OCyKY0QCA==
+length: 16072
 -->
