@@ -1,5 +1,10 @@
 # Changelog / 更新说明
 
+## 2.4.2 - 2026-11-29
+
+- 紧急修复 2.4 / 2.4.1 升级欢迎页因透明宿主窗口抢占焦点并拦截点击导致「同意并继续」变灰无响应的问题。
+- Hotfix an unresponsive upgrade welcome window in 2.4 / 2.4.1 where the hidden SwiftUI host window stole key focus and intercepted clicks.
+
 ## 2.4.1 - 2026-11-29
 
 - 修复普通多轮对话被回忆包装劫持导致复读的问题；输入框右下角新增「当前对话」上下文模式弹框（纯净对话 / 智能按需[默认] / 始终带任务，支持 `/tasks`），无任务时切换精简通用对话提示词。
