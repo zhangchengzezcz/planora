@@ -448,12 +448,12 @@ nonisolated enum OpenAICompatibleClient {
     }
 }
 
-// MARK: - Apple Native Foundation Models Engine (Siri AI & China Mainland AI)
+// MARK: - Apple On-Device Foundation Models
 
 #if os(macOS) || os(iOS)
 enum AppleFoundationModelEngine {
-    static var isChinaMainlandRegion: Bool {
-        Locale.current.region?.identifier.uppercased() == "CN"
+    static var displayName: String {
+        AILocalized.text("Apple On-Device Model", "Apple 端侧模型")
     }
 
     static func availability() -> AppleFoundationAvailability {
@@ -476,13 +476,10 @@ enum AppleFoundationModelEngine {
         #endif
     }
 
-    static func supportsCurrentLocale(isChinaMode: Bool) -> Bool {
+    static func supportsCurrentLocale() -> Bool {
         #if canImport(FoundationModels)
         let model = SystemLanguageModel.default
-        if isChinaMode {
-            return model.supportsLocale(Locale(identifier: "zh-Hans")) || model.supportsLocale(Locale.current)
-        }
-        return model.supportsLocale(Locale.current)
+        return model.supportsLocale(PlanoraLocalization.preferredLocale)
         #else
         return false
         #endif
@@ -497,45 +494,37 @@ enum AppleFoundationModelEngine {
         return nil
     }
 
-    static func availabilityDescription(_ status: AppleFoundationAvailability, isChinaMode: Bool) -> String {
+    static func availabilityDescription(_ status: AppleFoundationAvailability) -> String {
         let t = AILocalized.text
         switch status {
         case .available:
-            let localeNote = supportsCurrentLocale(isChinaMode: isChinaMode)
+            let localeNote = supportsCurrentLocale()
                 ? ""
                 : t(" (current locale may have limited support)", "（当前系统语言支持有限）")
             let ctxNote = contextWindowTokens().map { " · \($0) tok" } ?? ""
-            return (isChinaMode
-                ? t("System China Apple Intelligence Ready (On-Device)", "国行 Apple 智能本地模型已就绪")
-                : t("Apple Foundation Model Ready (On-Device)", "Apple 本地 Foundation 模型已就绪")) + ctxNote + localeNote
+            return t("Ready on this device. No key required.", "已在此设备就绪，无需密钥。") + ctxNote + localeNote
         case .appleIntelligenceNotEnabled:
-            return isChinaMode
-                ? t("Apple Intelligence is off or restricted on this device. Enable it in Settings or configure Alibaba Qwen API below.",
-                    "系统 Apple 智能未开启或当前国行系统暂未开放；可在下方填入通义千问密钥直连。")
-                : t("Enable Apple Intelligence in Settings → Apple Intelligence & Siri.",
-                    "请在「系统设置 → Apple 智能与 Siri」中开启 Apple 智能。")
+            return t("If available, turn on Apple Intelligence in device settings.",
+                     "如果设置中已有「Apple 智能与 Siri」，请开启 Apple 智能。")
         case .modelNotReady:
-            return t("The system is downloading the on-device Apple Foundation Model.",
-                     "系统正在后台下载 Apple 本地基础模型，请稍候。")
+            return t("The on-device model is not ready. Check its status in Apple Intelligence settings.",
+                     "端侧模型尚未就绪，请在「Apple 智能与 Siri」中查看状态。")
         case .deviceNotEligible:
-            return t("This device does not support Apple Intelligence Foundation Models.",
-                     "此设备暂不支持 Apple 智能端侧模型。")
+            return t("Apple has not made the on-device model available on this device. Availability depends on hardware, system version and region.",
+                     "Apple 尚未在此设备上开放端侧模型。可用性取决于硬件、系统版本和地区。")
         case .unsupportedOS:
             return t("Requires iOS 26 / macOS 26 or later.", "需要 iOS 26 / macOS 26 或更新版本。")
         }
     }
 
-    static func generate(request: AIRequest, isChinaMode: Bool) async throws -> AIResponse {
+    static func generate(request: AIRequest) async throws -> AIResponse {
         #if canImport(FoundationModels)
         let status = availability()
         guard status == .available else {
-            throw AIExternalBackendError.appleUnavailable(availabilityDescription(status, isChinaMode: isChinaMode))
+            throw AIExternalBackendError.appleUnavailable(availabilityDescription(status))
         }
 
-        let extraInstruction = isChinaMode
-            ? "\n优先使用自然、地道的简体中文回答（除非用户明确使用英文），回答条理清晰、紧扣用户最新问题。"
-            : ""
-        let instructionsText = request.systemPrompt + extraInstruction
+        let instructionsText = request.systemPrompt
 
         var entries: [Transcript.Entry] = [
             .instructions(.init(segments: [.text(.init(content: instructionsText))], toolDefinitions: []))
@@ -596,7 +585,7 @@ enum AppleFoundationModelEngine {
                 let end = CFAbsoluteTimeGetCurrent()
                 let estOut = max(steps, latest.utf8.count / 3)
                 let diag = AIInferenceDiagnostics(
-                    modelID: isChinaMode ? "apple-china-foundation" : "apple-foundation",
+                    modelID: "apple-foundation",
                     modelVersion: "system", loadSeconds: 0,
                     firstTokenSeconds: max(0, (firstTokenTime ?? end) - start),
                     inputTokens: promptTokenEst, outputTokens: estOut,
@@ -607,20 +596,12 @@ enum AppleFoundationModelEngine {
                 #endif
                 let trimmed = latest.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { throw AIExternalBackendError.emptyReply }
-                return AIResponse(
-                    text: trimmed,
-                    provider: isChinaMode ? .appleChinaAI : .appleFoundation,
-                    modelID: isChinaMode ? "apple-china-ai" : "apple-foundation"
-                )
+                return AIResponse(text: trimmed, provider: .appleFoundation, modelID: "apple-foundation")
             } else {
                 let response = try await session.respond(to: request.input, options: options)
                 let trimmed = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { throw AIExternalBackendError.emptyReply }
-                return AIResponse(
-                    text: trimmed,
-                    provider: isChinaMode ? .appleChinaAI : .appleFoundation,
-                    modelID: isChinaMode ? "apple-china-ai" : "apple-foundation"
-                )
+                return AIResponse(text: trimmed, provider: .appleFoundation, modelID: "apple-foundation")
             }
         } catch {
             #if os(macOS) && arch(arm64)
@@ -631,7 +612,7 @@ enum AppleFoundationModelEngine {
             throw mapFoundationError(error)
         }
         #else
-        throw AIExternalBackendError.appleUnavailable(availabilityDescription(.unsupportedOS, isChinaMode: isChinaMode))
+        throw AIExternalBackendError.appleUnavailable(availabilityDescription(.unsupportedOS))
         #endif
     }
 
@@ -675,13 +656,15 @@ final class AIBackendStore {
     private static let activeKey = "planora.ai.activeBackend.v1"
     private static let profilesKey = "planora.ai.externalProfiles.v1"
     private static let chinaQwenModelKey = "planora.ai.chinaMainland.qwenModel"
+    static var chinaQwenTitle: String { AILocalized.text("Alibaba Qwen Cloud", "阿里云通义千问") }
+    #if os(iOS)
+    private static let defaultBackend: AIActiveBackend = .appleSiriLocal
+    #else
+    private static let defaultBackend: AIActiveBackend = .localMLX
+    #endif
 
     private let defaults: UserDefaults
-    #if os(iOS)
-    private(set) var activeBackend: AIActiveBackend = .appleSiriLocal
-    #else
-    private(set) var activeBackend: AIActiveBackend = .localMLX
-    #endif
+    private(set) var activeBackend = AIBackendStore.defaultBackend
     private(set) var profiles: [AIExternalAPIProfile] = []
     private(set) var appleAvailability: AppleFoundationAvailability = .unsupportedOS
     var chinaQwenModel: String {
@@ -703,7 +686,7 @@ final class AIBackendStore {
 
     func select(_ backend: AIActiveBackend) {
         if case .externalAPI(let id) = backend, !profiles.contains(where: { $0.id == id }) {
-            activeBackend = .localMLX
+            activeBackend = Self.defaultBackend
         } else {
             activeBackend = backend
         }
@@ -726,7 +709,7 @@ final class AIBackendStore {
         profiles.removeAll { $0.id == id }
         AIAPIKeychain.delete(account: id.uuidString)
         if activeBackend == .externalAPI(id) {
-            activeBackend = .localMLX
+            activeBackend = Self.defaultBackend
         }
         save()
     }
@@ -772,12 +755,13 @@ final class AIBackendStore {
 
     func activeTitleParts(installedLocal: InstalledAIModel? = nil) -> (name: String, tag: String, isReady: Bool) {
         let t = AILocalized.text
+        let apple = (AppleFoundationModelEngine.displayName,
+            appleAvailability.isAvailable ? t("No key required", "无需密钥") : t("Unavailable", "不可用"),
+            appleAvailability.isAvailable)
         switch activeBackend {
         case .localMLX:
             #if os(iOS)
-            return (t("Apple Siri AI", "Apple 本地模型"),
-                    appleAvailability.isAvailable ? "Foundation" : t("Unavailable", "未开启"),
-                    appleAvailability.isAvailable)
+            return apple
             #else
             guard let manifest = installedLocal?.manifest else {
                 return (t("Planora Mini", "Planora Mini"), t("Not Installed", "未安装"), false)
@@ -791,14 +775,12 @@ final class AIBackendStore {
             return (manifest.displayName, manifest.parameterCount, true)
             #endif
         case .appleSiriLocal:
-            return (t("Apple Siri AI", "Apple 本地模型"),
-                    appleAvailability.isAvailable ? "Foundation" : t("Unavailable", "未开启"),
-                    appleAvailability.isAvailable)
+            return apple
         case .appleChinaMainland:
             if hasChinaQwenKey {
-                return (t("China AI (Qwen)", "中国大陆 AI · 通义千问"), chinaQwenModel, true)
+                return (Self.chinaQwenTitle, chinaQwenModel, true)
             }
-            return (t("China AI (Qwen)", "中国大陆 AI · 通义千问"), t("No API Key", "未配置密钥"), false)
+            return (Self.chinaQwenTitle, t("No API Key", "未配置密钥"), false)
         case .externalAPI(let id):
             if let profile = profiles.first(where: { $0.id == id }) {
                 return (profile.name, profile.modelName, true)
@@ -814,11 +796,11 @@ final class AIBackendStore {
         }
         if let data = defaults.data(forKey: Self.activeKey),
            let decoded = try? JSONDecoder().decode(AIActiveBackend.self, from: data) {
-            if case .externalAPI(let id) = decoded, !profiles.contains(where: { $0.id == id }) {
-                activeBackend = .localMLX
-            } else {
-                activeBackend = decoded
-            }
+            if case .externalAPI(let id) = decoded, !profiles.contains(where: { $0.id == id }) { return }
+            #if os(iOS)
+            if decoded == .localMLX { return }
+            #endif
+            activeBackend = decoded
         }
     }
 

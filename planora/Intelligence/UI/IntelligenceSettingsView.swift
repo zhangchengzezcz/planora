@@ -59,8 +59,8 @@ struct IntelligenceSettingsView: View {
             }
             Section {
                 appleBackendRow(
-                    title: Self.title("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI · Foundation Models）"),
-                    subtitle: AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: false),
+                    title: AppleFoundationModelEngine.displayName,
+                    subtitle: AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability),
                     symbol: "apple.intelligence",
                     isReady: backendStore.appleAvailability.isAvailable,
                     isActive: backendStore.activeBackend == .appleSiriLocal
@@ -70,7 +70,7 @@ struct IntelligenceSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     appleBackendRow(
-                        title: Self.title("China Mainland AI (Alibaba Qwen Direct)", "中国大陆 AI（通义千问 Qwen 直连）"),
+                        title: AIBackendStore.chinaQwenTitle,
                         subtitle: backendStore.hasChinaQwenKey
                             ? Self.title("API key saved · Direct domestic connection (\(backendStore.chinaQwenModel), no proxy needed).",
                                          "已配置阿里云百炼密钥 · 国内直连（\(backendStore.chinaQwenModel)，无需代理）。")
@@ -107,11 +107,11 @@ struct IntelligenceSettingsView: View {
                     }
                 }
             } header: {
-                Text(Self.title("Apple On-Device & China Mainland AI", "Apple 本地模型与中国大陆 AI"))
+                Text(Self.title("Apple Intelligence & Qwen", "Apple 智能与通义千问"))
             } footer: {
                 Text(Self.title(
-                    "macOS exposes a single on-device Foundation Model (Siri AI) whose regional behavior is managed by macOS. China Mainland AI above connects directly to Alibaba Qwen using your own DashScope API key and only turns green after a key is saved.",
-                    "macOS 仅对外提供一个系统端侧 Foundation 模型（Siri AI，地区策略由系统统一管理）；下方「中国大陆 AI」为独立的国内通义千问直连接口，仅在保存密钥后亮绿灯，两者互不混淆。"
+                    "The Apple model runs on this device and needs no key. Availability is managed by macOS. Selecting Qwen Cloud sends requests to Alibaba; this is separate from Apple Intelligence.",
+                    "Apple 端侧模型在本机运行，无需密钥，可用性由 macOS 决定。选择阿里云通义千问会将请求发送给阿里云，与 Apple 智能无关。"
                 ))
                 .font(.caption)
                 .foregroundStyle(.secondary)

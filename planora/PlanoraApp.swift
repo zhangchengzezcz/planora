@@ -27,11 +27,7 @@ struct PlanoraApp: App {
         if let workspace {
             switch workspace.persistence {
             case .success(let container):
-                #if os(macOS)
                 content(workspace.store).modelContainer(container)
-                #else
-                content(workspace.store).buttonStyle(.glass).modelContainer(container)
-                #endif
             case .failure(let error):
                 ContentUnavailableView {
                     Label("Unable to Open Local Data", systemImage: "externaldrive.badge.exclamationmark")

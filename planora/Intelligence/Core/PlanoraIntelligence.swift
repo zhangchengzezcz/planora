@@ -202,12 +202,12 @@ final class PlanoraIntelligence {
             switch store.activeBackend {
             case .localMLX:
                 #if os(iOS)
-                return try await AppleFoundationModelEngine.generate(request: request, isChinaMode: false)
+                return try await AppleFoundationModelEngine.generate(request: request)
                 #else
                 break
                 #endif
             case .appleSiriLocal:
-                return try await AppleFoundationModelEngine.generate(request: request, isChinaMode: false)
+                return try await AppleFoundationModelEngine.generate(request: request)
             case .appleChinaMainland:
                 if allowExternalBackend, let qwenKey = store.chinaQwenKey() {
                     return try await OpenAICompatibleClient.generate(

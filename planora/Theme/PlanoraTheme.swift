@@ -424,7 +424,6 @@ extension View {
         self
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
-            .toolbarBackground(.hidden, for: .navigationBar)
 #else
         self
 #endif

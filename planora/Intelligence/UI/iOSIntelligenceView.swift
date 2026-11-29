@@ -16,6 +16,7 @@ struct iOSIntelligenceView: View {
     @FocusState private var isInputFocused: Bool
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     private let t = AILocalized.text
 
     private var messages: [AIChatMessage] { session.current?.messages ?? [] }
@@ -52,6 +53,8 @@ struct iOSIntelligenceView: View {
     var body: some View {
         VStack(spacing: 0) {
             chatCanvas
+                .contentShape(Rectangle())
+                .simultaneousGesture(historySwipe)
             if let notice = session.webSearchNotice {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -91,6 +94,9 @@ struct iOSIntelligenceView: View {
             await session.load()
             acceptPendingResearch()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { backendStore.refreshAppleAvailability() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: PlanoraAIResearchRoute.notification)) { _ in
             acceptPendingResearch()
         }
@@ -120,10 +126,24 @@ struct iOSIntelligenceView: View {
         }
     }
 
+    private var historySwipe: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { drag in
+                guard drag.startLocation.x < PlanoraTheme.pageHorizontalPadding,
+                      drag.translation.width >= 72,
+                      drag.translation.width > abs(drag.translation.height) * 1.8,
+                      !showsSettings, !showsOpenTasksSheet else { return }
+                isInputFocused = false
+                showsHistory = true
+            }
+    }
+
     // MARK: - Top Header
 
     private var headerBar: some View {
         let info = backendStore.activeTitleParts()
+        let modelTitle = backendStore.activeBackend == .appleSiriLocal
+            ? t("Apple Local", "Apple 端侧模型") : info.name
         return HStack(spacing: 10) {
             Button {
                 showsHistory = true
@@ -131,7 +151,7 @@ struct iOSIntelligenceView: View {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
@@ -143,7 +163,7 @@ struct iOSIntelligenceView: View {
                     backendStore.select(.appleSiriLocal)
                 } label: {
                     Label(
-                        t("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI）"),
+                        AppleFoundationModelEngine.displayName,
                         systemImage: backendStore.activeBackend == .appleSiriLocal ? "checkmark" : "apple.intelligence"
                     )
                 }
@@ -152,7 +172,7 @@ struct iOSIntelligenceView: View {
                     backendStore.select(.appleChinaMainland)
                 } label: {
                     Label(
-                        t("China AI (Qwen Direct)", "中国大陆 AI（通义千问直连）"),
+                        AIBackendStore.chinaQwenTitle,
                         systemImage: backendStore.activeBackend == .appleChinaMainland ? "checkmark" : "sparkles"
                     )
                 }
@@ -179,7 +199,7 @@ struct iOSIntelligenceView: View {
                         .fill(info.isReady ? Color.green : Color.orange)
                         .frame(width: 7, height: 7)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(info.name)
+                        Text(modelTitle)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -197,6 +217,8 @@ struct iOSIntelligenceView: View {
                 .glassEffect(.regular.interactive(), in: Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(info.name)
+            .accessibilityValue(info.tag)
 
             Spacer(minLength: 4)
 
@@ -206,7 +228,7 @@ struct iOSIntelligenceView: View {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
@@ -218,7 +240,7 @@ struct iOSIntelligenceView: View {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
@@ -248,11 +270,17 @@ struct iOSIntelligenceView: View {
 
                     let info = backendStore.activeTitleParts()
                     if !info.isReady {
+                        if backendStore.activeBackend == .appleSiriLocal {
+                            Text(AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
                         Button {
                             showsSettings = true
                         } label: {
                             Label(
-                                t("Set up Siri AI, China Qwen, or DeepSeek/GPT API", "配置 Apple Siri AI、通义千问或 DeepSeek / GPT API"),
+                                t("Model Settings", "模型设置"),
                                 systemImage: "gearshape"
                             )
                             .font(.subheadline.weight(.medium))
@@ -490,7 +518,7 @@ struct iOSIntelligenceView: View {
 
             HStack(alignment: .bottom, spacing: 10) {
                 TextField(
-                    t("Ask anything about your tasks or study…", "问问 Planora AI…"),
+                    t("Ask Planora AI…", "问问 Planora AI…"),
                     text: $draft,
                     axis: .vertical
                 )
@@ -498,7 +526,7 @@ struct iOSIntelligenceView: View {
                 .focused($isInputFocused)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .textFieldStyle(.plain)
 
                 Button {
                     if replying {
@@ -518,12 +546,16 @@ struct iOSIntelligenceView: View {
                                 .foregroundStyle(canSend ? Color.white : Color.secondary)
                         }
                     }
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .disabled(!replying && !canSend)
                 .accessibilityLabel(replying ? t("Stop", "停止") : t("Send", "发送"))
             }
+            .padding(.leading, 3)
+            .padding(.trailing, 4)
+            .padding(.vertical, 4)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .padding(.horizontal, PlanoraTheme.pageHorizontalPadding)
             .padding(.bottom, 10)
         }
@@ -642,7 +674,7 @@ private struct iOSConversationHistorySheet: View {
                 }
             }
             .searchable(text: $query, prompt: t("Search chats…", "搜索对话…"))
-            .navigationTitle(t("Study Assistant", "学习助手"))
+            .navigationTitle(t("Conversations", "历史对话"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "Done"), action: onClose)
@@ -751,8 +783,8 @@ struct iOSIntelligenceSettingsView: View {
         Form {
             Section {
                 backendStatusRow(
-                    title: t("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI · Foundation Models）"),
-                    subtitle: AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: false),
+                    title: AppleFoundationModelEngine.displayName,
+                    subtitle: AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability),
                     symbol: "apple.intelligence",
                     isReady: backendStore.appleAvailability.isAvailable,
                     isActive: backendStore.activeBackend == .appleSiriLocal
@@ -762,7 +794,7 @@ struct iOSIntelligenceSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     backendStatusRow(
-                        title: t("China Mainland AI (Alibaba Qwen Direct)", "中国大陆 AI（通义千问 Qwen 直连）"),
+                        title: AIBackendStore.chinaQwenTitle,
                         subtitle: backendStore.hasChinaQwenKey
                             ? t("API key saved · Direct domestic connection (\(backendStore.chinaQwenModel)).",
                                 "已保存阿里云百炼密钥 · 国内直连（\(backendStore.chinaQwenModel)）。")
@@ -818,11 +850,11 @@ struct iOSIntelligenceSettingsView: View {
                     }
                 }
             } header: {
-                Text(t("Apple On-Device & China Mainland AI", "Apple 本地模型与中国大陆 AI"))
+                Text(t("Apple Intelligence & Qwen", "Apple 智能与通义千问"))
             } footer: {
                 Text(t(
-                    "iOS exposes a single system on-device Foundation Model (Siri AI). China Mainland AI connects directly to Alibaba Qwen with your own DashScope API key and only turns green after a key is saved.",
-                    "iOS 仅对外提供一个系统端侧 Foundation 模型（Siri AI）；下方「中国大陆 AI」为独立的国内通义千问直连接口，仅在保存密钥后亮绿灯。"
+                    "The Apple model runs on this device and needs no key. Availability is managed by iOS. Selecting Qwen Cloud sends requests to Alibaba; this is separate from Apple Intelligence.",
+                    "Apple 端侧模型在本机运行，无需密钥，可用性由 iOS 决定。选择阿里云通义千问会将请求发送给阿里云，与 Apple 智能无关。"
                 ))
             }
 
@@ -974,6 +1006,7 @@ struct iOSIntelligenceSettingsView: View {
                 }
                 .font(.caption)
             }
+            .buttonStyle(.borderless)
             if let status = testResults[profile.id] {
                 Text(status)
                     .font(.caption)

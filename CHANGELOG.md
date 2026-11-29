@@ -1,5 +1,12 @@
 # Changelog / 更新说明
 
+## 2.4.6 - 2026-11-29
+
+- iPhone 和 iPad 的任务详情与编辑页采用原生工具栏，去除重复的玻璃材质。聊天输入区与发送按钮共用一层玻璃。
+- 手机端新增 Planora AI 标签，可在聊天区从左缘右滑查看历史对话。iOS 和 macOS 在系统模型就绪时均可直接使用 Apple 端侧模型，无需密钥；阿里云通义千问和其他外部模型保持独立，端侧不可用时不会自动改走云端。
+- Use native iPhone and iPad task toolbars without duplicate glass, and a single glass surface for the mobile chat composer.
+- Add the Planora AI tab on iOS with a swipe from the left edge to open conversation history. On both platforms, use Apple's on-device model without a key when available. Qwen Cloud and external providers remain separate; there is no automatic cloud fallback.
+
 ## 2.4.5.1 - 2026-11-29
 
 - 修复中文输入法按 Enter 上屏英文时误发/截断/残留（改用原生 AppKit 输入法感知编辑器）；彻底拆分 Apple 本地模型（Siri AI）与中国大陆 AI（通义千问）状态灯；胶囊改为「未完成任务」全量精确计数与防胡编可读任务清单；联网搜索新增国内直连必应中国 + 百度百科，以及代理适配 Google 与可选 Google Custom Search。

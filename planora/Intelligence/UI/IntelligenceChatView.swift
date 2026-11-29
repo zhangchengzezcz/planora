@@ -536,7 +536,7 @@ struct IntelligenceChatView: View {
                 backendStore.select(.appleSiriLocal)
             } label: {
                 Label(
-                    t("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI）"),
+                    AppleFoundationModelEngine.displayName,
                     systemImage: backendStore.activeBackend == .appleSiriLocal ? "checkmark" : "apple.intelligence"
                 )
             }
@@ -545,7 +545,7 @@ struct IntelligenceChatView: View {
                 backendStore.select(.appleChinaMainland)
             } label: {
                 Label(
-                    t("China AI (Qwen Direct)", "中国大陆 AI（通义千问直连）"),
+                    AIBackendStore.chinaQwenTitle,
                     systemImage: backendStore.activeBackend == .appleChinaMainland ? "checkmark" : "sparkles"
                 )
             }

@@ -108,9 +108,9 @@ struct TaskDetailView: View {
                 NavigationLink {
                     EditTaskView(store: store, task: task)
                 } label: {
-                    Text(String(localized: "Edit"))
-                        .fontWeight(.semibold)
+                    Label(String(localized: "Edit"), systemImage: "pencil")
                 }
+                .accessibilityIdentifier("task.edit")
                 #endif
                 }
             }
@@ -1102,6 +1102,7 @@ struct EditTaskView: View {
                 }
                 .fontWeight(.semibold)
                 .disabled(!canSave)
+                .accessibilityIdentifier("task.save")
             }
         }
         .onChange(of: selectedType) { _, newType in

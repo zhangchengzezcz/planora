@@ -10,7 +10,7 @@
 
 The browser demo covers the main mobile flows: tasks, courses and three grade views, timetable, last-seven-day attendance, messages, simulated sync/undo, help search and task backups. Mobile uses a full-screen interface. Data stays in this browser; sync is a sample simulation without a school account. Web materials are not native Apple Liquid Glass, and the demo does not represent the latest native Mac toolbar.
 
-## Planora 2.4.5.1
+## Planora 2.4.6
 
 ### 中文
 
@@ -56,7 +56,11 @@ Version 1.7.13 fixes failed-save handling and rolling recurrence, clarifies sync
 
 The menu bar uses a transparent task-bar template icon. Tasks due within 24 hours or overdue display automatic high priority without overwriting manual settings. Course rows in task details open the associated course.
 
-**下载 / Download:** [Planora 2.4.5.1 for Mac](https://github.com/zhangchengzezcz/planora/releases/tag/2.4.5.1)
+**下载 / Download:** [Planora 2.4.6 for Mac](https://github.com/zhangchengzezcz/planora/releases/tag/2.4.6)
+
+2.4.6 修复 iPhone 和 iPad 的重复玻璃按钮，新增手机端 Planora AI。两端可在设备支持时直接使用 Apple 端侧模型，无需密钥；千问和其他外部模型仍为独立的可选服务。
+
+2.4.6 removes overlapping glass in iPhone and iPad controls and introduces Planora AI on mobile. Both platforms can use the Apple on-device model without a key when the system makes it available. Qwen and other external providers are separate and optional.
 
 2.4.5.1 修复中文输入法 Enter 误发、拆分 Siri AI 与通义千问状态灯、修正「未完成任务」计数与防胡编上下文，并新增必应 / 百度百科 / Google 联网检索。
 
@@ -140,7 +144,7 @@ The menu bar uses a transparent task-bar template icon. Tasks due within 24 hour
 
 ## 当前版本 / Current Version
 
-- Version: **2.4.5.1** (build **58**)
+- Version: **2.4.6** (build **59**)
 - Platforms: **iOS / iPadOS 26+**, **macOS 26+**
 - Built with SwiftUI, SwiftData, and platform-native navigation
 - Mac update channel: Sparkle; iPhone and iPad do not use Sparkle
