@@ -1,5 +1,14 @@
 # Changelog / 更新说明
 
+## 2.4 - 2026-11-29
+
+- 新增下载预计剩余时间 (ETA)、8 路独立 TCP 分段加速与系统/Clash/Stash 代理自动适配；严格按语义版本号检查新旧模型。
+- 独立「学习助手」页面采用应用内三层设计（原左侧栏不动 + 右侧可折叠聊天列表），支持删除/重命名对话及按聊天内容自动命名；输入框「+」号接入本机 Apple Vision OCR 识图、剪贴板识图与 PDF/文本提取。
+- 修复菜单栏后台留驻与重开主窗口/小窗焦点问题，修复 1120 × 760 横向固定启动欢迎窗并确保老用户升级时正确弹出新功能提示。
+- Add smoothed download ETA, 8-lane TCP range acceleration, automatic system/Clash/Stash proxy detection, and semantic model version checks.
+- Launch standalone 3-layer Study Assistant with conversation search, delete, rename, auto-generated topic titles, and on-device Apple Vision OCR / PDF text extraction on the composer `+` button.
+- Fix Menu Bar background residency & window reopening, and fix the 1120 × 760 fixed horizontal welcome & What's New window for returning users.
+
 ## 2.3 - 2026-11-29
 
 - 升级端内模型至 MiniCPM5 v10，重构悬浮聊天输入框（含模型切换与实时速度），新增日历就地任务详情与 ManageBac 老师说明只读读取，并优化科目映射与顶栏布局。
