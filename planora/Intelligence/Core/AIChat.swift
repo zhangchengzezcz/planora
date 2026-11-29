@@ -1,10 +1,51 @@
 import Foundation
 import Observation
 
+nonisolated enum AIChatContextMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case pureChat
+    case automatic
+    case alwaysTasks
+
+    var id: String { rawValue }
+    static let storageKey = "planora.aiChat.contextMode"
+}
+
 nonisolated enum AIChatContext {
     static func prefix(_ text: String, bytes: Int) -> String {
         String(decoding: text.utf8.prefix(bytes), as: UTF8.self)
             .trimmingCharacters(in: CharacterSet(charactersIn: "\u{FFFD}"))
+    }
+
+    static func shouldIncludeTasks(for question: String, mode: AIChatContextMode,
+                                   subjects: [String] = [], titles: [String] = []) -> Bool {
+        let lower = question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let explicitSkill = lower.contains("/tasks") || lower.contains("@任务") || lower.contains("@tasks")
+        if explicitSkill { return true }
+        switch mode {
+        case .pureChat:
+            return false
+        case .alwaysTasks:
+            return true
+        case .automatic:
+            let chineseKeywords = [
+                "任务", "作业", "考试", "小测", "测验", "截止", "到期", "范围", "备注", "说明",
+                "优先级", "计划", "安排", "日程", "待办", "今天", "明天", "后天", "本周", "这周", "下周",
+                "近期", "最近", "拖延", "逾期", "复习", "实验", "报告", "论文", "阅读",
+                "语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "经济", "商科", "计算机", "音乐", "美术"
+            ]
+            if chineseKeywords.contains(where: { lower.contains($0) }) { return true }
+            let englishWords: Set<String> = [
+                "task", "tasks", "homework", "assignment", "assignments", "quiz", "quizzes",
+                "exam", "exams", "test", "tests", "deadline", "deadlines", "due", "ddl",
+                "scope", "notes", "priority", "schedule", "plan", "today", "tomorrow", "week",
+                "upcoming", "overdue", "revision", "lab", "report", "essay", "ia", "ee", "tok", "cas"
+            ]
+            let tokens = Set(lower.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init))
+            if !tokens.isDisjoint(with: englishWords) { return true }
+            if subjects.contains(where: { !$0.isEmpty && lower.contains($0.lowercased()) }) { return true }
+            if titles.contains(where: { $0.count >= 3 && lower.contains($0.lowercased()) }) { return true }
+            return false
+        }
     }
 
     static func compact(_ history: [AIChatMessage]) -> (recent: [AIChatMessage], earlier: String) {

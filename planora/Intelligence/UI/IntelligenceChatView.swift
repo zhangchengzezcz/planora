@@ -35,6 +35,8 @@ struct IntelligenceChatView: View {
     @State private var renamingThread: AIChatThread?
     @State private var renameDraft = ""
     @State private var showsModels = false
+    @State private var showsContextModePopover = false
+    @AppStorage(AIChatContextMode.storageKey) private var contextModeRaw = AIChatContextMode.automatic.rawValue
     @State private var importKind: ImportKind?
     @State private var isExtractingAttachment = false
     @State private var attachment: ExtractedAttachment?
@@ -631,16 +633,128 @@ struct IntelligenceChatView: View {
         .help(t("Local Model Settings", "本地模型设置"))
     }
 
-    private var onDevicePrivacyBadge: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "checkmark.shield")
-                .font(.system(size: 12))
-            Text(t("On-Device", "本机隐私模式"))
-                .font(.system(size: 12))
-                .lineLimit(1)
+    private var contextMode: AIChatContextMode {
+        AIChatContextMode(rawValue: contextModeRaw) ?? .automatic
+    }
+
+    private func contextModeTitle(_ mode: AIChatContextMode) -> String {
+        switch mode {
+        case .pureChat: t("Pure Chat", "纯净对话")
+        case .automatic: t("Smart Context", "智能按需")
+        case .alwaysTasks: t("Always Tasks", "始终带任务")
         }
-        .foregroundStyle(.secondary)
-        .padding(.trailing, 4)
+    }
+
+    private func contextModeSubtitle(_ mode: AIChatContextMode) -> String {
+        switch mode {
+        case .pureChat: t("Chat only without task JSON. Use /tasks to include on demand.", "不附带任务清单，减少干扰；输入 /tasks 可临时携带。")
+        case .automatic: t("Automatically attaches saved tasks when you ask about tasks or subjects.", "提问涉及任务、作业、截止时间或科目时自动附带。")
+        case .alwaysTasks: t("Always includes upcoming tasks and notes on every message.", "每轮对话都附带近期任务与说明，适合连续规划。")
+        }
+    }
+
+    private func contextModeIcon(_ mode: AIChatContextMode) -> String {
+        switch mode {
+        case .pureChat: "lock"
+        case .automatic: "shield"
+        case .alwaysTasks: "checkmark.shield"
+        }
+    }
+
+    private var onDevicePrivacyBadge: some View {
+        Button {
+            showsContextModePopover.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: contextModeIcon(contextMode))
+                    .font(.system(size: 12))
+                Text(contextModeTitle(contextMode))
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.75)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .help(t("Task Context & On-Device Mode", "本机对话上下文模式"))
+        .popover(isPresented: $showsContextModePopover, arrowEdge: .top) {
+            contextModePopover
+        }
+    }
+
+    private var contextModePopover: some View {
+        let isDark = colorScheme == .dark
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(t("This Conversation", "当前对话"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Image(systemName: "info.circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .help(t("All processing stays on this Mac. Choose when saved tasks JSON is shared with the local model.",
+                            "所有推理仅在此 Mac 本机运行。可自主决定何时向本地模型附带任务 JSON。"))
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+
+            ForEach(AIChatContextMode.allCases) { mode in
+                let selected = contextMode == mode
+                Button {
+                    contextModeRaw = mode.rawValue
+                    showsContextModePopover = false
+                } label: {
+                    HStack(alignment: .center, spacing: 11) {
+                        Image(systemName: contextModeIcon(mode))
+                            .font(.system(size: 15, weight: .regular))
+                            .foregroundStyle(selected ? .primary : .secondary)
+                            .frame(width: 22, alignment: .center)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(contextModeTitle(mode))
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                if mode == .automatic {
+                                    Text(t("Default", "默认"))
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.primary.opacity(isDark ? 0.12 : 0.07), in: Capsule())
+                                }
+                            }
+                            Text(contextModeSubtitle(mode))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 6)
+                        if selected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(selected ? Color.primary.opacity(isDark ? 0.10 : 0.055) : .clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .frame(width: 310)
     }
 
     private var sendStopButton: some View {
@@ -800,7 +914,14 @@ struct IntelligenceChatView: View {
     private func send() {
         guard canSend else { return }
         let payload = combinedPayload
-        let context = AIContextBuilder.text(tasks: AIPlanningSnapshot.tasks(tasks, includeNotes: true), now: Date(), calendar: .current)
+        let snapshot = AIPlanningSnapshot.tasks(tasks, includeNotes: true)
+        let includeTasks = AIChatContext.shouldIncludeTasks(
+            for: payload,
+            mode: contextMode,
+            subjects: snapshot.map(\.subject),
+            titles: snapshot.map(\.title)
+        )
+        let context = includeTasks ? AIContextBuilder.text(tasks: snapshot, now: Date(), calendar: .current) : ""
         session.send(payload, tasks: context)
         draft = ""
         attachment = nil
