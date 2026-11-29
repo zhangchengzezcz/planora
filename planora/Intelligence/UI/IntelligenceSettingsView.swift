@@ -12,6 +12,7 @@ struct IntelligenceSettingsView: View {
     @State private var activityModelID: String?
     @State private var confirmation: Confirmation?
     @State private var selectedVersions: [String: String] = [:]
+    @State private var resolvedProxySummary: String?
 
     private enum Confirmation {
         case delete(LocalAIModelManifest)
@@ -63,11 +64,27 @@ struct IntelligenceSettingsView: View {
                     modelRow(selected, primary: primary)
                 }
             }
-            Section(Self.title("Privacy", "隐私")) {
+            Section(Self.title("Privacy & Network", "隐私与网络")) {
                 LabeledContent {
                     Text(Self.title("On This Mac", "仅在此 Mac 上")).foregroundStyle(.secondary)
                 } label: {
                     Label(Self.title("AI Processing", "AI 处理"), systemImage: "lock")
+                }
+                if let resolvedProxySummary {
+                    LabeledContent {
+                        Text(resolvedProxySummary == "direct" ? Self.title("Direct", "直连") : resolvedProxySummary)
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Label(Self.title("Download Route", "下载代理"), systemImage: "network")
+                    }
+                }
+                if let rev = manager.latestRemoteRevision,
+                   manager.hasRemoteNewerModel(than: manager.installedModels[LocalAIModelCatalog.miniCPM5.id]?.manifest) {
+                    Label(Self.title("A newer model (v\(rev)) is published. Update Planora to download it.",
+                                     "线上已发布新版模型 v\(rev)，请先在「软件更新」升级 Planora。"),
+                          systemImage: "arrow.up.circle")
+                        .font(.callout)
+                        .foregroundStyle(Color.accentColor)
                 }
             }
             if manager.storageUsage.cache > 0 {
@@ -84,7 +101,11 @@ struct IntelligenceSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .task { await manager.refreshModels() }
+        .task {
+            await manager.refreshModels()
+            resolvedProxySummary = await Task.detached(priority: .utility) { DownloadProxyResolver.resolve().summary }.value
+            await manager.checkForModelUpdates()
+        }
         .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.folder]) { result in
             guard let model = importingModel else { return }
             importingModel = nil
@@ -137,8 +158,19 @@ struct IntelligenceSettingsView: View {
                     Text("\(model.parameterCount) · \(model.quantization) · \(formatted(model.downloadSize))")
                         .font(.callout).foregroundStyle(.secondary)
                     if let installed, !matches {
-                        Text(Self.title("In use: \(installed.manifest.displayName)", "当前使用：\(installed.manifest.displayName)"))
-                            .font(.caption).foregroundStyle(.secondary)
+                        if model.isNewer(than: installed.manifest) {
+                            Label(Self.title("New version available (in use: \(installed.manifest.displayName))",
+                                             "发现新版本（当前使用：\(installed.manifest.displayName)）"),
+                                  systemImage: "sparkles")
+                                .font(.caption).foregroundStyle(Color.accentColor)
+                        } else if model.isOlder(than: installed.manifest) {
+                            Text(Self.title("Older version (in use: \(installed.manifest.displayName))",
+                                            "较旧版本（当前已装更新版：\(installed.manifest.displayName)）"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text(Self.title("In use: \(installed.manifest.displayName)", "当前使用：\(installed.manifest.displayName)"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             } icon: {
@@ -213,11 +245,14 @@ struct IntelligenceSettingsView: View {
 
     @ViewBuilder private func installButton(_ model: LocalAIModelManifest, primary: LocalAIModelManifest) -> some View {
         if !model.isLocalImport {
-            let update = manager.installedModels[model.id] != nil
-            let title = update ? (model.version == primary.version ? Self.title("Update Model", "更新模型") :
-                Self.title("Replace Model", "更换模型")) : Self.title("Download", "下载")
-            Button(title, systemImage: "arrow.down.circle") {
-                if update { confirmation = .replace(model) }
+            let installed = manager.installedModels[model.id]
+            let isUpdate = installed.map { model.isNewer(than: $0.manifest) } ?? false
+            let isDowngrade = installed.map { model.isOlder(than: $0.manifest) } ?? false
+            let title = isUpdate ? Self.title("Update Model", "更新模型")
+                : (isDowngrade ? Self.title("Switch to Older Version", "切换到旧版")
+                   : (installed != nil ? Self.title("Replace Model", "更换模型") : Self.title("Download", "下载")))
+            Button(title, systemImage: isDowngrade ? "arrow.counterclockwise.circle" : "arrow.down.circle") {
+                if installed != nil { confirmation = .replace(model) }
                 else { manager.download(model) }
             }
                 .buttonStyle(.borderedProminent)

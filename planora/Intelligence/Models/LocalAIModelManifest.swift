@@ -39,6 +39,28 @@ nonisolated struct LocalAIModelManifest: Codable, Identifiable, Equatable, Senda
     var downloadSize: Int64 { files.reduce(0) { $0 + $1.size } }
     var isLocalImport: Bool { files.allSatisfy { $0.downloadURL == nil } }
 
+    /// Leading numeric revision parsed from semantic version strings like "10.0-6bit-body-4bit-emb" -> 10.
+    var revisionNumber: Int? {
+        let digits = version.prefix { $0.isNumber }
+        return digits.isEmpty ? nil : Int(digits)
+    }
+
+    func isNewer(than other: Self) -> Bool {
+        guard id == other.id, !containsSameArtifact(as: other) else { return false }
+        if let lhs = revisionNumber, let rhs = other.revisionNumber {
+            return lhs > rhs
+        }
+        return version.compare(other.version, options: .numeric) == .orderedDescending
+    }
+
+    func isOlder(than other: Self) -> Bool {
+        guard id == other.id, !containsSameArtifact(as: other) else { return false }
+        if let lhs = revisionNumber, let rhs = other.revisionNumber {
+            return lhs < rhs
+        }
+        return version.compare(other.version, options: .numeric) == .orderedAscending
+    }
+
     func containsSameArtifact(as other: Self) -> Bool {
         id == other.id && version == other.version && files.count == other.files.count
             && files.allSatisfy { file in

@@ -442,6 +442,13 @@ final class PlanoraAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            MacMenuBarController.shared.reopenMainWindow()
+        }
+        return true
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let center = UNUserNotificationCenter.current()
         center.delegate = self

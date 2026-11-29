@@ -12,46 +12,64 @@ final class MacMainWindowPresenter {
     private let showExistingWindow: () -> Bool
     private var pendingOpenWindow: (() -> Void)?
     private var activationObserver: NSObjectProtocol?
+    private var fallbackTask: Task<Void, Never>?
+    private let fallbackDelay: Duration?
 
     init(notificationCenter: NotificationCenter = .default,
          prepareApplication: @escaping () -> Void = {
              if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
          },
          isApplicationActive: @escaping () -> Bool = { NSApp.isActive },
-         activateApplication: @escaping () -> Void = { NSApp.activate() },
-         showExistingWindow: @escaping () -> Bool = { MacMainWindowLifecycle.WindowObserver.showExistingWindow() }) {
+         activateApplication: @escaping () -> Void = {
+             NSRunningApplication.current.activate(options: [.activateAllWindows])
+             NSApp.activate()
+         },
+         showExistingWindow: @escaping () -> Bool = { MacMainWindowLifecycle.WindowObserver.showExistingWindow() },
+         fallbackDelay: Duration? = nil) {
         self.notificationCenter = notificationCenter
         self.prepareApplication = prepareApplication
         self.isApplicationActive = isApplicationActive
         self.activateApplication = activateApplication
         self.showExistingWindow = showExistingWindow
+        self.fallbackDelay = fallbackDelay
     }
 
     func request(openWindow: @escaping () -> Void) {
         pendingOpenWindow = openWindow
         prepareApplication()
         if isApplicationActive() {
-            presentPendingWindow()
+            presentPendingWindow(force: false)
         } else if activationObserver == nil {
             // App activation is asynchronous. Do not restore a window in the previous app's Space.
             activationObserver = notificationCenter.addObserver(
                 forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.presentPendingWindow() }
+                MainActor.assumeIsolated { self?.presentPendingWindow(force: false) }
             }
             activateApplication()
+            // Safety fallback for .accessory -> .regular transition on macOS when triggered from status bar.
+            if let delay = fallbackDelay ?? (self === MacMainWindowPresenter.shared ? .milliseconds(250) : nil) {
+                fallbackTask?.cancel()
+                fallbackTask = Task { [weak self] in
+                    try? await Task.sleep(for: delay)
+                    self?.presentPendingWindow(force: true)
+                }
+            }
         }
     }
 
-    private func presentPendingWindow() {
-        guard isApplicationActive(), let openWindow = pendingOpenWindow else { return }
+    private func presentPendingWindow(force: Bool) {
+        guard (force || isApplicationActive()), let openWindow = pendingOpenWindow else { return }
         pendingOpenWindow = nil
+        fallbackTask?.cancel()
+        fallbackTask = nil
         if let activationObserver { notificationCenter.removeObserver(activationObserver) }
         activationObserver = nil
         if !showExistingWindow() { openWindow() }
     }
 
     deinit {
+        fallbackTask?.cancel()
         if let activationObserver { notificationCenter.removeObserver(activationObserver) }
     }
 }
@@ -86,8 +104,12 @@ struct MacMainWindowLifecycle: NSViewRepresentable {
             mainWindows.allObjects.contains(where: { $0.isKeyWindow })
         }
         static func showExistingWindow() -> Bool {
-            let windows = mainWindows.allObjects.filter { $0.isVisible || $0.isMiniaturized }
-            guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first else { return false }
+            let tracked = mainWindows.allObjects
+            let visibleOrMini = tracked.filter { $0.isVisible || $0.isMiniaturized }
+            guard let window = visibleOrMini.first(where: { $0.isKeyWindow }) ?? visibleOrMini.first ?? tracked.first else {
+                return false
+            }
+            window.alphaValue = 1
             if window.isMiniaturized {
                 window.deminiaturize(nil)
             } else {
@@ -142,8 +164,12 @@ struct MacMainWindowLifecycle: NSViewRepresentable {
                 behavior = alert.runModal() == .alertFirstButtonReturn ? .background : .quit
                 defaults.set(behavior.rawValue, forKey: MacCloseBehavior.key)
             }
-            if behavior == .background { NSApp.setActivationPolicy(.accessory) }
-            else { NSApp.terminate(nil) }
+            if behavior == .background {
+                NSApp.setActivationPolicy(.accessory)
+                MacMenuBarController.shared.status?.isVisible = true
+            } else {
+                NSApp.terminate(nil)
+            }
         }
 
         deinit { observers.forEach(NotificationCenter.default.removeObserver) }

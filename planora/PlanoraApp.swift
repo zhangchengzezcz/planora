@@ -48,8 +48,12 @@ struct PlanoraApp: App {
 #if os(macOS)
     @StateObject private var softwareUpdater = MacSoftwareUpdater.shared
     @AppStorage(PlanoraPrivacyConsent.key) private var privacyRevision = 0
+    @AppStorage(PlanoraPrivacyConsent.whatsNewVersionKey) private var seenWhatsNewVersion = ""
     @State private var acceptsAgreement = false
-    private var accepted: Bool { PlanoraPrivacyConsent.permitsUse(acceptedRevision: privacyRevision) }
+    private var needsWelcome: Bool {
+        PlanoraPrivacyConsent.shouldPresent(acceptedRevision: privacyRevision, seenVersion: seenWhatsNewVersion)
+    }
+    private var accepted: Bool { !needsWelcome }
     private var isUpgrade: Bool { privacyRevision > 0 || PlanoraStorage.hasExistingProfile }
 
     var body: some Scene {
@@ -65,10 +69,12 @@ struct PlanoraApp: App {
                     PlanoraPrivacyPresentation(welcome: PlanoraPrivacyWelcome(hasAgreed: $acceptsAgreement, onContinue: {
                         guard isUpgrade || acceptsAgreement else { return }
                         privacyRevision = PlanoraPrivacyConsent.revision
+                        seenWhatsNewVersion = PlanoraPrivacyConsent.currentReleaseVersion
                     }, onDecline: {
                         MacMainWindowLifecycle.isTerminating = true
                         NSApp.terminate(nil)
                     }, isUpgrade: isUpgrade))
+                    .frame(width: 1120, height: 760)
                 }
             }
             .task(id: accepted) {

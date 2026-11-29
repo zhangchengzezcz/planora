@@ -8,11 +8,35 @@ struct DownloadRateLabel: View {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) + "/s"
     }
 
+    static func etaText(_ seconds: TimeInterval?, running: Bool) -> String? {
+        let t = IntelligenceSettingsView.title
+        guard running else { return nil }
+        guard let seconds, seconds.isFinite, seconds >= 0 else {
+            return t("Estimating…", "计算剩余时间…")
+        }
+        let total = Int(seconds.rounded(.up))
+        if total <= 1 { return t("Almost done", "即将完成") }
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return t("~\(hours)h \(minutes)m left", "剩余约 \(hours) 小时 \(minutes) 分")
+        }
+        if minutes > 0 {
+            return t("~\(minutes)m \(secs)s left", "剩余约 \(minutes) 分 \(secs) 秒")
+        }
+        return t("~\(secs)s left", "剩余约 \(secs) 秒")
+    }
+
     var body: some View {
         let t = IntelligenceSettingsView.title
         HStack(spacing: 12) {
             Label(Self.speed(monitor.bytesPerSecond), systemImage: "speedometer")
                 .accessibilityLabel(t("Download Speed", "下载速度") + ": " + Self.speed(monitor.bytesPerSecond))
+            if let eta = Self.etaText(monitor.estimatedRemainingSeconds, running: monitor.running) {
+                Label(eta, systemImage: "clock")
+                    .accessibilityLabel(t("Estimated Time Remaining", "预计剩余时间") + ": " + eta)
+            }
             Label("\(monitor.reading.activeRequests) / \(monitor.reading.parallelLimit)", systemImage: "point.3.connected.trianglepath.dotted")
                 .help(t("Active range requests / parallel limit", "活跃下载请求／并发上限"))
                 .accessibilityLabel(t("Active download requests / parallel limit", "活跃下载请求／并发上限")

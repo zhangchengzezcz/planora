@@ -256,6 +256,8 @@ struct MacMainView: View {
             AttendanceView()
         case .messages:
             MacMessagesWorkspaceView()
+        case .assistant:
+            IntelligenceChatView(userName: store.userName, showsSidebar: true)
         case .intelligence:
             IntelligencePlanningView(isWorkspace: true, store: store)
         case .profile:
@@ -297,6 +299,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
     case courses
     case attendance
     case messages
+    case assistant
     case intelligence
     case profile
 
@@ -311,6 +314,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
         case .courses: String(localized: "Courses")
         case .attendance: String(localized: "Attendance")
         case .messages: String(localized: "Messages")
+        case .assistant: IntelligenceSettingsView.title("Study Assistant", "学习助手")
         case .intelligence: "Planora AI"
         case .profile: String(localized: "Profile")
         }
@@ -325,6 +329,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
         case .courses: "books.vertical"
         case .attendance: "person.badge.clock"
         case .messages: "envelope"
+        case .assistant: "bubble.left.and.text.bubble.right"
         case .intelligence: "sparkles"
         case .profile: "person.crop.circle"
         }
@@ -385,6 +390,7 @@ private struct MacSidebar: View {
                 Section(String(localized: "Planning")) {
                     link(.today)
                     link(.week)
+                    link(.assistant)
                     link(.intelligence)
                 }
 

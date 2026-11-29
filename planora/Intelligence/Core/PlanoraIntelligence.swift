@@ -83,6 +83,23 @@ final class PlanoraIntelligence {
         return response.text
     }
 
+    func generateConversationTitle(userMessage: String, assistantReply: String) async -> String? {
+        let excerptUser = AIChatContext.prefix(userMessage, bytes: 300)
+        let excerptReply = AIChatContext.prefix(assistantReply, bytes: 420)
+        guard !excerptUser.isEmpty else { return nil }
+        let request = AIRequest(systemPrompt: """
+            Create a concise topic title for this study chat in the same language as the user.
+            Use 4 to 12 Chinese characters or 2 to 5 English words.
+            Output ONLY the plain title with no quotes, no markdown, no bullets, and no trailing punctuation.
+            """,
+            input: "User: \(excerptUser)\nAssistant: \(excerptReply)",
+            maximumOutputTokens: 28)
+        guard let response = try? await generate(request, enhanced: false, waitsForRuntime: false) else {
+            return nil
+        }
+        return AIChatTitleHeuristics.sanitize(response.text)
+    }
+
     func assessPriority(_ input: AIPriorityInput) async throws -> AIPriorityAssessment {
         let request = AIRequest(systemPrompt: """
             Classify whether the student task below is explicitly mandatory or important, explicitly optional, or neither.

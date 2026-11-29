@@ -1,6 +1,154 @@
 import CryptoKit
 import Foundation
 import os
+#if os(macOS)
+import CFNetwork
+import Darwin
+#endif
+
+nonisolated enum DownloadProxyMode: String, CaseIterable, Identifiable, Sendable {
+    case automatic, direct, custom
+    var id: String { rawValue }
+    static let modeKey = "planora.modelDownloads.proxyMode"
+    static let customURLKey = "planora.modelDownloads.customProxyURL"
+}
+
+nonisolated struct ResolvedDownloadProxy: Equatable, @unchecked Sendable {
+    let dictionary: [AnyHashable: Any]?
+    let summary: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.summary == rhs.summary }
+}
+
+nonisolated enum DownloadProxyResolver {
+    /// Common local loopback proxy ports used by Clash, Clash Verge, Mihomo, Stash, Surge, Shadowrocket, V2RayN.
+    static let commonLocalPorts: [(port: Int, label: String)] = [
+        (7890, "Clash / Stash"),
+        (7897, "Clash Verge"),
+        (6152, "Surge"),
+        (7893, "Stash"),
+        (1087, "Shadowsocks / V2Ray"),
+        (10808, "V2Ray / Sing-box"),
+        (8118, "Local HTTP Proxy")
+    ]
+
+    static func resolve(defaults: UserDefaults = .standard) -> ResolvedDownloadProxy {
+        let mode = DownloadProxyMode(rawValue: defaults.string(forKey: DownloadProxyMode.modeKey) ?? "automatic") ?? .automatic
+        switch mode {
+        case .direct:
+            return ResolvedDownloadProxy(dictionary: [:], summary: "direct")
+        case .custom:
+            let raw = (defaults.string(forKey: DownloadProxyMode.customURLKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let parsed = proxyDictionary(from: raw) {
+                return ResolvedDownloadProxy(dictionary: parsed.dict, summary: parsed.label)
+            }
+            return ResolvedDownloadProxy(dictionary: nil, summary: "system")
+        case .automatic:
+            #if os(macOS)
+            if let system = activeSystemProxy() { return system }
+            #endif
+            for key in ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"] {
+                if let env = ProcessInfo.processInfo.environment[key],
+                   let parsed = proxyDictionary(from: env) {
+                    return ResolvedDownloadProxy(dictionary: parsed.dict, summary: "\(parsed.label) (env)")
+                }
+            }
+            #if os(macOS)
+            for candidate in commonLocalPorts {
+                if isLoopbackPortOpen(candidate.port, timeoutMs: 45) {
+                    let dict = httpProxyDictionary(host: "127.0.0.1", port: candidate.port)
+                    return ResolvedDownloadProxy(dictionary: dict, summary: "127.0.0.1:\(candidate.port) (\(candidate.label))")
+                }
+            }
+            #endif
+            return ResolvedDownloadProxy(dictionary: nil, summary: "direct")
+        }
+    }
+
+    static func proxyDictionary(from raw: String) -> (dict: [AnyHashable: Any], label: String)? {
+        guard !raw.isEmpty else { return nil }
+        let normalized = raw.contains("://") ? raw : "http://\(raw)"
+        guard let url = URL(string: normalized), let host = url.host, !host.isEmpty else { return nil }
+        let scheme = (url.scheme ?? "http").lowercased()
+        let port = url.port ?? (scheme.hasPrefix("socks") ? 1080 : 7890)
+        guard (1...65535).contains(port) else { return nil }
+        #if os(macOS)
+        if scheme.hasPrefix("socks") {
+            let dict: [AnyHashable: Any] = [
+                kCFNetworkProxiesSOCKSEnable as String: 1,
+                kCFNetworkProxiesSOCKSProxy as String: host,
+                kCFNetworkProxiesSOCKSPort as String: port
+            ]
+            return (dict, "socks5://\(host):\(port)")
+        }
+        return (httpProxyDictionary(host: host, port: port), "http://\(host):\(port)")
+        #else
+        return ([:], "\(scheme)://\(host):\(port)")
+        #endif
+    }
+
+    #if os(macOS)
+    private static func httpProxyDictionary(host: String, port: Int) -> [AnyHashable: Any] {
+        [
+            kCFNetworkProxiesHTTPEnable as String: 1,
+            kCFNetworkProxiesHTTPProxy as String: host,
+            kCFNetworkProxiesHTTPPort as String: port,
+            kCFNetworkProxiesHTTPSEnable as String: 1,
+            kCFNetworkProxiesHTTPSProxy as String: host,
+            kCFNetworkProxiesHTTPSPort as String: port
+        ]
+    }
+
+    private static func activeSystemProxy() -> ResolvedDownloadProxy? {
+        guard let raw = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [AnyHashable: Any] else { return nil }
+        if (raw[kCFNetworkProxiesHTTPSEnable as String] as? Int) == 1,
+           let host = raw[kCFNetworkProxiesHTTPSProxy as String] as? String,
+           let port = raw[kCFNetworkProxiesHTTPSPort as String] as? Int, !host.isEmpty {
+            return ResolvedDownloadProxy(dictionary: raw, summary: "\(host):\(port) (System HTTPS)")
+        }
+        if (raw[kCFNetworkProxiesHTTPEnable as String] as? Int) == 1,
+           let host = raw[kCFNetworkProxiesHTTPProxy as String] as? String,
+           let port = raw[kCFNetworkProxiesHTTPPort as String] as? Int, !host.isEmpty {
+            return ResolvedDownloadProxy(dictionary: raw, summary: "\(host):\(port) (System HTTP)")
+        }
+        if (raw[kCFNetworkProxiesSOCKSEnable as String] as? Int) == 1,
+           let host = raw[kCFNetworkProxiesSOCKSProxy as String] as? String,
+           let port = raw[kCFNetworkProxiesSOCKSPort as String] as? Int, !host.isEmpty {
+            return ResolvedDownloadProxy(dictionary: raw, summary: "socks5://\(host):\(port) (System)")
+        }
+        if (raw[kCFNetworkProxiesProxyAutoConfigEnable as String] as? Int) == 1 {
+            return ResolvedDownloadProxy(dictionary: raw, summary: "PAC (System)")
+        }
+        return nil
+    }
+
+    private static func isLoopbackPortOpen(_ port: Int, timeoutMs: Int32) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        let flags = fcntl(fd, F_GETFL, 0)
+        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        let res = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if res == 0 { return true }
+        guard errno == EINPROGRESS else { return false }
+        var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        guard poll(&pfd, 1, timeoutMs) > 0, (pfd.revents & Int16(POLLOUT)) != 0 else { return false }
+        var err: Int32 = 0
+        var len = socklen_t(MemoryLayout<Int32>.size)
+        guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 else { return false }
+        return err == 0
+    }
+    #endif
+}
 
 nonisolated struct AIModelDownloadChunk: Sendable {
     let temporaryURL: URL
@@ -106,26 +254,49 @@ private nonisolated final class RangeDownloadSession: NSObject, URLSessionDownlo
 }
 
 private actor AIModelDownloadClient {
-    private var connectionPair: (URLSession, RangeDownloadSession)?
+    /// Motrix / YAAGL style independent TCP lane pool: multiple isolated URLSessions prevent
+    /// HTTP/2 single-connection multiplexing bottlenecks over GitHub CDN and local Clash/Stash proxies.
+    private static let laneCount = 8
+    private var lanes: [(URLSession, RangeDownloadSession)] = []
+    private var nextLane = 0
+    private var activeProxySummary: String?
 
-    deinit { connectionPair?.0.finishTasksAndInvalidate() }
+    deinit {
+        for (session, _) in lanes { session.finishTasksAndInvalidate() }
+    }
 
-    private func connection() -> (URLSession, RangeDownloadSession) {
-        if let connectionPair { return connectionPair }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpMaximumConnectionsPerHost = LocalAIDownloadPolicy.maximumConnections
-        configuration.waitsForConnectivity = true
-        configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 120
-        let delegate = RangeDownloadSession()
-        let next = (URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil), delegate)
-        connectionPair = next
-        return next
+    private func nextConnection() -> (URLSession, RangeDownloadSession) {
+        let resolved = DownloadProxyResolver.resolve()
+        if lanes.isEmpty || activeProxySummary != resolved.summary {
+            for (session, _) in lanes { session.finishTasksAndInvalidate() }
+            lanes.removeAll(keepingCapacity: true)
+            activeProxySummary = resolved.summary
+            let perLaneMax = max(4, LocalAIDownloadPolicy.maximumConnections / Self.laneCount)
+            for _ in 0..<Self.laneCount {
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.httpMaximumConnectionsPerHost = perLaneMax
+                configuration.waitsForConnectivity = true
+                configuration.timeoutIntervalForRequest = 30
+                configuration.timeoutIntervalForResource = 150
+                configuration.networkServiceType = .responsiveData
+                if let proxyDict = resolved.dictionary {
+                    configuration.connectionProxyDictionary = proxyDict
+                }
+                let delegate = RangeDownloadSession()
+                lanes.append((URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil), delegate))
+            }
+            nextLane = 0
+        }
+        let pair = lanes[nextLane % lanes.count]
+        nextLane &+= 1
+        return pair
     }
 
     func reset() {
-        connectionPair?.0.invalidateAndCancel()
-        connectionPair = nil
+        for (session, _) in lanes { session.invalidateAndCancel() }
+        lanes.removeAll()
+        activeProxySummary = nil
+        nextLane = 0
     }
 
     func download(_ file: LocalAIModelFile, range logicalRange: Range<Int64>, meter: DownloadMeter? = nil) async throws -> AIModelDownloadChunk {
@@ -134,7 +305,7 @@ private actor AIModelDownloadClient {
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (session, delegate) = connection()
+        let (session, delegate) = nextConnection()
         let (url, response) = try await delegate.download(request, session: session, meter: meter)
         guard let http = response as? HTTPURLResponse else {
             try? FileManager.default.removeItem(at: url)

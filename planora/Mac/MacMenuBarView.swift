@@ -143,11 +143,15 @@ final class MacMenuBarController: NSObject {
     private let popover = NSPopover()
     private(set) var status: NSStatusItem?
     private(set) var chat: NSPanel?
+    private var openMainAction: (() -> Void)?
     var menuIsOpen: Bool { popover.isShown }
 
     func install(store: PlanoraStore, container: ModelContainer, openMain: @escaping () -> Void) {
+        openMainAction = openMain
         if status == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.autosaveName = "com.zhangchengze.planora.menubar"
+            item.isVisible = true
             item.button?.image = PlanoraMenuBarIcon.image
             item.button?.toolTip = "Planora"
             item.button?.setAccessibilityLabel("Planora")
@@ -155,14 +159,21 @@ final class MacMenuBarController: NSObject {
             item.button?.action = #selector(toggleStatusMenu)
             item.button?.sendAction(on: [.leftMouseUp])
             status = item
+        } else {
+            status?.isVisible = true
         }
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: MacMenuBarView(store: store, onOpenMain: { [weak self] in
             self?.popover.performClose(nil)
-            MacMainWindowPresenter.shared.request(openWindow: openMain)
+            self?.reopenMainWindow()
         }, onAskAI: { [weak self, weak store] in
             self?.showChat(userName: store?.userName ?? "", container: container)
         }).modelContainer(container))
+    }
+
+    func reopenMainWindow() {
+        let open = openMainAction ?? {}
+        MacMainWindowPresenter.shared.request(openWindow: open)
     }
 
     @objc private func toggleStatusMenu() {
@@ -184,10 +195,11 @@ final class MacMenuBarController: NSObject {
         popover.close()
         popover.animates = animates
         if let chat, chat.isVisible {
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
             chat.makeKeyAndOrderFront(nil)
             return
         }
-        let screen = status?.button?.window?.screen ?? NSScreen.main
+        let screen = status?.button?.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
         let available = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 700)
         let width = min(440, available.width - 32)
         let height = min(600, available.height - 32)
@@ -207,7 +219,7 @@ final class MacMenuBarController: NSObject {
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
         let frame = window.frame
-        let host = NSHostingView(rootView: IntelligenceChatView(userName: userName, onClose: { [weak window] in
+        let host = NSHostingView(rootView: IntelligenceChatView(userName: userName, showsSidebar: false, onClose: { [weak window] in
             window?.close()
         }).padding(.top, 14).modelContainer(container))
         host.sizingOptions = []
@@ -215,6 +227,7 @@ final class MacMenuBarController: NSObject {
         window.contentMinSize = NSSize(width: min(width, 350), height: min(height, 410))
         window.setFrame(frame, display: false)
         chat = window
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         window.makeKeyAndOrderFront(nil)
     }
 

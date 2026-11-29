@@ -29,6 +29,9 @@ final class LocalAIModelManager {
     private(set) var errorMessage: String?
     private(set) var isRefreshing = false
     private(set) var isRemoving = false
+    private(set) var isCheckingUpdates = false
+    private(set) var latestRemoteRevision: Int?
+    private(set) var lastUpdateCheckDate: Date?
     @ObservationIgnored private let storage: LocalAIStorage
     @ObservationIgnored private let runtime: (any LocalAIRuntime)?
     @ObservationIgnored private let downloadDefaults: UserDefaults?
@@ -66,7 +69,63 @@ final class LocalAIModelManager {
 
     private func idleState(for primary: LocalAIModelManifest) -> LocalAIModelState {
         guard let installed = installedModels[primary.id] else { return .notInstalled }
-        return installed.manifest.containsSameArtifact(as: primary) ? .installed : .updateAvailable
+        if primary.isNewer(than: installed.manifest) {
+            return .updateAvailable
+        }
+        return .installed
+    }
+
+    func hasNewerCatalogModel(for primary: LocalAIModelManifest) -> Bool {
+        guard let installed = installedModels[primary.id] else { return false }
+        return primary.isNewer(than: installed.manifest)
+    }
+
+    func hasRemoteNewerModel(than current: LocalAIModelManifest?) -> Bool {
+        guard let latestRemoteRevision else { return false }
+        let baseline = max(current?.revisionNumber ?? 0, LocalAIModelCatalog.miniCPM5.revisionNumber ?? 0)
+        return latestRemoteRevision > baseline
+    }
+
+    /// Automatically checks GitHub Releases for a newer `mini-minicpm5-v{N}-hybrid` model tag,
+    /// strictly comparing numeric revision so older releases (e.g. v7/v5) are never misidentified as newer.
+    func checkForModelUpdates() async {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        defer { isCheckingUpdates = false }
+        guard let url = URL(string: "https://api.github.com/repos/zhangchengzezcz/planora/releases?per_page=15") else { return }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 15
+        if let proxy = DownloadProxyResolver.resolve().dictionary {
+            config.connectionProxyDictionary = proxy
+        }
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        var req = URLRequest(url: url)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("Planora", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await session.data(for: req),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let releases = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        var maxRev: Int?
+        for item in releases {
+            guard (item["draft"] as? Bool) != true,
+                  let tag = item["tag_name"] as? String,
+                  let rev = Self.parseModelReleaseRevision(from: tag) else { continue }
+            if let current = maxRev { maxRev = max(current, rev) } else { maxRev = rev }
+        }
+        latestRemoteRevision = maxRev
+        lastUpdateCheckDate = Date()
+    }
+
+    nonisolated static func parseModelReleaseRevision(from tag: String) -> Int? {
+        let prefix = "mini-minicpm5-v"
+        let suffix = "-hybrid"
+        guard tag.hasPrefix(prefix), tag.hasSuffix(suffix) else { return nil }
+        let start = tag.index(tag.startIndex, offsetBy: prefix.count)
+        let end = tag.index(tag.endIndex, offsetBy: -suffix.count)
+        guard start < end else { return nil }
+        return Int(tag[start..<end])
     }
 
     func refreshModels() async {

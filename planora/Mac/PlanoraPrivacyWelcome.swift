@@ -4,9 +4,21 @@ import SwiftUI
 
 enum PlanoraPrivacyConsent {
     static let key = "planora.acceptedPrivacyRevision"
+    static let whatsNewVersionKey = "planora.lastSeenWhatsNewVersion"
     static let revision = 2
 
+    static var currentReleaseVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.3"
+    }
+
     static func permitsUse(acceptedRevision: Int) -> Bool { acceptedRevision >= revision }
+
+    /// Shows the fixed 1120x760 welcome window on fresh installs (requiring checkbox agreement)
+    /// AND whenever an existing user upgrades to a newer Planora version (showing What's New with Agree & Continue).
+    static func shouldPresent(acceptedRevision: Int, seenVersion: String, currentVersion: String = currentReleaseVersion) -> Bool {
+        if !permitsUse(acceptedRevision: acceptedRevision) { return true }
+        return seenVersion != currentVersion
+    }
 
     static func localized(_ en: String, _ zh: String, in locale: Locale) -> String {
         locale.language.languageCode?.identifier == "zh" ? zh : en
@@ -49,20 +61,28 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            Task { @MainActor [weak self] in self?.present() }
+            guard let window, !dismissed else { return }
+            // Hide the SwiftUI host window synchronously before its first paint so no squished vertical window or traffic lights flash.
+            window.alphaValue = 0
+            window.orderOut(nil)
+            present()
         }
 
         private func present() {
-            guard !dismissed, presentation == nil, let window, let screen = window.screen ?? NSScreen.main else { return }
+            guard !dismissed, presentation == nil, let window else { return }
+            let screen = window.screen ?? NSScreen.main ?? NSScreen.screens.first
+            let available = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             mainWindow = window
-            let panel = PlanoraWelcomeWindow(availableFrame: screen.visibleFrame, welcome: wrappedWelcome())
+            let panel = PlanoraWelcomeWindow(availableFrame: available, welcome: wrappedWelcome())
             presentation = panel
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
             panel.makeKeyAndOrderFront(nil)
+            window.alphaValue = 0
             window.orderOut(nil)
             screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                 object: NSApp, queue: .main) { [weak panel] _ in
                     MainActor.assumeIsolated {
-                        if let panel, let screen = panel.screen ?? NSScreen.main {
+                        if let panel, let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first {
                             panel.fit(to: screen.visibleFrame)
                         }
                     }
@@ -91,7 +111,21 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
             presentation?.orderOut(nil)
             presentation?.close()
             presentation = nil
-            if restoreMain { mainWindow?.makeKeyAndOrderFront(nil) }
+            if restoreMain, let mainWindow {
+                let minSize = NSSize(width: 1180, height: 760)
+                if mainWindow.frame.width < 900 || mainWindow.frame.height < 600 {
+                    let screenFrame = (mainWindow.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+                        ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+                    let width = min(minSize.width, screenFrame.width - 40)
+                    let height = min(minSize.height, screenFrame.height - 40)
+                    let restored = NSRect(x: (screenFrame.midX - width / 2).rounded(),
+                                          y: (screenFrame.midY - height / 2).rounded(),
+                                          width: width, height: height)
+                    mainWindow.setFrame(restored, display: false)
+                }
+                mainWindow.alphaValue = 1
+                mainWindow.makeKeyAndOrderFront(nil)
+            }
         }
     }
 }
@@ -133,6 +167,8 @@ final class PlanoraWelcomeWindow: NSWindow {
 
     func fit(to availableFrame: NSRect) {
         let frame = Self.preferredFrame(in: availableFrame)
+        minSize = frame.size
+        maxSize = frame.size
         contentMinSize = .zero
         contentMaxSize = frame.size
         contentMinSize = frame.size
@@ -177,14 +213,23 @@ struct PlanoraPrivacyWelcome: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { appeared = true }
+        .onAppear {
+            if reduceMotion {
+                appeared = true
+            } else {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(40))
+                    appeared = true
+                }
+            }
+        }
         .sheet(item: $document) { PlanoraPrivacyAgreementView(document: $0, language: language) }
     }
 
     private func introduction(headingGap: CGFloat, rowGap: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: headingGap) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Planora 2.3").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Planora \(PlanoraPrivacyConsent.currentReleaseVersion)").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {

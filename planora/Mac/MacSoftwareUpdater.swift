@@ -100,7 +100,7 @@ private final class MacUpdateUserDriver: SPUStandardUserDriver {
             self?.closeTransfer()
             cancel?()
         }
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 410, height: 188),
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 192),
                              styleMask: [.titled], backing: .buffered, defer: false)
         window.title = IntelligenceSettingsView.title("Software Update", "软件更新")
         window.isReleasedWhenClosed = false
@@ -175,7 +175,7 @@ private struct MacUpdateTransferView: View {
             }
         }
         .padding(20)
-        .frame(width: 410)
+        .frame(width: 460)
         .confirmationDialog(t("Cancel the update download?", "取消更新下载？"), isPresented: $confirmsCancellation, titleVisibility: .visible) {
             Button(t("Cancel Download", "取消下载"), role: .destructive, action: cancel)
             Button(t("Keep Downloading", "继续下载"), role: .cancel) {}
@@ -190,6 +190,9 @@ struct MacSoftwareUpdateSettings: View {
     @ObservedObject private var updater = MacSoftwareUpdater.shared
     @AppStorage(LocalAIDownloadPolicy.parallelKey) private var parallelDownloads = true
     @AppStorage(LocalAIDownloadPolicy.connectionsKey) private var connections = LocalAIDownloadPolicy.maximumConnections
+    @AppStorage(DownloadProxyMode.modeKey) private var proxyMode = DownloadProxyMode.automatic.rawValue
+    @AppStorage(DownloadProxyMode.customURLKey) private var customProxyURL = ""
+    @State private var detectedProxy = ""
     private var t: (String, String) -> String { IntelligenceSettingsView.title }
 
     var body: some View {
@@ -217,12 +220,26 @@ struct MacSoftwareUpdateSettings: View {
                 ))
                 .disabled(!updater.automaticallyChecksForUpdates)
             }
-            Section(t("Downloads", "下载")) {
-                Toggle(t("Parallel Downloads", "多线程下载"), isOn: $parallelDownloads)
+            Section(t("Downloads & Proxy", "下载与代理加速")) {
+                Toggle(t("Parallel Downloads", "多线程分段加速"), isOn: $parallelDownloads)
                 Stepper(value: $connections, in: 1...LocalAIDownloadPolicy.maximumConnections) {
                     LabeledContent(t("Maximum Parallel Connections", "最大并行连接数"), value: String(connections))
                 }
                 .disabled(!parallelDownloads)
+                Picker(t("Proxy Mode", "代理模式"), selection: $proxyMode) {
+                    Text(t("Automatic (System / Clash / Stash)", "自动适配（系统 / Clash / Stash）")).tag(DownloadProxyMode.automatic.rawValue)
+                    Text(t("Direct (No Proxy)", "直连（不使用代理）")).tag(DownloadProxyMode.direct.rawValue)
+                    Text(t("Custom Proxy", "自定义代理")).tag(DownloadProxyMode.custom.rawValue)
+                }
+                if proxyMode == DownloadProxyMode.custom.rawValue {
+                    TextField(t("Proxy URL (e.g. http://127.0.0.1:7890)", "代理地址（例如 http://127.0.0.1:7890）"),
+                              text: $customProxyURL)
+                        .textFieldStyle(.roundedBorder)
+                }
+                LabeledContent(t("Detected Route", "当前生效路由")) {
+                    Text(detectedProxy == "direct" ? t("Direct", "直连") : (detectedProxy.isEmpty ? t("Detecting…", "检测中…") : detectedProxy))
+                        .foregroundStyle(.secondary)
+                }
                 if !parallelDownloads {
                     Label(t("Downloads may take longer with one connection. For faster downloads, keep parallel downloads on.",
                             "关闭后将使用单连接下载，下载时间可能更长。建议保持开启。"),
@@ -234,6 +251,9 @@ struct MacSoftwareUpdateSettings: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Software Update")
+        .task(id: "\(proxyMode)-\(customProxyURL)") {
+            detectedProxy = await Task.detached(priority: .utility) { DownloadProxyResolver.resolve().summary }.value
+        }
     }
 
     private var version: String {

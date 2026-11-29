@@ -36,16 +36,22 @@ final class DownloadMonitor {
     private(set) var reading = DownloadMeter.Reading()
     private(set) var samples: [Sample] = []
     private(set) var bytesPerSecond: Int64 = 0
+    private(set) var smoothedBytesPerSecond: Double = 0
+    private(set) var estimatedRemainingSeconds: TimeInterval?
     private(set) var running = false
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var lastSample: (time: Double, bytes: Int64)?
+    @ObservationIgnored private var initialCompleted: Int64 = 0
 
     func start(_ meter: DownloadMeter) {
         timer?.cancel()
         samples = []
         bytesPerSecond = 0
+        smoothedBytesPerSecond = 0
+        estimatedRemainingSeconds = nil
         running = true
         reading = meter.read()
+        initialCompleted = reading.completed
         lastSample = (ProcessInfo.processInfo.systemUptime, reading.received)
         timer = Task { [weak self] in
             while !Task.isCancelled {
@@ -65,14 +71,36 @@ final class DownloadMonitor {
         running = false
         reading.activeRequests = 0
         bytesPerSecond = 0
+        smoothedBytesPerSecond = 0
+        estimatedRemainingSeconds = nil
     }
 
     func sample(_ latest: DownloadMeter.Reading, time: Double) {
         reading = latest
+        if latest.completed > initialCompleted && latest.received == 0 {
+            initialCompleted = latest.completed
+        }
         if let lastSample, time > lastSample.time {
-            bytesPerSecond = Int64((Double(max(0, latest.received - lastSample.bytes)) / (time - lastSample.time)).rounded())
+            let instant = Double(max(0, latest.received - lastSample.bytes)) / (time - lastSample.time)
+            bytesPerSecond = Int64(instant.rounded())
             samples.append(Sample(id: time, bytesPerSecond: bytesPerSecond))
             samples.removeAll { $0.id < time - 120 }
+
+            // EWMA + recent 8s average for stable, responsive ETA (Motrix-style).
+            if smoothedBytesPerSecond <= 0 {
+                smoothedBytesPerSecond = instant
+            } else {
+                smoothedBytesPerSecond = smoothedBytesPerSecond * 0.65 + instant * 0.35
+            }
+            let effectiveDone = max(latest.completed, min(latest.total, initialCompleted + latest.received))
+            let remainingBytes = max(0, latest.total - effectiveDone)
+            if latest.total > 0 && remainingBytes == 0 {
+                estimatedRemainingSeconds = 0
+            } else if latest.total > 0 && smoothedBytesPerSecond >= 1_024 {
+                estimatedRemainingSeconds = Double(remainingBytes) / smoothedBytesPerSecond
+            } else {
+                estimatedRemainingSeconds = nil
+            }
         }
         lastSample = (time, latest.received)
     }

@@ -33,12 +33,58 @@ nonisolated enum AIChatContext {
     }
 }
 
+nonisolated enum AIChatTitleHeuristics {
+    static func sanitize(_ raw: String) -> String? {
+        let firstLine = raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? ""
+        var cleaned = firstLine
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "`", with: "")
+        for prefix in ["标题：", "标题:", "Title:", "title:", "# ", "## ", "### ", "- ", "• "] {
+            if cleaned.hasPrefix(prefix) {
+                cleaned = String(cleaned.dropFirst(prefix.count))
+            }
+        }
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\r\"'“”‘’「」『』《》【】[]。！？!?.,:：;；"))
+        guard cleaned.count >= 2 else { return nil }
+        return cleaned.count > 26 ? String(cleaned.prefix(26)) : cleaned
+    }
+
+    static func fallbackTitle(from messages: [AIChatMessage]) -> String? {
+        // Prefer an explicit markdown heading or bold topic from the assistant reply if present,
+        // otherwise extract a clean topic phrase from the first user message (stripping filler greetings).
+        if let assistant = messages.first(where: { $0.role == .assistant })?.text {
+            for line in assistant.components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("### ") || trimmed.hasPrefix("## ") || trimmed.hasPrefix("# ") {
+                    if let title = sanitize(trimmed), title.count <= 20 { return title }
+                }
+            }
+        }
+        guard let first = messages.first(where: { $0.role == .user })?.text else { return nil }
+        var text = first.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        for filler in ["你好，", "你好,", "你好 ", "请问一下", "请问", "帮我一下", "帮我看一下", "帮我", "能不能帮我", "可以帮我", "Hi, ", "Hello, ", "Can you ", "Could you ", "Please "] {
+            if text.hasPrefix(filler) && text.count > filler.count + 2 {
+                text = String(text.dropFirst(filler.count)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return sanitize(String(text.prefix(32))) ?? String(first.prefix(52))
+    }
+}
+
 #if os(macOS)
 nonisolated struct AIChatThread: Codable, Identifiable, Sendable {
     var id = UUID()
     var messages: [AIChatMessage] = []
     var updatedAt = Date()
-    var title: String? { messages.first.map { String($0.text.prefix(52)) } }
+    var customTitle: String? = nil
+    var title: String? {
+        if let custom = customTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            return custom
+        }
+        return AIChatTitleHeuristics.fallbackTitle(from: messages)
+    }
 }
 
 actor AIChatDisk {
@@ -111,7 +157,14 @@ final class AIChatSession {
     func delete(_ id: UUID) {
         if replyingTo == id { stop() }
         threads.removeAll { $0.id == id }
-        if currentID == id { select(nil) }
+        if currentID == id { select(threads.first?.id) }
+        save()
+    }
+
+    func rename(_ id: UUID, title: String) {
+        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, let index = threads.firstIndex(where: { $0.id == id }) else { return }
+        threads[index].customTitle = String(cleaned.prefix(40))
         save()
     }
 
@@ -162,11 +215,16 @@ final class AIChatSession {
         guard requestID == id else { return }
         watchdog?.cancel()
         watchdog = nil
+        var shouldGenerateTitleFor: (id: UUID, user: String, reply: String)?
         if let text, let index = threads.firstIndex(where: { $0.id == replyingTo }) {
             let reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !reply.isEmpty {
                 threads[index].messages.append(.init(role: .assistant, text: reply))
                 threads[index].updatedAt = Date()
+                if threads[index].customTitle == nil,
+                   let firstUser = threads[index].messages.first(where: { $0.role == .user })?.text {
+                    shouldGenerateTitleFor = (threads[index].id, firstUser, reply)
+                }
                 save()
             } else {
                 self.error = IntelligenceSettingsView.title("The model returned no text.", "模型未返回可显示的文字。")
@@ -177,6 +235,17 @@ final class AIChatSession {
         requestID = nil
         operation = nil
         partial = ""
+        if let titleJob = shouldGenerateTitleFor {
+            Task { [weak self] in
+                guard let generated = await PlanoraIntelligence.shared.generateConversationTitle(
+                    userMessage: titleJob.user, assistantReply: titleJob.reply
+                ) else { return }
+                guard let self, let idx = self.threads.firstIndex(where: { $0.id == titleJob.id }),
+                      self.threads[idx].customTitle == nil else { return }
+                self.threads[idx].customTitle = generated
+                self.save()
+            }
+        }
     }
 
     private func save() {
