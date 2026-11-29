@@ -1,5 +1,11 @@
 # Changelog / 更新说明
 
+## 2.4.4 - 2026-11-29
+
+- 为学习助手新增可选 **联网搜索**（默认关闭，自动适配系统与 Clash / Stash 代理，内置 Wikipedia / DuckDuckGo / OpenAlex 并支持可选 Tavily / Brave 密钥，回复附带可点击真实参考来源）。
+- 新增 **按任务一键查找参考资料**（任务详情、任务列表右键及 Planora AI 内快捷入口），仅发送脱敏后的科目与主题，不修改任务笔记。
+- Add opt-in proxy-aware **Web Search** (with real clickable source pills and optional Tavily/Brave keys) and **Task Study Resource Finder** across Task Details, Tasks context menu, and Planora AI.
+
 ## 2.4.3.1 - 2026-11-29
 
 - 重整 Planora AI 信息架构：将「学习助手」与「智能规划」统一收归左侧栏唯一的 **Planora AI** 三层工作区，移除重复入口与冗余顶部切换器，精简对话栏交互并改为悬停 `•••` / 右键菜单操作。
