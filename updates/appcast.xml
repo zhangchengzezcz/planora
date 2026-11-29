@@ -9,6 +9,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.6</title>
+            <pubDate>Sun, 29 Nov 2026 23:03:21 +0800</pubDate>
+            <sparkle:version>59</sparkle:version>
+            <sparkle:shortVersionString>2.4.6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.6
+
+- iPhone 和 iPad 的任务详情与编辑页采用原生工具栏，去除重复的玻璃材质。聊天输入区与发送按钮共用一层玻璃。
+- iPhone、iPad 和 Mac 的完整任务页新增独立说明区，任务页和日历都可在 App 内按需读取老师原文。JSON v9 备份新增任务说明字段，兼容旧备份。
+- 手机端新增 Planora AI 标签，可在聊天区从左缘右滑查看历史对话。iOS 和 macOS 在系统模型就绪时均可直接使用 Apple 端侧模型，无需密钥；阿里云通义千问和其他外部模型保持独立，端侧不可用时不会自动改走云端。
+- Use native iPhone and iPad task toolbars without duplicate glass, and a single glass surface for the mobile chat composer.
+- Show task descriptions prominently across iPhone, iPad and Mac. Read teacher instructions inside task details or the calendar, and transfer descriptions in backward-compatible JSON v9 backups.
+- Add the Planora AI tab on iOS with a swipe from the left edge to open conversation history. On both platforms, use Apple's on-device model without a key when available. Qwen Cloud and external providers remain separate; there is no automatic cloud fallback.
+
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.6/Planora-2.4.6-macOS.zip" length="21801205" type="application/octet-stream" sparkle:edSignature="CRzTuCb/z3YKhgWa5EOLqkbQ/d6IrQzQbdIDaJ9pPbP9ELKWiTZBtuG3Mm5mCP2XzxoFr9Arcn8Dw8J6AocnDA=="/>
+        </item>
+        <item>
             <title>2.4.5.1</title>
             <pubDate>Sun, 29 Nov 2026 18:21:51 +0800</pubDate>
             <sparkle:version>58</sparkle:version>
@@ -80,40 +99,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.5/Planora-2.4.5-macOS.zip" length="21718734" type="application/octet-stream" sparkle:edSignature="TuQoPxyGBOgJ/4UthMrlk+Gz4c7bIeurYP2sCsFBdeP3k/YTT+mWHn835PlCT44lodwitZWHf87wEhNnQyFLAQ=="/>
-        </item>
-        <item>
-            <title>2.4.4</title>
-            <pubDate>Sun, 29 Nov 2026 16:50:25 +0800</pubDate>
-            <sparkle:version>56</sparkle:version>
-            <sparkle:shortVersionString>2.4.4</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.4
-
-## 中文
-
-- **学习助手新增「联网搜索」（默认关闭，自动适配代理）**：
-  - 在输入框底部新增 **「联网」** 开关（也可使用 `/web` 或 `@联网` 单次触发），自动复用系统与 Clash / Stash 等本地代理。
-  - 内置免密钥官方公开资料源（中/英文 Wikipedia、DuckDuckGo、OpenAlex 学术文献），并支持在「设置 → 智能」可选填入自己的 Tavily 或 Brave Search API 密钥。
-  - 仅发送脱敏后的检索关键词，严格控制摘要长度以保护 1B 模型注意力，并在回复下方以可点击来源卡片展示真实引用链接。
-- **根据任务一键查找参考资料（不修改任务笔记）**：
-  - 在任务详情页「链接与资料」栏、任务列表右键菜单、以及 Planora AI 空对话快捷胶囊与 `+` 菜单中，均可一键点击 **「AI 查找资料」**。
-  - 自动仅提取脱敏后的科目与任务主题（绝不上传私密笔记、日期或个人信息），联网检索后整理核心概念、切入步骤与真实参考链接。
-- **隐私政策同步更新**：在《隐私政策》「什么时候需要联网」中补充说明可选联网搜索的数据范围。
-
-## English
-
-- **Opt-in Web Search for Study Assistant (off by default, proxy-aware)**:
-  - Toggle **Web** in the chat composer (or trigger per message with `/web`) with automatic system, Clash, and Stash proxy adaptation.
-  - Built-in zero-key public sources (Wikipedia, DuckDuckGo, OpenAlex) plus optional Tavily / Brave Search API keys in AI Settings.
-  - Sends only sanitized search keywords, bounds snippets for the 1B local model, and shows real clickable citation pills beneath replies.
-- **Task-Driven Study Resource Finder (read-only, never edits task notes)**:
-  - Launch **AI Find Resources** from Task Details, the Tasks context menu, or directly inside Planora AI to research key concepts and verified links using only the task's sanitized subject and title.
-- **Updated Privacy Policy**: Documents optional web search behavior under "When Planora uses the network".
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.4/Planora-2.4.4-macOS.zip" length="21519007" type="application/octet-stream" sparkle:edSignature="LDLXSHkDALpTXyWDy+0v+eVtqkXCkxH8m83okzyi7hlNs0IsTLULk36De1toD+Jmr+RKZMkyF1vGT4M9gAWoBQ=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -206,6 +191,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: J5dDHDGqJiMU9ZnCs+apD2HMl7+7hj+OCp6mZyzBdRdz3PpzmKYaQWP2afzURprEAZbToObOQMcIUH3+dsfGCg==
-length: 18882
+edSignature: aTweo+PdT8w7QbAq7RlMNM9zwDIugJlq0d3xvAn6bn55ce3XvhZCg4Fg/uy1tsUP2WHM2ahETWDibMHfKxHcDA==
+length: 17936
 -->
