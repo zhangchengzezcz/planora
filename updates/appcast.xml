@@ -9,6 +9,34 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.1</title>
+            <pubDate>Sun, 29 Nov 2026 16:00:20 +0800</pubDate>
+            <sparkle:version>52</sparkle:version>
+            <sparkle:shortVersionString>2.4.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.1
+
+## 中文
+
+- **修复多轮对话注意力劫持与复读问题**：仅在明确询问前文/回忆（如“刚才”、“上一条”、“what did i say”）时才注入回忆引用块，普通多轮对话保持干净直连，彻底解决连续对话中意外复读首句的问题。
+- **右下角新增「当前对话」上下文模式弹框**：点击输入框右下角模式按钮可自由切换三种模式：
+  - **纯净对话**：不附带任务 JSON，专注通用问答与写作（输入 `/tasks` 或 `@任务` 可单轮临时携带）。
+  - **智能按需（默认）**：提问涉及任务、作业、DDL 或科目时自动附带任务清单，普通闲聊零干扰。
+  - **始终带任务**：每轮都附带近期任务与说明，适合连续学习规划。
+- **纯净系统提示词优化**：未携带任务 JSON 时自动切换更精简的通用对话提示词，进一步提升本机 1B 模型的回答自然度与准确度。
+
+## English
+
+- **Fixes multi-turn attention hijacking / repetition**: Only wraps earlier user quotes when the message explicitly asks to recall prior turns, keeping normal multi-turn chats clean and natural.
+- **Adds the "This Conversation" context mode popover**: Click the bottom-right mode selector in the chat composer to switch between **Pure Chat** (no task JSON unless `/tasks` is used), **Smart Context (Default)** (attaches saved tasks only when asking about tasks, deadlines, or subjects), and **Always Tasks**.
+- **Cleaner general-chat system prompt**: Uses a concise general-chat prompt whenever no task JSON is attached, reducing distractions for the on-device 1B model.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.1/Planora-2.4.1-macOS.zip" length="21313356" type="application/octet-stream" sparkle:edSignature="1w7YRLoQyWNJZh6RQR8EhnrslljO9uzBGcQE9/AYTE2tC2vDC3RicLYFGKnM9ppKgoMwSMHoVTa8gXMKlxnHAQ=="/>
+        </item>
+        <item>
             <title>2.4</title>
             <pubDate>Sun, 29 Nov 2026 15:44:56 +0800</pubDate>
             <sparkle:version>51</sparkle:version>
@@ -63,35 +91,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.3/Planora-2.3-macOS.zip" length="21102336" type="application/octet-stream" sparkle:edSignature="fCmxTJP5aSoFNMB1v2/2fv/gxMo/lJeq6e8862hYSsAK34mdpNjnrfqxihcWG+FE+vYHrPvPVTK/DZEOkgX6DA=="/>
-        </item>
-        <item>
-            <title>2.2</title>
-            <pubDate>Sun, 29 Nov 2026 09:13:30 +0800</pubDate>
-            <sparkle:version>49</sparkle:version>
-            <sparkle:shortVersionString>2.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.2
-
-## 中文
-
-- 菜单栏的 Planora 常驻项新增「问问 AI」。点击后菜单收起，学习助手在独立小窗打开，无需打开主窗口。
-- 应用内和小窗的聊天输入框都加强了灰色玻璃和边缘对比，继续共用本机聊天记录。
-- 「设置 → Planora AI」可选择 MiniCPM5 v7 或 v5。切换版本时，下载并校验成功才替换原模型，本机只保留一个版本。v7 支持自定义任务类型名称，保存前仍需复核。
-- 模型下载显示实时速度和活跃请求数。点下载曲线图标可查看最近两分钟的速度。软件更新下载窗口也恢复了实时速度，多线程下载、断点续传和签名校验继续保留。
-- 暂停模型下载会保留分片；确认取消模型或软件更新下载会清理本次临时文件，不影响已安装版本。
-
-## English
-
-- Open Ask AI from the persistent Planora menu bar item. The menu closes and a separate Study Assistant window opens without opening the workspace.
-- Both chat surfaces use a clearer gray glass composer and share local conversation history.
-- Choose MiniCPM5 v7 or v5 in Settings → Planora AI. The current model remains usable until its replacement is downloaded and verified. Only one version is kept installed. v7 supports named custom task types, which still require review.
-- Model downloads show live speed and active range requests. Click the chart to see the last two minutes of throughput. Software updates also show live download speed while retaining parallel downloads, resume, and signature verification.
-- Pausing a model download retains the completed ranges. Confirming cancellation removes temporary model or app-update files without affecting the installed version.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.2/Planora-2.2-macOS.zip" length="20994145" type="application/octet-stream" sparkle:edSignature="TcIqDsuuJIAt9iw0otiaSwg309czJeuFl8v+YIEq3qfTVVvaZaEZoZJxF0RSCAl/aeRZd2Di+4ZELIFbZbT+DA=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -184,6 +183,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: KDpoYhSPt1UrWOmVnx4gSmnyJTazWdJobStvlGwRwrFUixkKSx6Wj2T59g6G1MsIIXNd06NqtoLfNJsQ8SKeCg==
-length: 17456
+edSignature: aZNDY95w7YwcVUV2K+MUhQawcbp3+W+IfxvTrtobrtrtSdoTKBxv91Uxs1gZaJshidg5BCpiaqGXeysyJ2QuCA==
+length: 17366
 -->
