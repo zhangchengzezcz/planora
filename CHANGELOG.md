@@ -1,5 +1,10 @@
 # Changelog / 更新说明
 
+## 2.4.3.1 - 2026-11-29
+
+- 重整 Planora AI 信息架构：将「学习助手」与「智能规划」统一收归左侧栏唯一的 **Planora AI** 三层工作区，移除重复入口与冗余顶部切换器，精简对话栏交互并改为悬停 `•••` / 右键菜单操作。
+- Unify Study Assistant and Smart Schedule inside the single **Planora AI** 3-layer workspace, removing duplicate sidebar/tab navigation and refining macOS sidebar and header ergonomics.
+
 ## 2.4.3 - 2026-11-29
 
 - 将聊天输入框状态胶囊的静态圆环与旧速率替换为 100% 真实的本机 MLX 上下文占用进度环、流式实时 `tok/s`（过滤后台优先级扫描干扰），并支持点击展开完整推理遥测详情。
