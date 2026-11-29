@@ -1,5 +1,10 @@
 # Changelog / 更新说明
 
+## 2.4.5.1 - 2026-11-29
+
+- 修复中文输入法按 Enter 上屏英文时误发/截断/残留（改用原生 AppKit 输入法感知编辑器）；彻底拆分 Apple 本地模型（Siri AI）与中国大陆 AI（通义千问）状态灯；胶囊改为「未完成任务」全量精确计数与防胡编可读任务清单；联网搜索新增国内直连必应中国 + 百度百科，以及代理适配 Google 与可选 Google Custom Search。
+- Fix macOS CJK IME Enter-to-commit with native AppKit `NSTextView`, cleanly separate Apple Siri AI vs. China Qwen status lights, rename composer counter to accurate **Open Tasks** with strict task grounding, and add Bing China, Baidu Baike, and Google web search sources.
+
 ## 2.4.5 - 2026-11-29
 
 - 修复本机 1B 模型对话重复与注意力锁定（启用 Top-P + RepetitionContext 重复惩罚，收紧历史与任务注入）；接入 **Apple 本地模型（Siri AI / Foundation Models）** 与 **Apple 中国大陆 AI**（按最新 macOS 26/27 SDK 实现），并新增 **DeepSeek / OpenAI GPT / 通义千问 / Kimi / 智谱 GLM / Ollama / 自定义 OpenAI 兼容 API 导入** 与聊天框一键切换。
