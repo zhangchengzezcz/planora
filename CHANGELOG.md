@@ -1,5 +1,10 @@
 # Changelog / 更新说明
 
+## 2.4.5 - 2026-11-29
+
+- 修复本机 1B 模型对话重复与注意力锁定（启用 Top-P + RepetitionContext 重复惩罚，收紧历史与任务注入）；接入 **Apple 本地模型（Siri AI / Foundation Models）** 与 **Apple 中国大陆 AI**（按最新 macOS 26/27 SDK 实现），并新增 **DeepSeek / OpenAI GPT / 通义千问 / Kimi / 智谱 GLM / Ollama / 自定义 OpenAI 兼容 API 导入** 与聊天框一键切换。
+- Fix local 1B repetition/attention lock-in (Top-P + `RepetitionContext` + focused context), add **Apple Foundation Models (Siri AI & China Mainland AI)** aligned with latest macOS 26/27 SDK, and add **DeepSeek / GPT / Qwen / Kimi / GLM / Ollama / Custom OpenAI-compatible API import** with 1-click composer switching.
+
 ## 2.4.4 - 2026-11-29
 
 - 为学习助手新增可选 **联网搜索**（默认关闭，自动适配系统与 Clash / Stash 代理，内置 Wikipedia / DuckDuckGo / OpenAlex 并支持可选 Tavily / Brave 密钥，回复附带可点击真实参考来源）。
