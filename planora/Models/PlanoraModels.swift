@@ -14,6 +14,7 @@ enum MainTab: Hashable {
     case tasks
     case create
     case courses
+    case ai
     case search
     case profile
 }

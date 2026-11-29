@@ -6,7 +6,6 @@ struct MainAppView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var isShowingCreateFlow = false
     @State private var lastContentTab: MainTab = .home
-    @State private var searchFocusRequestID = 0
 
     var body: some View {
 #if os(macOS)
@@ -47,29 +46,26 @@ struct MainAppView: View {
                 }
             }
 
-            Tab(String(localized: "Search"), systemImage: "magnifyingglass", value: MainTab.search, role: .search) {
+            Tab("AI", systemImage: "sparkles", value: MainTab.ai) {
                 NavigationStack {
-                    EventSearchView(
-                        store: store,
-                        isActive: store.selectedTab == .search && !isShowingCreateFlow,
-                        focusRequestID: searchFocusRequestID
-                    )
+                    iOSIntelligenceView(store: store)
                 }
             }
 
         }
         .tint(Color.planoraDeepGreen)
         .background(PlanoraBackground())
-        .onChange(of: store.selectedTab) { oldTab, selectedTab in
+        .onChange(of: store.selectedTab) { _, selectedTab in
             if selectedTab == .create {
                 presentCreateFlow()
                 store.selectedTab = lastContentTab
             } else {
-                if selectedTab == .search, oldTab != .search, !isShowingCreateFlow {
-                    searchFocusRequestID += 1
-                }
                 lastContentTab = selectedTab
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PlanoraAIResearchRoute.notification)) { _ in
+            store.selectedTab = .ai
+            lastContentTab = .ai
         }
         .fullScreenCover(isPresented: $isShowingCreateFlow) {
             NavigationStack {

@@ -68,7 +68,7 @@ final class PlanoraIntelligence {
                 """
         }
         let richHistory: Bool
-        #if os(macOS)
+        #if os(macOS) || os(iOS)
         richHistory = usesBackendStore && AIBackendStore.shared.supportsRichMultiTurnHistory
         #else
         richHistory = false
@@ -196,12 +196,16 @@ final class PlanoraIntelligence {
 
     private func generate(_ request: AIRequest, enhanced: Bool, waitsForRuntime: Bool = false,
                           allowExternalBackend: Bool = true) async throws -> AIResponse {
-        #if os(macOS)
+        #if os(macOS) || os(iOS)
         if usesBackendStore {
             let store = AIBackendStore.shared
             switch store.activeBackend {
             case .localMLX:
+                #if os(iOS)
+                return try await AppleFoundationModelEngine.generate(request: request, isChinaMode: false)
+                #else
                 break
+                #endif
             case .appleSiriLocal:
                 return try await AppleFoundationModelEngine.generate(request: request, isChinaMode: false)
             case .appleChinaMainland:
@@ -211,14 +215,14 @@ final class PlanoraIntelligence {
                         baseURL: AIExternalAPIPreset.qwen.defaultBaseURL,
                         modelName: store.chinaQwenModel,
                         apiKey: qwenKey,
-                        displayName: IntelligenceSettingsView.title("China AI (Qwen)", "中国大陆 AI（通义千问）"),
+                        displayName: AILocalized.text("China AI (Qwen)", "中国大陆 AI（通义千问）"),
                         providerKind: .appleChinaAI,
                         usesProxy: false
                     )
                 }
                 if !allowExternalBackend { break }
                 throw AIExternalBackendError.missingAPIKey(
-                    IntelligenceSettingsView.title("China AI (Alibaba Qwen)", "中国大陆 AI（通义千问）")
+                    AILocalized.text("China AI (Alibaba Qwen)", "中国大陆 AI（通义千问）")
                 )
             case .externalAPI(let id):
                 if allowExternalBackend, let profile = store.profiles.first(where: { $0.id == id }) {
@@ -234,7 +238,7 @@ final class PlanoraIntelligence {
                 }
                 // Background automatic priority scans stay on-device and fall through to local MLX when installed.
                 if !allowExternalBackend { break }
-                throw AIExternalBackendError.missingAPIKey(IntelligenceSettingsView.title("External API", "外部模型"))
+                throw AIExternalBackendError.missingAPIKey(AILocalized.text("External API", "外部模型"))
             }
         }
         #endif

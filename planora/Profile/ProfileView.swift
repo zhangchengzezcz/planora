@@ -444,6 +444,20 @@ private struct SettingsHomeView: View {
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 52)
 #endif
+#if os(iOS)
+                        NavigationLink {
+                            iOSIntelligenceSettingsView()
+                        } label: {
+                            SettingsRow(
+                                icon: "sparkles",
+                                title: "Planora AI",
+                                value: AIBackendStore.shared.activeTitleParts().name,
+                                showsChevron: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 52)
+#endif
                         NavigationLink {
                             AppearanceSettingsView(store: store)
                         } label: {

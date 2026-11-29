@@ -73,10 +73,24 @@ import SwiftData
 
 struct ProfileHeaderActions: View {
     let store: PlanoraStore
+    var showsSearch = false
 
     var body: some View {
         HStack(spacing: 10) {
             ProfileAvatarLink(store: store)
+            if showsSearch {
+                NavigationLink {
+                    EventSearchView(store: store, isActive: true, focusRequestID: 1, isPushedFromTasks: true)
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Search"))
+            }
             MessageBellLink()
         }
         .fixedSize()

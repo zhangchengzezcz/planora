@@ -1,0 +1,1145 @@
+#if os(iOS)
+import SwiftData
+import SwiftUI
+
+struct iOSIntelligenceView: View {
+    @Bindable var store: PlanoraStore
+    @Query private var tasks: [PlanoraTask]
+    @State private var session = AIChatSession.shared
+    @State private var backendStore = AIBackendStore.shared
+    @State private var draft = ""
+    @State private var showsHistory = false
+    @State private var showsSettings = false
+    @State private var showsOpenTasksSheet = false
+    @AppStorage(AIChatContextMode.storageKey) private var contextModeRaw = AIChatContextMode.automatic.rawValue
+    @AppStorage(AIWebSearchSettings.enabledKey) private var webSearchEnabled = false
+    @FocusState private var isInputFocused: Bool
+    @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
+    private let t = AILocalized.text
+
+    private var messages: [AIChatMessage] { session.current?.messages ?? [] }
+    private var replying: Bool { session.replyingTo != nil && session.replyingTo == session.currentID }
+    private var contextMode: AIChatContextMode { AIChatContextMode(rawValue: contextModeRaw) ?? .automatic }
+
+    private var allIncompleteTasks: [AIPlanningTask] {
+        tasks.filter { !$0.isDeleted && !$0.isArchived && !$0.isCompleted }.map {
+            AIPlanningTask(
+                id: $0.id,
+                title: $0.title,
+                subject: $0.subject,
+                type: $0.typeRawValue,
+                deadline: $0.hasDeadline ? $0.deadline : nil,
+                plannedDate: $0.plannedDate,
+                priority: $0.importance,
+                estimatedMinutes: $0.estimatedMinutes,
+                progress: min(1, max(0, $0.progressFraction)),
+                notes: [$0.examScope, $0.remoteInstructions ?? "", $0.notes]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .map { String($0.prefix(160)) }
+                    .joined(separator: "\n")
+            )
+        }
+        .sorted { ($0.deadline ?? $0.plannedDate ?? .distantFuture) < ($1.deadline ?? $1.plannedDate ?? .distantFuture) }
+    }
+
+    private var canSend: Bool {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return session.ready && session.replyingTo == nil && !trimmed.isEmpty && trimmed.utf8.count <= 4_000
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            chatCanvas
+            if let notice = session.webSearchNotice {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+            if let error = session.error ?? session.storageError {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.red)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .lineLimit(3)
+                    Spacer(minLength: 4)
+                    Button(t("Settings", "设置")) { showsSettings = true }
+                        .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+            composerBar
+        }
+        .background(PlanoraBackground())
+        .safeAreaBar(edge: .top, spacing: 0) {
+            headerBar
+        }
+        .planoraHiddenNavigationBar()
+        .task {
+            backendStore.refreshAppleAvailability()
+            await session.load()
+            acceptPendingResearch()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PlanoraAIResearchRoute.notification)) { _ in
+            acceptPendingResearch()
+        }
+        .sheet(isPresented: $showsHistory) {
+            iOSConversationHistorySheet(session: session) {
+                showsHistory = false
+            }
+        }
+        .sheet(isPresented: $showsSettings) {
+            NavigationStack {
+                iOSIntelligenceSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "Done")) { showsSettings = false }
+                        }
+                    }
+            }
+        }
+        .sheet(isPresented: $showsOpenTasksSheet) {
+            iOSOpenTasksQuickSheet(tasks: allIncompleteTasks) { item in
+                showsOpenTasksSheet = false
+                session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+            } onClose: {
+                showsOpenTasksSheet = false
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    // MARK: - Top Header
+
+    private var headerBar: some View {
+        let info = backendStore.activeTitleParts()
+        return HStack(spacing: 10) {
+            Button {
+                showsHistory = true
+            } label: {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 40, height: 40)
+                    .glassEffect(.regular.interactive(), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(t("Conversations", "历史对话"))
+
+            Menu {
+                Button {
+                    backendStore.refreshAppleAvailability()
+                    backendStore.select(.appleSiriLocal)
+                } label: {
+                    Label(
+                        t("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI）"),
+                        systemImage: backendStore.activeBackend == .appleSiriLocal ? "checkmark" : "apple.intelligence"
+                    )
+                }
+                Button {
+                    backendStore.refreshAppleAvailability()
+                    backendStore.select(.appleChinaMainland)
+                } label: {
+                    Label(
+                        t("China AI (Qwen Direct)", "中国大陆 AI（通义千问直连）"),
+                        systemImage: backendStore.activeBackend == .appleChinaMainland ? "checkmark" : "sparkles"
+                    )
+                }
+                if !backendStore.profiles.isEmpty {
+                    Divider()
+                    ForEach(backendStore.profiles) { profile in
+                        Button {
+                            backendStore.select(.externalAPI(profile.id))
+                        } label: {
+                            Label(
+                                "\(profile.name) · \(profile.modelName)",
+                                systemImage: backendStore.activeBackend == .externalAPI(profile.id) ? "checkmark" : "cloud"
+                            )
+                        }
+                    }
+                }
+                Divider()
+                Button(t("Model & API Settings…", "模型与 API 设置…"), systemImage: "slider.horizontal.3") {
+                    showsSettings = true
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(info.isReady ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(info.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(info.tag)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .glassEffect(.regular.interactive(), in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
+
+            Button {
+                session.select(nil)
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 40, height: 40)
+                    .glassEffect(.regular.interactive(), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(t("New Chat", "新聊天"))
+
+            Button {
+                showsSettings = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 40, height: 40)
+                    .glassEffect(.regular.interactive(), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(t("AI Settings", "AI 设置"))
+        }
+        .padding(.horizontal, PlanoraTheme.pageHorizontalPadding)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: - Chat Canvas
+
+    @ViewBuilder
+    private var chatCanvas: some View {
+        if messages.isEmpty && !replying {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    Spacer(minLength: 48)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 38, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                    Text(store.userName.isEmpty
+                         ? t("Ask Planora AI", "问问 Planora AI")
+                         : t("Hi, \(store.userName)", "\(store.userName)，你好"))
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(Color.planoraInk)
+
+                    let info = backendStore.activeTitleParts()
+                    if !info.isReady {
+                        Button {
+                            showsSettings = true
+                        } label: {
+                            Label(
+                                t("Set up Siri AI, China Qwen, or DeepSeek/GPT API", "配置 Apple Siri AI、通义千问或 DeepSeek / GPT API"),
+                                systemImage: "gearshape"
+                            )
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .glassEffect(.regular.tint(Color.accentColor.opacity(0.18)).interactive(), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if !allIncompleteTasks.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(t("Research study materials for open tasks", "按未完成任务一键联网查找资料"))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 4)
+                            ForEach(allIncompleteTasks.prefix(3)) { item in
+                                Button {
+                                    session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "globe")
+                                            .foregroundStyle(Color.accentColor)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.title)
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            if !item.subject.isEmpty {
+                                                Text(item.subject)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        Spacer()
+                                        Image(systemName: "arrow.up.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 11)
+                                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!session.ready || replying)
+                            }
+                        }
+                        .padding(.top, 10)
+                    }
+                }
+                .padding(.horizontal, PlanoraTheme.pageHorizontalPadding)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(messages) { message in
+                            messageBubble(message)
+                        }
+                        if replying {
+                            if session.partial.isEmpty {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text(session.searchingWeb
+                                         ? t("Searching public study sources…", "正在联网检索公开资料…")
+                                         : t("Thinking…", "正在思考回复…"))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.top, 4)
+                            } else {
+                                messageBubble(.init(role: .assistant, text: session.partial))
+                            }
+                        }
+                        Color.clear.frame(height: 1).id("ios-chat-bottom")
+                    }
+                    .padding(.horizontal, PlanoraTheme.pageHorizontalPadding)
+                    .padding(.vertical, 12)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .onChange(of: messages.count) { proxy.scrollTo("ios-chat-bottom", anchor: .bottom) }
+                .onChange(of: session.partial) { if replying { proxy.scrollTo("ios-chat-bottom", anchor: .bottom) } }
+                .onChange(of: session.currentID) { proxy.scrollTo("ios-chat-bottom", anchor: .bottom) }
+            }
+        }
+    }
+
+    private func formattedText(_ message: AIChatMessage) -> Text {
+        if message.role == .assistant,
+           let parsed = try? AttributedString(
+               markdown: message.text,
+               options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+           ) {
+            return Text(parsed)
+        }
+        return Text(verbatim: message.text)
+    }
+
+    private func messageBubble(_ message: AIChatMessage) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            if message.role == .user { Spacer(minLength: 36) }
+            if message.role == .assistant {
+                Image(systemName: "sparkles")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.top, 2)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                formattedText(message)
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, message.role == .user ? 14 : 0)
+                    .padding(.vertical, message.role == .user ? 10 : 0)
+                    .background(
+                        message.role == .user ? Color.accentColor.opacity(0.15) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
+                if message.role == .assistant, let sources = message.sources, !sources.isEmpty {
+                    sourcesRow(sources)
+                }
+            }
+            if message.role == .assistant { Spacer(minLength: 8) }
+        }
+    }
+
+    private func sourcesRow(_ sources: [AIWebSource]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(t("Sources", "参考来源"))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(sources) { source in
+                        Button {
+                            if let url = URL(string: source.url) { openURL(url) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "globe")
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.accentColor)
+                                Text(source.title)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(source.provider)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Composer Bar
+
+    private var composerBar: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button {
+                        webSearchEnabled.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "globe")
+                                .font(.caption.weight(.semibold))
+                            Text(t("Web", "联网"))
+                                .font(.caption.weight(.medium))
+                        }
+                        .foregroundStyle(webSearchEnabled ? Color.accentColor : Color.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            webSearchEnabled ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06),
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showsOpenTasksSheet = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(Color.indigo.opacity(0.8)).frame(width: 6, height: 6)
+                            Text(t("Open Tasks", "未完成任务"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("\(allIncompleteTasks.count)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.planoraDeepGreen)
+                                .monospacedDigit()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Menu {
+                        ForEach(AIChatContextMode.allCases) { mode in
+                            Button {
+                                contextModeRaw = mode.rawValue
+                            } label: {
+                                Label(contextModeTitle(mode), systemImage: contextMode == mode ? "checkmark" : contextModeIcon(mode))
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: contextModeIcon(contextMode))
+                                .font(.caption)
+                            Text(contextModeTitle(contextMode))
+                                .font(.caption.weight(.medium))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, PlanoraTheme.pageHorizontalPadding)
+            }
+
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField(
+                    t("Ask anything about your tasks or study…", "问问 Planora AI…"),
+                    text: $draft,
+                    axis: .vertical
+                )
+                .lineLimit(1...5)
+                .focused($isInputFocused)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                Button {
+                    if replying {
+                        session.stop()
+                    } else {
+                        send()
+                    }
+                } label: {
+                    ZStack {
+                        if replying {
+                            Circle().fill(Color.red.opacity(0.16))
+                            RoundedRectangle(cornerRadius: 3).fill(Color.red).frame(width: 12, height: 12)
+                        } else {
+                            Circle().fill(canSend ? Color.accentColor : Color.primary.opacity(0.10))
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(canSend ? Color.white : Color.secondary)
+                        }
+                    }
+                    .frame(width: 40, height: 40)
+                }
+                .buttonStyle(.plain)
+                .disabled(!replying && !canSend)
+                .accessibilityLabel(replying ? t("Stop", "停止") : t("Send", "发送"))
+            }
+            .padding(.horizontal, PlanoraTheme.pageHorizontalPadding)
+            .padding(.bottom, 10)
+        }
+        .padding(.top, 6)
+    }
+
+    private func contextModeTitle(_ mode: AIChatContextMode) -> String {
+        switch mode {
+        case .pureChat: t("Pure Chat", "纯净对话")
+        case .automatic: t("Smart Context", "智能按需")
+        case .alwaysTasks: t("Always Tasks", "始终带任务")
+        }
+    }
+
+    private func contextModeIcon(_ mode: AIChatContextMode) -> String {
+        switch mode {
+        case .pureChat: "lock"
+        case .automatic: "shield"
+        case .alwaysTasks: "checkmark.shield"
+        }
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let payload = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let snapshot = allIncompleteTasks
+        let includeTasks = AIChatContext.shouldIncludeTasks(
+            for: payload,
+            mode: contextMode,
+            subjects: snapshot.map(\.subject),
+            titles: snapshot.map(\.title)
+        )
+        let context = includeTasks ? AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current) : ""
+        session.send(payload, tasks: context, webSearch: webSearchEnabled)
+        draft = ""
+        isInputFocused = false
+    }
+
+    private func acceptPendingResearch() {
+        guard let request = PlanoraAIResearchRoute.takePending() else { return }
+        Task { @MainActor in
+            if !session.ready { await session.load() }
+            session.researchTask(request)
+        }
+    }
+}
+
+// MARK: - iOS Conversation History Sheet
+
+private struct iOSConversationHistorySheet: View {
+    var session: AIChatSession
+    let onClose: () -> Void
+    @State private var query = ""
+    @State private var renamingThread: AIChatThread?
+    @State private var renameDraft = ""
+    private let t = AILocalized.text
+
+    private var filtered: [AIChatThread] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return session.threads }
+        return session.threads.filter { thread in
+            (thread.title ?? "").lowercased().contains(q)
+                || thread.messages.contains { $0.text.lowercased().contains(q) }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        session.select(nil)
+                        onClose()
+                    } label: {
+                        Label(t("New Chat", "新聊天"), systemImage: "square.and.pencil")
+                            .font(.body.weight(.medium))
+                    }
+                }
+
+                if filtered.isEmpty {
+                    Section {
+                        Text(query.isEmpty ? t("No conversations yet", "暂无历史对话") : t("No matching chats", "未找到相关对话"))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section(t("Conversations", "历史对话")) {
+                        ForEach(filtered) { thread in
+                            Button {
+                                session.select(thread.id)
+                                onClose()
+                            } label: {
+                                HStack {
+                                    Text(thread.title ?? t("New Chat", "新聊天"))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    if session.currentID == thread.id {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(t("Delete", "删除"), role: .destructive) {
+                                    session.delete(thread.id)
+                                }
+                                Button(t("Rename", "重命名")) {
+                                    renameDraft = thread.title ?? ""
+                                    renamingThread = thread
+                                }
+                                .tint(.blue)
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: t("Search chats…", "搜索对话…"))
+            .navigationTitle(t("Study Assistant", "学习助手"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done"), action: onClose)
+                }
+            }
+            .alert(
+                t("Rename Conversation", "重命名对话"),
+                isPresented: Binding(get: { renamingThread != nil }, set: { if !$0 { renamingThread = nil } }),
+                presenting: renamingThread
+            ) { thread in
+                TextField(t("Title", "对话名称"), text: $renameDraft)
+                Button(t("Save", "保存")) {
+                    session.rename(thread.id, title: renameDraft)
+                    renamingThread = nil
+                }
+                Button(String(localized: "Cancel"), role: .cancel) { renamingThread = nil }
+            }
+        }
+    }
+}
+
+// MARK: - iOS Open Tasks Quick Research Sheet
+
+private struct iOSOpenTasksQuickSheet: View {
+    let tasks: [AIPlanningTask]
+    let onResearch: (AIPlanningTask) -> Void
+    let onClose: () -> Void
+    private let t = AILocalized.text
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if tasks.isEmpty {
+                    Text(t("No open tasks right now.", "当前没有未完成任务。"))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Section {
+                        ForEach(tasks) { item in
+                            Button {
+                                onResearch(item)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.title)
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                        HStack(spacing: 8) {
+                                            if !item.subject.isEmpty {
+                                                Text(item.subject)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            if let due = item.deadline ?? item.plannedDate {
+                                                Text(due.formatted(date: .abbreviated, time: .omitted))
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                    Spacer()
+                                    Label(t("Research", "查资料"), systemImage: "globe")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text(t("Open Tasks (\(tasks.count)) — Tap to Find Study Resources", "全部未完成任务（\(tasks.count)）· 点击一键查找资料"))
+                    }
+                }
+            }
+            .navigationTitle(t("Open Tasks", "未完成任务"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done"), action: onClose)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - iOS AI Model & API Settings
+
+struct iOSIntelligenceSettingsView: View {
+    @State private var backendStore = AIBackendStore.shared
+    @AppStorage(AIWebSearchSettings.googleAPIKey) private var googleAPIKey = ""
+    @AppStorage(AIWebSearchSettings.googleCX) private var googleCX = ""
+    @AppStorage(AIWebSearchSettings.tavilyAPIKey) private var tavilyAPIKey = ""
+    @AppStorage(AIWebSearchSettings.braveAPIKey) private var braveAPIKey = ""
+    @State private var chinaQwenKeyDraft = ""
+    @State private var chinaQwenSaved = false
+    @State private var chinaTesting = false
+    @State private var chinaTestStatus: String?
+    @State private var editingProfile: EditorState?
+    @State private var testingProfileID: UUID?
+    @State private var testResults: [UUID: String] = [:]
+    private let t = AILocalized.text
+
+    private struct EditorState: Identifiable {
+        let id = UUID()
+        let existing: AIExternalAPIProfile?
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                backendStatusRow(
+                    title: t("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI · Foundation Models）"),
+                    subtitle: AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: false),
+                    symbol: "apple.intelligence",
+                    isReady: backendStore.appleAvailability.isAvailable,
+                    isActive: backendStore.activeBackend == .appleSiriLocal
+                ) {
+                    backendStore.select(.appleSiriLocal)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    backendStatusRow(
+                        title: t("China Mainland AI (Alibaba Qwen Direct)", "中国大陆 AI（通义千问 Qwen 直连）"),
+                        subtitle: backendStore.hasChinaQwenKey
+                            ? t("API key saved · Direct domestic connection (\(backendStore.chinaQwenModel)).",
+                                "已保存阿里云百炼密钥 · 国内直连（\(backendStore.chinaQwenModel)）。")
+                            : t("Not configured. Enter an Alibaba DashScope API key below.",
+                                "未配置密钥。在下方填入阿里云百炼通义千问 API Key 后可国内直连使用。"),
+                        symbol: "sparkles.rectangle.stack",
+                        isReady: backendStore.hasChinaQwenKey,
+                        isActive: backendStore.activeBackend == .appleChinaMainland
+                    ) {
+                        backendStore.select(.appleChinaMainland)
+                    }
+
+                    SecureField(
+                        t("Alibaba Qwen (DashScope) API Key", "阿里云百炼通义千问 API Key（存钥匙串）"),
+                        text: $chinaQwenKeyDraft
+                    )
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                    HStack(spacing: 10) {
+                        Picker(t("Model", "模型"), selection: $backendStore.chinaQwenModel) {
+                            Text("qwen-plus").tag("qwen-plus")
+                            Text("qwen-turbo").tag("qwen-turbo")
+                            Text("qwen-max").tag("qwen-max")
+                        }
+                        .pickerStyle(.menu)
+                        Spacer()
+                        Button(chinaQwenSaved ? t("Saved", "已保存") : t("Save", "保存")) {
+                            backendStore.saveChinaQwenKey(chinaQwenKeyDraft)
+                            chinaQwenSaved = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(1.5))
+                                chinaQwenSaved = false
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button {
+                            testChinaQwen()
+                        } label: {
+                            if chinaTesting { ProgressView().controlSize(.mini) }
+                            else { Text(t("Test", "测试")) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(chinaTesting || chinaQwenKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if let chinaTestStatus {
+                        Text(chinaTestStatus)
+                            .font(.caption)
+                            .foregroundStyle(chinaTestStatus.hasPrefix("✓") ? Color.green : Color.red)
+                    }
+                }
+            } header: {
+                Text(t("Apple On-Device & China Mainland AI", "Apple 本地模型与中国大陆 AI"))
+            } footer: {
+                Text(t(
+                    "iOS exposes a single system on-device Foundation Model (Siri AI). China Mainland AI connects directly to Alibaba Qwen with your own DashScope API key and only turns green after a key is saved.",
+                    "iOS 仅对外提供一个系统端侧 Foundation 模型（Siri AI）；下方「中国大陆 AI」为独立的国内通义千问直连接口，仅在保存密钥后亮绿灯。"
+                ))
+            }
+
+            Section {
+                if backendStore.profiles.isEmpty {
+                    Text(t(
+                        "Import DeepSeek, OpenAI (GPT), Qwen, Kimi, Z.AI GLM, or any OpenAI-compatible API. Keys are saved securely in Keychain.",
+                        "支持导入 DeepSeek、OpenAI (GPT)、通义千问、Kimi、智谱 GLM 或任意 OpenAI 兼容接口；密钥安全存于系统钥匙串。"
+                    ))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                } else {
+                    ForEach(backendStore.profiles) { profile in
+                        externalRow(profile)
+                    }
+                }
+                Button(t("Import Model API…", "导入外部模型 API…"), systemImage: "plus.circle") {
+                    editingProfile = EditorState(existing: nil)
+                }
+            } header: {
+                Text(t("External Model APIs", "外部模型 API 导入（DeepSeek · GPT 等）"))
+            }
+
+            Section {
+                LabeledContent(t("Built-in Sources", "内置免密钥检索源")) {
+                    Text(t("Bing · Baidu Baike · Google · Wikipedia · OpenAlex",
+                           "必应 · 百度百科 · Google · 维基百科 · OpenAlex"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                SecureField(t("Google Search API Key (Optional)", "Google 搜索 API Key（可选）"), text: $googleAPIKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField(t("Google Search Engine ID / CX (Optional)", "Google 搜索引擎 ID / CX（可选）"), text: $googleCX)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField(t("Tavily API Key (Optional)", "Tavily API 密钥（可选）"), text: $tavilyAPIKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField(t("Brave Search API Key (Optional)", "Brave Search API 密钥（可选）"), text: $braveAPIKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: {
+                Text(t("Web Search (Optional)", "联网搜索（可选）"))
+            } footer: {
+                Text(t(
+                    "Web search is off by default. Only sanitized search keywords are sent — never your notes or profile.",
+                    "联网搜索默认关闭，仅发送脱敏查询词，不会上传任务笔记或个人资料。"
+                ))
+            }
+        }
+        .navigationTitle("Planora AI")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            backendStore.refreshAppleAvailability()
+            chinaQwenKeyDraft = backendStore.chinaQwenKey() ?? ""
+        }
+        .sheet(item: $editingProfile) { state in
+            iOSExternalAPIEditorSheet(
+                existing: state.existing,
+                initialKey: state.existing.flatMap { backendStore.apiKey(for: $0.id) } ?? ""
+            ) { profile, key, activate in
+                backendStore.upsert(profile, apiKey: key)
+                if activate { backendStore.select(.externalAPI(profile.id)) }
+                editingProfile = nil
+            } onCancel: {
+                editingProfile = nil
+            }
+        }
+    }
+
+    private func backendStatusRow(title: String, subtitle: String, symbol: String, isReady: Bool, isActive: Bool, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(isReady ? Color.accentColor : Color.secondary)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Circle().fill(isReady ? Color.green : Color.orange).frame(width: 7, height: 7)
+                }
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 6)
+            if isActive {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color.accentColor)
+            } else {
+                Button(t("Use", "使用"), action: action)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    private func externalRow(_ profile: AIExternalAPIProfile) -> some View {
+        let isActive = backendStore.activeBackend == .externalAPI(profile.id)
+        let isTesting = testingProfileID == profile.id
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.name).font(.subheadline.weight(.semibold))
+                    Text("\(profile.modelName) · \(profile.baseURL)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if isActive {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                } else {
+                    Button(t("Use", "使用")) {
+                        backendStore.select(.externalAPI(profile.id))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            HStack(spacing: 12) {
+                Button {
+                    testingProfileID = profile.id
+                    testResults[profile.id] = nil
+                    let key = backendStore.apiKey(for: profile.id)
+                    Task {
+                        let res = await OpenAICompatibleClient.testConnection(profile: profile, apiKey: key)
+                        await MainActor.run {
+                            testingProfileID = nil
+                            switch res {
+                            case .success(let ms): testResults[profile.id] = "✓ \(t("Connected", "连接成功")) (\(ms))"
+                            case .failure(let err): testResults[profile.id] = "✕ \(err.localizedDescription)"
+                            }
+                        }
+                    }
+                } label: {
+                    if isTesting { ProgressView().controlSize(.mini) }
+                    else { Text(t("Test", "测试连接")).font(.caption) }
+                }
+                .disabled(isTesting)
+
+                Button(t("Edit", "编辑")) {
+                    editingProfile = EditorState(existing: profile)
+                }
+                .font(.caption)
+
+                Button(t("Delete", "删除"), role: .destructive) {
+                    backendStore.delete(profile.id)
+                }
+                .font(.caption)
+            }
+            if let status = testResults[profile.id] {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(status.hasPrefix("✓") ? Color.green : Color.red)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func testChinaQwen() {
+        chinaTesting = true
+        chinaTestStatus = nil
+        let key = chinaQwenKeyDraft
+        let profile = AIExternalAPIProfile(
+            preset: .qwen,
+            name: t("China AI (Qwen)", "中国大陆 AI（通义千问）"),
+            baseURL: AIExternalAPIPreset.qwen.defaultBaseURL,
+            modelName: backendStore.chinaQwenModel,
+            usesProxy: false
+        )
+        Task {
+            let res = await OpenAICompatibleClient.testConnection(profile: profile, apiKey: key)
+            await MainActor.run {
+                chinaTesting = false
+                switch res {
+                case .success(let ms): chinaTestStatus = "✓ \(t("Connected", "连接成功")) (\(ms))"
+                case .failure(let err): chinaTestStatus = "✕ \(err.localizedDescription)"
+                }
+            }
+        }
+    }
+}
+
+private struct iOSExternalAPIEditorSheet: View {
+    let existing: AIExternalAPIProfile?
+    let onSave: (AIExternalAPIProfile, String, Bool) -> Void
+    let onCancel: () -> Void
+
+    @State private var preset: AIExternalAPIPreset
+    @State private var name: String
+    @State private var baseURL: String
+    @State private var modelName: String
+    @State private var apiKey: String
+    @State private var activateOnSave = true
+    @State private var testing = false
+    @State private var testStatus: String?
+    private let t = AILocalized.text
+
+    init(existing: AIExternalAPIProfile?, initialKey: String,
+         onSave: @escaping (AIExternalAPIProfile, String, Bool) -> Void,
+         onCancel: @escaping () -> Void) {
+        self.existing = existing
+        self.onSave = onSave
+        self.onCancel = onCancel
+        let p = existing?.preset ?? .deepSeek
+        _preset = State(initialValue: p)
+        _name = State(initialValue: existing?.name ?? p.displayName)
+        _baseURL = State(initialValue: existing?.baseURL ?? p.defaultBaseURL)
+        _modelName = State(initialValue: existing?.modelName ?? p.defaultModel)
+        _apiKey = State(initialValue: initialKey)
+    }
+
+    private var draftProfile: AIExternalAPIProfile {
+        AIExternalAPIProfile(
+            id: existing?.id ?? UUID(),
+            preset: preset,
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? preset.displayName : name.trimmingCharacters(in: .whitespacesAndNewlines),
+            baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            modelName: modelName.trimmingCharacters(in: .whitespacesAndNewlines),
+            usesProxy: false
+        )
+    }
+
+    private var canSave: Bool {
+        OpenAICompatibleClient.endpointURL(baseURL: baseURL) != nil
+            && !modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (!preset.requiresAPIKey || !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(t("Provider Preset", "模型服务预设")) {
+                    Picker(t("Provider", "服务商"), selection: $preset) {
+                        ForEach(AIExternalAPIPreset.allCases.filter { $0 != .ollama }) { item in
+                            Text(item.displayName).tag(item)
+                        }
+                    }
+                    .onChange(of: preset) { _, newValue in
+                        if existing == nil {
+                            name = newValue.displayName
+                            baseURL = newValue.defaultBaseURL
+                            modelName = newValue.defaultModel
+                        }
+                    }
+                }
+                Section(t("Connection", "接口配置")) {
+                    TextField(t("Display Name", "显示名称"), text: $name)
+                    TextField(t("Base URL (OpenAI-compatible)", "接口 Base URL"), text: $baseURL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField(t("Model ID", "模型名称 (Model ID)"), text: $modelName)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !preset.suggestedModels.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(preset.suggestedModels, id: \.self) { candidate in
+                                    Button(candidate) { modelName = candidate }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                }
+                            }
+                        }
+                    }
+                    SecureField(t("API Key (stored in Keychain)", "API Key（安全保存至钥匙串）"), text: $apiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Toggle(t("Switch to this model after saving", "保存后立即设为当前模型"), isOn: $activateOnSave)
+                }
+                Section {
+                    Button {
+                        testing = true
+                        testStatus = nil
+                        let profile = draftProfile
+                        let key = apiKey
+                        Task {
+                            let res = await OpenAICompatibleClient.testConnection(profile: profile, apiKey: key)
+                            await MainActor.run {
+                                testing = false
+                                switch res {
+                                case .success(let ms): testStatus = "✓ \(t("Connection succeeded", "连接测试通过")) (\(ms))"
+                                case .failure(let err): testStatus = "✕ \(err.localizedDescription)"
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(t("Test Connection", "测试连接"))
+                            Spacer()
+                            if testing { ProgressView().controlSize(.small) }
+                        }
+                    }
+                    .disabled(!canSave || testing)
+                    if let testStatus {
+                        Text(testStatus)
+                            .font(.caption)
+                            .foregroundStyle(testStatus.hasPrefix("✓") ? Color.green : Color.red)
+                    }
+                }
+            }
+            .navigationTitle(existing == nil ? t("Import Model API", "导入外部模型 API") : t("Edit Model API", "编辑外部模型 API"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "Cancel"), action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(t("Save", "保存")) {
+                        onSave(draftProfile, apiKey, activateOnSave)
+                    }
+                    .disabled(!canSave)
+                }
+            }
+        }
+    }
+}
+#endif

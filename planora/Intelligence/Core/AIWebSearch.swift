@@ -657,26 +657,29 @@ actor AIWebSearchService {
     }
 }
 
-#if os(macOS)
-nonisolated struct MacAIResearchRequest: Equatable, Sendable {
+#if os(macOS) || os(iOS)
+nonisolated struct AIResearchRequest: Equatable, Sendable {
     let title: String
     let subject: String
     let type: String
 }
 
 @MainActor
-enum MacAIResearchRoute {
-    private static var pendingRequest: MacAIResearchRequest?
+enum PlanoraAIResearchRoute {
+    private static var pendingRequest: AIResearchRequest?
     static let notification = Notification.Name("planora.open-ai-research")
 
     static func request(title: String, subject: String, type: String = "", notificationCenter: NotificationCenter = .default) {
-        pendingRequest = MacAIResearchRequest(title: title, subject: subject, type: type)
+        pendingRequest = AIResearchRequest(title: title, subject: subject, type: type)
         notificationCenter.post(name: notification, object: nil)
     }
 
-    static func takePending() -> MacAIResearchRequest? {
+    static func takePending() -> AIResearchRequest? {
         defer { pendingRequest = nil }
         return pendingRequest
     }
 }
+
+typealias MacAIResearchRequest = AIResearchRequest
+typealias MacAIResearchRoute = PlanoraAIResearchRoute
 #endif

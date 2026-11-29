@@ -7,6 +7,7 @@ struct EventSearchView: View {
     @Bindable var store: PlanoraStore
     let isActive: Bool
     let focusRequestID: Int
+    let isPushedFromTasks: Bool
 
     @Query(sort: \PlanoraTask.createdDate, order: .reverse) private var tasks: [PlanoraTask]
     @State private var searchText = ""
@@ -18,10 +19,11 @@ struct EventSearchView: View {
     @State private var focusCancellationID = 0
     @FocusState private var isSearchFocused: Bool
 
-    init(store: PlanoraStore, isActive: Bool = true, focusRequestID: Int = 0) {
+    init(store: PlanoraStore, isActive: Bool = true, focusRequestID: Int = 0, isPushedFromTasks: Bool = false) {
         self.store = store
         self.isActive = isActive
         self.focusRequestID = focusRequestID
+        self.isPushedFromTasks = isPushedFromTasks
     }
 
     private var trimmedSearchText: String {
@@ -65,20 +67,23 @@ struct EventSearchView: View {
 
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(localized: "Search"))
-                            .font(.largeTitle.weight(.bold))
-                            .foregroundStyle(Color.planoraInk)
+                if !isPushedFromTasks {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(String(localized: "Search"))
+                                .font(.largeTitle.weight(.bold))
+                                .foregroundStyle(Color.planoraInk)
 
+                        }
+
+                        Spacer(minLength: 8)
+                        ProfileHeaderActions(store: store)
                     }
-
-                    Spacer(minLength: 8)
-                    ProfileHeaderActions(store: store)
+                    .padding(.top, 18)
                 }
-                .padding(.top, 18)
 
                 EventSearchField(text: $searchText, isFocused: $isSearchFocused)
+                    .padding(.top, isPushedFromTasks ? 12 : 0)
                 resultsHeader
 
                 if results.isEmpty {
@@ -108,7 +113,7 @@ struct EventSearchView: View {
             .padding(.bottom, 32)
         }
         .contentMargins(.horizontal, PlanoraTheme.pageHorizontalPadding, for: .scrollContent)
-        .planoraHiddenNavigationBar()
+        .modifier(EventSearchNavigationChrome(isPushedFromTasks: isPushedFromTasks))
         .background(PlanoraBackground())
         .task(id: SearchFocusState(requestID: focusRequestID, cancellationID: focusCancellationID)) {
             guard isActive, focusRequestID > 0 else {
@@ -682,5 +687,21 @@ private nonisolated extension String {
         planoraNormalizedSearchString
             .split(separator: " ")
             .map(String.init)
+    }
+}
+
+private struct EventSearchNavigationChrome: ViewModifier {
+    let isPushedFromTasks: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPushedFromTasks {
+            content
+                .navigationTitle(String(localized: "Search"))
+                .planoraDetailNavigationBar()
+        } else {
+            content
+                .planoraHiddenNavigationBar()
+        }
     }
 }

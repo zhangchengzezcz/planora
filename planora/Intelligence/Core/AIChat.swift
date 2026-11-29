@@ -137,7 +137,7 @@ nonisolated enum AIChatTitleHeuristics {
     }
 }
 
-#if os(macOS)
+#if os(macOS) || os(iOS)
 nonisolated struct AIChatThread: Codable, Identifiable, Sendable {
     var id = UUID()
     var messages: [AIChatMessage] = []
@@ -291,13 +291,13 @@ final class AIChatSession {
                         self.pendingSources = sources.isEmpty ? nil : sources
                         if sources.isEmpty {
                             self.webSearchNotice = outcome.failedNetwork
-                                ? IntelligenceSettingsView.title(
-                                    "Could not reach public search sources (check proxy in Software Update or add a search API key in AI Settings). Answered with local knowledge.",
-                                    "未能连接公开检索源（可在「软件更新」检查代理，或在「AI 设置」填入搜索 API 密钥），已改用本机知识回答。"
+                                ? AILocalized.text(
+                                    "Could not reach public search sources (check network or add a search API key in AI Settings). Answered with model knowledge.",
+                                    "未能连接公开检索源（可检查网络或在「AI 设置」填入搜索 API 密钥），已改用模型知识回答。"
                                 )
-                                : IntelligenceSettingsView.title(
-                                    "No matching public web snippets found; answered with local knowledge.",
-                                    "未找到匹配的公开资料，已改用本机知识回答。"
+                                : AILocalized.text(
+                                    "No matching public web snippets found; answered with model knowledge.",
+                                    "未找到匹配的公开资料，已改用模型知识回答。"
                                 )
                         }
                     }
@@ -322,7 +322,7 @@ final class AIChatSession {
             do { try await Task.sleep(for: .seconds(55)) } catch { return }
             guard self?.requestID == id else { return }
             self?.stop()
-            self?.error = IntelligenceSettingsView.title("The local model did not finish in time. Try a shorter question.", "本地模型响应超时，可以试试更短的问题。")
+            self?.error = AILocalized.text("The model did not finish in time. Try a shorter question.", "模型响应超时，可以试试更短的问题。")
         }
     }
 
@@ -347,7 +347,7 @@ final class AIChatSession {
                 }
                 save()
             } else {
-                self.error = IntelligenceSettingsView.title("The model returned no text.", "模型未返回可显示的文字。")
+                self.error = AILocalized.text("The model returned no text.", "模型未返回可显示的文字。")
             }
         }
         if let error { self.error = error }

@@ -185,7 +185,7 @@ struct TaskListView: View {
                 }
 
                 Spacer(minLength: 8)
-                ProfileHeaderActions(store: store)
+                ProfileHeaderActions(store: store, showsSearch: true)
             }
 
             HStack {

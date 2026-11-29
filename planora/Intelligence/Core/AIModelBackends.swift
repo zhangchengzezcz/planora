@@ -1,11 +1,17 @@
 import Foundation
 import Observation
-#if os(macOS)
+#if os(macOS) || os(iOS)
 import Security
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
 #endif
+
+nonisolated enum AILocalized {
+    static func text(_ english: String, _ chinese: String) -> String {
+        PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh" ? chinese : english
+    }
+}
 
 // MARK: - Active Backend & External API Models
 
@@ -138,7 +144,7 @@ nonisolated enum AIAPIKeychain {
     static let chinaMainlandAccount = "apple-china-mainland-qwen"
 
     static func save(key: String, account: String) {
-        #if os(macOS)
+        #if os(macOS) || os(iOS)
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             delete(account: account)
@@ -159,7 +165,7 @@ nonisolated enum AIAPIKeychain {
     }
 
     static func load(account: String) -> String? {
-        #if os(macOS)
+        #if os(macOS) || os(iOS)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -180,7 +186,7 @@ nonisolated enum AIAPIKeychain {
     }
 
     static func delete(account: String) {
-        #if os(macOS)
+        #if os(macOS) || os(iOS)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -444,7 +450,7 @@ nonisolated enum OpenAICompatibleClient {
 
 // MARK: - Apple Native Foundation Models Engine (Siri AI & China Mainland AI)
 
-#if os(macOS)
+#if os(macOS) || os(iOS)
 enum AppleFoundationModelEngine {
     static var isChinaMainlandRegion: Bool {
         Locale.current.region?.identifier.uppercased() == "CN"
@@ -484,7 +490,7 @@ enum AppleFoundationModelEngine {
 
     static func contextWindowTokens() -> Int? {
         #if canImport(FoundationModels)
-        if #available(macOS 27.0, *) {
+        if #available(iOS 27.0, macOS 27.0, *) {
             return SystemLanguageModel.default.contextSize
         }
         #endif
@@ -492,7 +498,7 @@ enum AppleFoundationModelEngine {
     }
 
     static func availabilityDescription(_ status: AppleFoundationAvailability, isChinaMode: Bool) -> String {
-        let t = IntelligenceSettingsView.title
+        let t = AILocalized.text
         switch status {
         case .available:
             let localeNote = supportsCurrentLocale(isChinaMode: isChinaMode)
@@ -504,18 +510,18 @@ enum AppleFoundationModelEngine {
                 : t("Apple Foundation Model Ready (On-Device)", "Apple 本地 Foundation 模型已就绪")) + ctxNote + localeNote
         case .appleIntelligenceNotEnabled:
             return isChinaMode
-                ? t("Apple Intelligence is off or restricted on this Mac. Enable it in System Settings or configure Alibaba Qwen API below.",
+                ? t("Apple Intelligence is off or restricted on this device. Enable it in Settings or configure Alibaba Qwen API below.",
                     "系统 Apple 智能未开启或当前国行系统暂未开放；可在下方填入通义千问密钥直连。")
-                : t("Enable Apple Intelligence in System Settings → Apple Intelligence & Siri.",
+                : t("Enable Apple Intelligence in Settings → Apple Intelligence & Siri.",
                     "请在「系统设置 → Apple 智能与 Siri」中开启 Apple 智能。")
         case .modelNotReady:
-            return t("macOS is downloading the on-device Apple Foundation Model.",
-                     "macOS 正在后台下载 Apple 本地基础模型，请稍候。")
+            return t("The system is downloading the on-device Apple Foundation Model.",
+                     "系统正在后台下载 Apple 本地基础模型，请稍候。")
         case .deviceNotEligible:
-            return t("This Mac does not support Apple Intelligence Foundation Models.",
-                     "此 Mac 暂不支持 Apple 智能端侧模型。")
+            return t("This device does not support Apple Intelligence Foundation Models.",
+                     "此设备暂不支持 Apple 智能端侧模型。")
         case .unsupportedOS:
-            return t("Requires macOS 26 or later.", "需要 macOS 26 或更新版本。")
+            return t("Requires iOS 26 / macOS 26 or later.", "需要 iOS 26 / macOS 26 或更新版本。")
         }
     }
 
@@ -555,7 +561,7 @@ enum AppleFoundationModelEngine {
             + request.history.reduce(0) { $0 + $1.text.utf8.count }) / 3)
         let start = CFAbsoluteTimeGetCurrent()
         let isStream = request.onPartial != nil
-        #if arch(arm64)
+        #if os(macOS) && arch(arm64)
         if isStream {
             await MainActor.run { MLXLiveTelemetry.shared.beginChatGeneration(promptTokens: promptTokenEst) }
         }
@@ -574,7 +580,7 @@ enum AppleFoundationModelEngine {
                     latest = snapshot.content
                     steps += 1
                     request.onPartial?(latest)
-                    #if arch(arm64)
+                    #if os(macOS) && arch(arm64)
                     if steps == 2 || steps.isMultiple(of: 5) {
                         let estTokens = max(steps, latest.utf8.count / 3)
                         let elapsed = max(0.02, now - (firstTokenTime ?? start))
@@ -586,7 +592,7 @@ enum AppleFoundationModelEngine {
                     }
                     #endif
                 }
-                #if arch(arm64)
+                #if os(macOS) && arch(arm64)
                 let end = CFAbsoluteTimeGetCurrent()
                 let estOut = max(steps, latest.utf8.count / 3)
                 let diag = AIInferenceDiagnostics(
@@ -617,7 +623,7 @@ enum AppleFoundationModelEngine {
                 )
             }
         } catch {
-            #if arch(arm64)
+            #if os(macOS) && arch(arm64)
             if isStream {
                 await MainActor.run { MLXLiveTelemetry.shared.cancelChatGeneration() }
             }
@@ -631,8 +637,8 @@ enum AppleFoundationModelEngine {
 
     #if canImport(FoundationModels)
     private static func mapFoundationError(_ error: any Error) -> any Error {
-        let t = IntelligenceSettingsView.title
-        if #available(macOS 27.0, *), let lmError = error as? LanguageModelError {
+        let t = AILocalized.text
+        if #available(iOS 27.0, macOS 27.0, *), let lmError = error as? LanguageModelError {
             switch lmError {
             case .contextSizeExceeded:
                 return LocalAIError.contextTooLong
@@ -643,8 +649,8 @@ enum AppleFoundationModelEngine {
                 )
             case .unsupportedLanguageOrLocale:
                 return AIExternalBackendError.appleUnavailable(
-                    t("Apple Foundation Model does not yet support this language or locale on this Mac.",
-                      "当前 Mac 上的 Apple 本地模型暂不支持此语言或地区。")
+                    t("Apple Foundation Model does not yet support this language or locale on this device.",
+                      "当前设备上的 Apple 本地模型暂不支持此语言或地区。")
                 )
             case .rateLimited, .timeout:
                 return AIExternalBackendError.appleUnavailable(
@@ -671,7 +677,11 @@ final class AIBackendStore {
     private static let chinaQwenModelKey = "planora.ai.chinaMainland.qwenModel"
 
     private let defaults: UserDefaults
+    #if os(iOS)
+    private(set) var activeBackend: AIActiveBackend = .appleSiriLocal
+    #else
     private(set) var activeBackend: AIActiveBackend = .localMLX
+    #endif
     private(set) var profiles: [AIExternalAPIProfile] = []
     private(set) var appleAvailability: AppleFoundationAvailability = .unsupportedOS
     var chinaQwenModel: String {
@@ -760,10 +770,15 @@ final class AIBackendStore {
         activeBackend != .localMLX
     }
 
-    func activeTitleParts(installedLocal: InstalledAIModel?) -> (name: String, tag: String, isReady: Bool) {
-        let t = IntelligenceSettingsView.title
+    func activeTitleParts(installedLocal: InstalledAIModel? = nil) -> (name: String, tag: String, isReady: Bool) {
+        let t = AILocalized.text
         switch activeBackend {
         case .localMLX:
+            #if os(iOS)
+            return (t("Apple Siri AI", "Apple 本地模型"),
+                    appleAvailability.isAvailable ? "Foundation" : t("Unavailable", "未开启"),
+                    appleAvailability.isAvailable)
+            #else
             guard let manifest = installedLocal?.manifest else {
                 return (t("Planora Mini", "Planora Mini"), t("Not Installed", "未安装"), false)
             }
@@ -774,6 +789,7 @@ final class AIBackendStore {
                 return (base, detail, true)
             }
             return (manifest.displayName, manifest.parameterCount, true)
+            #endif
         case .appleSiriLocal:
             return (t("Apple Siri AI", "Apple 本地模型"),
                     appleAvailability.isAvailable ? "Foundation" : t("Unavailable", "未开启"),
