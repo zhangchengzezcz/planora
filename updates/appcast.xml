@@ -9,6 +9,35 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4</title>
+            <pubDate>Sun, 29 Nov 2026 15:44:56 +0800</pubDate>
+            <sparkle:version>51</sparkle:version>
+            <sparkle:shortVersionString>2.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4
+
+## 中文
+
+- **下载体验全面升级**：模型与软件更新下载新增实时**预计剩余时间 (ETA)**；采用 8 路独立 TCP 分段并发加速，避免单连接限速；自动识别 macOS 系统代理、环境变量及 Clash / Stash / Surge 等常见本地代理端口，并可在「设置 → 软件更新」自由切换自动/直连/自定义代理。
+- **新旧模型版本精准判断**：严格按语义版本号比较并自动检查线上新模型，不再把旧版本误判为可更新版本。
+- **独立三层「学习助手」**：在原左侧栏旁新增独立「学习助手」页面与可折叠聊天短层，支持搜索、删除、重命名对话，并在首轮问答后由本机模型根据聊天内容自动生成主题名称。
+- **输入框「+」号接入本机 OCR 与文档提字**：支持选择图片 OCR、一键识别剪贴板图片文字、提取 PDF / 文本文件文字，提供「复制文字」快捷按钮并仅向纯文本模型发送识别文字。
+- **修复菜单栏后台留驻与老用户更新提示**：修复后台留驻菜单栏后重开主窗口和小窗输入焦点问题；修复 1120 × 760 固定横向欢迎窗（无三键、非全屏、新功能逐项入场且尊重「减少动态效果」），老用户升级时点击「同意并继续」即可进入，新安装仍需勾选协议。
+
+## English
+
+- **Faster downloads with ETA & proxy auto-adapt**: Model and app updates display live estimated time remaining (ETA), use an 8-lane independent TCP connection pool, and automatically adapt to macOS system proxies, environment proxies, and common local Clash / Stash / Surge proxy ports (with manual override in Settings → Software Update).
+- **Accurate model update detection**: Compares semantic revision numbers strictly and checks for newer remote releases without ever mislabeling older models as updates.
+- **Standalone 3-layer Study Assistant**: Adds a dedicated Study Assistant destination with a collapsible middle conversation sidebar next to Planora's main sidebar, supporting search, delete, rename, and on-device auto-generated conversation titles.
+- **On-device Vision OCR & PDF text extraction (`+`)**: Extract text locally from images, clipboard screenshots, PDFs, and text files with one-click Copy Text for the text-only local model.
+- **Menu Bar residency & 1120 × 760 What's New fixes**: Fixes reopening the workspace and Ask AI focus from background menu-bar mode, and ensures returning users see the fixed 1120 × 760 horizontal What's New window with staggered feature entrance on upgrades.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4/Planora-2.4-macOS.zip" length="21278557" type="application/octet-stream" sparkle:edSignature="gGhXWlGwm9Oqc0/WRE7pQI+mYQhs1CF6kdKiZx7fCj19p9IjqpnrUn/TsW0YBy+jqtQYuyaJdYzXRPtHBpstBA=="/>
+        </item>
+        <item>
             <title>2.3</title>
             <pubDate>Sun, 29 Nov 2026 14:16:40 +0800</pubDate>
             <sparkle:version>50</sparkle:version>
@@ -63,35 +92,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.2/Planora-2.2-macOS.zip" length="20994145" type="application/octet-stream" sparkle:edSignature="TcIqDsuuJIAt9iw0otiaSwg309czJeuFl8v+YIEq3qfTVVvaZaEZoZJxF0RSCAl/aeRZd2Di+4ZELIFbZbT+DA=="/>
-        </item>
-        <item>
-            <title>1.8.13</title>
-            <pubDate>Fri, 02 Oct 2026 18:56:14 +0800</pubDate>
-            <sparkle:version>46</sparkle:version>
-            <sparkle:shortVersionString>1.8.13</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 1.8.13
-
-## 中文
-
-- 修复 Mac 任务列表单选后缺少编辑入口的问题。右侧图标编辑直接打开所选任务，多选或未选择时不显示单任务编辑。
-- 统一首页任务详情与任务列表双击详情的顶栏：消息、头像、图标编辑在右侧原生玻璃共框内，置顶独立居中，移除重复的旧文字编辑按钮。
-- 保留完整详情页、返回导航和居中阅读宽度，不恢复任务检查器副栏或详情弹窗。保持头像大小、紧凑按钮间距和系统原生按压反馈。
-- 无需清除数据或重新导入；未完成的启动页改动不包含在发布包内。
-
-## English
-
-- Restore the Mac task editor for a single selected row. Hide single-task actions when no task or multiple tasks are selected.
-- Home task details and double-click task details share the same toolbar: Messages, Profile and icon-only Edit on the right, with Pin centered separately. Remove the duplicate legacy text Edit button.
-- Keep full-page navigation, Back, centered reading width, avatar size and native control feedback. Do not restore the task inspector or detail sheet.
-- No data reset or reimport is required.
-
-## Distribution
-
-- This Mac distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/1.8.13/Planora-1.8.13-macOS.zip" length="7183759" type="application/octet-stream" sparkle:edSignature="mcK/2TQfkrjssJlSGT3twgyEyWYPPtxwnqOOO38TnM2T9988rYGpiWPQZ+6e+iIyRxkKKFameAXw8en2SsKCDg=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -184,6 +184,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: LsWKuh4RxMLQJ4nRD4fRg4veLMxTxAaXTw9T3geqNthoxsr5cl21TBl4l5iIreoi+VIhZCOi7EM42OCyKY0QCA==
-length: 16072
+edSignature: KDpoYhSPt1UrWOmVnx4gSmnyJTazWdJobStvlGwRwrFUixkKSx6Wj2T59g6G1MsIIXNd06NqtoLfNJsQ8SKeCg==
+length: 17456
 -->
