@@ -49,6 +49,7 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
         private weak var mainWindow: NSWindow?
         private var presentation: PlanoraWelcomeWindow?
         private var screenObserver: NSObjectProtocol?
+        private var hostWindowObservers: [NSObjectProtocol] = []
         private var dismissed = false
 
         init(welcome: PlanoraPrivacyWelcome) {
@@ -62,10 +63,22 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window, !dismissed else { return }
-            // Hide the SwiftUI host window synchronously before its first paint so no squished vertical window or traffic lights flash.
+            suppressHostWindow(window)
+            present()
+        }
+
+        private func suppressHostWindow(_ window: NSWindow) {
+            window.ignoresMouseEvents = true
             window.alphaValue = 0
             window.orderOut(nil)
-            present()
+        }
+
+        private func bringWelcomeToFront() {
+            guard !dismissed, let panel = presentation else { return }
+            if let mainWindow { suppressHostWindow(mainWindow) }
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            NSApp.activate()
+            panel.makeKeyAndOrderFront(nil)
         }
 
         private func present() {
@@ -75,10 +88,19 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
             mainWindow = window
             let panel = PlanoraWelcomeWindow(availableFrame: available, welcome: wrappedWelcome())
             presentation = panel
-            NSRunningApplication.current.activate(options: [.activateAllWindows])
-            panel.makeKeyAndOrderFront(nil)
-            window.alphaValue = 0
-            window.orderOut(nil)
+            suppressHostWindow(window)
+            // If SwiftUI finishes its initial Window scene presentation on the next run-loop turn
+            // and tries to order mainWindow front/key, immediately bounce focus back to the welcome panel.
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] {
+                let observer = NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.bringWelcomeToFront() }
+                }
+                hostWindowObservers.append(observer)
+            }
+            bringWelcomeToFront()
+            DispatchQueue.main.async { [weak self] in
+                self?.bringWelcomeToFront()
+            }
             screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                 object: NSApp, queue: .main) { [weak panel] _ in
                     MainActor.assumeIsolated {
@@ -106,6 +128,8 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
 
         func dismiss(restoreMain: Bool) {
             dismissed = true
+            for observer in hostWindowObservers { NotificationCenter.default.removeObserver(observer) }
+            hostWindowObservers.removeAll()
             if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
             screenObserver = nil
             presentation?.orderOut(nil)
@@ -123,6 +147,7 @@ struct PlanoraPrivacyPresentation: NSViewRepresentable {
                                           width: width, height: height)
                     mainWindow.setFrame(restored, display: false)
                 }
+                mainWindow.ignoresMouseEvents = false
                 mainWindow.alphaValue = 1
                 mainWindow.makeKeyAndOrderFront(nil)
             }
