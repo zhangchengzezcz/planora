@@ -20,7 +20,9 @@
 **/.kotlin/
 /planora/Build planora_*.txt
 
-# Local-only tests, model research & internal docs (kept off GitHub)
+# Local-only tests, release scripts, model research & internal docs (kept off GitHub)
 planoraTests/
 docs/
-scripts/intelligence/
+scripts/
+updates/INSTALLATION.txt
+updates/assets/

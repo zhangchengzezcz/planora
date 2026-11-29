@@ -322,8 +322,7 @@ Mac 正式版只有一个正在使用的任务数据库：
 
 Only `~/Library/Caches/com.zhangchengze.planora.mac` is disposable app cache.
 Database WAL/SHM files, backups and avatars are user data, not cache.
-Use `bash scripts/clean-planora-cache.sh` to preview the supported cache path;
-after quitting Planora, add `--execute` to clear it without touching user data.
+After quitting Planora, you may remove `~/Library/Caches/com.zhangchengze.planora.mac` to clear cache without touching user data.
 Third-party cleaners control their own classifications; review their deletion list.
 
 连接记录位于同一用户数据目录的 `ManageBacConnection.json`（不含密码或 Cookie）。
