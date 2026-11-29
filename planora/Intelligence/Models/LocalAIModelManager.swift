@@ -182,7 +182,9 @@ final class LocalAIModelManager {
         guard let model = models.first(where: { $0.id == modelID }) else { return }
         do {
             try await storage.removePartial(model)
-            states[modelID] = installedModels[modelID] == nil ? .notInstalled : .installed
+            states[modelID] = installedModels[modelID].map {
+                $0.manifest.containsSameArtifact(as: model) ? .installed : .updateAvailable
+            } ?? .notInstalled
             storageUsage = try await storage.usage()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -232,6 +234,9 @@ final class LocalAIModelManager {
     }
 
     private func accepts(_ installed: InstalledAIModel, for manifest: LocalAIModelManifest) -> Bool {
+        if manifest.containsSameArtifact(as: LocalAIModelCatalog.miniCPM5) {
+            return LocalAIModelCatalog.isPinnedMiniCPM5(installed.manifest)
+        }
         if manifest.id == LocalAIModelCatalog.miniCPM5.id || manifest.isLocalImport {
             return installed.manifest.containsSameArtifact(as: manifest)
         }

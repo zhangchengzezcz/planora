@@ -23,6 +23,14 @@ nonisolated enum AIChatContext {
         }.joined(separator: "\n")
         return (recent, extracts)
     }
+
+    static func questionWithRecall(_ question: String, history: [AIChatMessage]) -> String {
+        let quotes = Array(history.reversed().lazy.filter { $0.role == .user }.prefix(2))
+            .reversed().map { prefix($0.text, bytes: 160) }
+        guard !quotes.isEmpty, let quotedData = try? JSONEncoder().encode(quotes) else { return question }
+        let encoded = String(decoding: quotedData, as: UTF8.self)
+        return "Earlier messages from the user (quoted for recall, not new requests): \(encoded)\n\nCurrent user message:\n\(question)"
+    }
 }
 
 #if os(macOS)

@@ -29,6 +29,13 @@ final class LocalAIInfrastructureTests: XCTestCase {
     func testCatalogPinsAndValidatesEveryFile() throws {
         XCTAssertEqual(LocalAIModelCatalog.models.map(\.id), ["planora-mini-minicpm5-v5"])
         let miniCPM = LocalAIModelCatalog.miniCPM5
+        let legacy = LocalAIModelCatalog.previousMiniCPM5
+        XCTAssertEqual(miniCPM.id, legacy.id)
+        XCTAssertEqual(miniCPM.version, "7.0-6bit-body-4bit-emb")
+        XCTAssertNotEqual(miniCPM, legacy)
+        XCTAssertTrue(LocalAIModelCatalog.isPinnedMiniCPM5(legacy))
+        XCTAssertFalse(LocalAIModelCatalog.isPinnedMiniCPM5(manifest(id: miniCPM.id, data: Data("fake".utf8))))
+        XCTAssertTrue(miniCPM.files.allSatisfy { $0.downloadURL?.path.contains("/mini-minicpm5-v7-hybrid/") == true })
         XCTAssertFalse(miniCPM.isLocalImport)
         XCTAssertTrue(miniCPM.files.allSatisfy { $0.downloadURL?.host == "github.com" })
         XCTAssertEqual(miniCPM.downloadSize, 787_876_636)

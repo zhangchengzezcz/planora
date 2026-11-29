@@ -7,27 +7,33 @@ import SwiftData
 final class AISmartPriorityScanner {
     static let shared = AISmartPriorityScanner(state: .shared, defaults: .standard,
         ready: { LocalAIModelManager.shared.modelForRequest(needsEnhancedUnderstanding: false) != nil },
+        modelVersion: { LocalAIModelManager.shared.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.version },
         assess: { try await PlanoraIntelligence.shared.assessPriority($0) })
 
     private(set) var activeTaskID: UUID?
-    private var cached: [UUID: AIPriorityAssessment] = [:]
+    private var cached: [UUID: (version: String?, assessment: AIPriorityAssessment)] = [:]
     private var scanning = false
     private let state: AISmartPriorityState
     private let defaults: UserDefaults
     private let ready: () -> Bool
+    private let modelVersion: () -> String?
     private let assess: (AIPriorityInput) async throws -> AIPriorityAssessment
 
     init(state: AISmartPriorityState, defaults: UserDefaults, ready: @escaping () -> Bool,
+         modelVersion: @escaping () -> String? = { nil },
          assess: @escaping (AIPriorityInput) async throws -> AIPriorityAssessment) {
         self.state = state
         self.defaults = defaults
         self.ready = ready
+        self.modelVersion = modelVersion
         self.assess = assess
     }
 
     func assessment(for task: PlanoraTask) -> AIPriorityAssessment? {
         let input = AIPriorityInput(task: task)
-        guard ready(), let result = cached[task.id], result.input.evidenceSource == input.evidenceSource else { return nil }
+        guard ready(), let entry = cached[task.id], entry.version == modelVersion(),
+              entry.assessment.input.evidenceSource == input.evidenceSource else { return nil }
+        let result = entry.assessment
         return AIPriorityAssessment(input: input, model: result.model, now: Date())
     }
 
@@ -53,13 +59,14 @@ final class AISmartPriorityScanner {
             guard !context.hasChanges, !task.isDeleted, !task.isArchived, !task.isCompleted,
                   state.followsAutomatic(task, defaults: defaults) else { continue }
             let input = AIPriorityInput(task: task)
+            let version = modelVersion()
             activeTaskID = task.id
             do {
                 let result = try await assess(input)
                 guard !Task.isCancelled else { return }
-                guard result.input == AIPriorityInput(task: task), state.followsAutomatic(task, defaults: defaults),
+                guard version == modelVersion(), result.input == AIPriorityInput(task: task), state.followsAutomatic(task, defaults: defaults),
                       !task.isDeleted, !task.isArchived, !task.isCompleted else { continue }
-                cached[task.id] = result
+                cached[task.id] = (version, result)
                 apply(result, to: task, in: context)
             } catch {
                 // Interactive AI requests and missing models should not get a permanent fallback result.

@@ -10,30 +10,72 @@ final class AIInferenceTests: XCTestCase {
     func testInstalledMiniCPM5UsesRealAppContracts() async throws {
         let manifest = LocalAIModelCatalog.miniCPM5
         let userStorage = LocalAIStorage(root: LocalAIStorage.defaultRoot)
-        guard let installed = try await userStorage.installed(manifest.id) else {
-            throw XCTSkip("Import the pinned MiniCPM5 v5 model into Planora before running this smoke test.")
+        let current = try await userStorage.installed(manifest.id)
+        let source: URL
+        if let path = ProcessInfo.processInfo.environment["PLANORA_MODEL_SMOKE_SOURCE"] {
+            source = URL(fileURLWithPath: path, isDirectory: true)
+        } else if let current, current.manifest.containsSameArtifact(as: manifest) {
+            source = current.directory
+        } else {
+            throw XCTSkip("Import the current catalog model or set PLANORA_MODEL_SMOKE_SOURCE to its verified folder.")
         }
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("Planora-MiniCPM5-Smoke-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = LocalAIStorage(root: root)
-        _ = try await storage.importModel(manifest, from: installed.directory) { _, _, _ in }
         let runtime = MLXLocalAIRuntime(idleSeconds: 60)
         let manager = LocalAIModelManager(storage: storage, runtime: runtime)
+        let legacy = LocalAIModelCatalog.previousMiniCPM5
+        if let current, current.manifest.containsSameArtifact(as: legacy) {
+            _ = try await storage.importModel(legacy, from: current.directory) { _, _, _ in }
+            await manager.refreshModels()
+            XCTAssertEqual(manager.states[manifest.id], .updateAvailable)
+            XCTAssertEqual(manager.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.version, legacy.version)
+            await manager.cancelDownload(manifest.id)
+            XCTAssertEqual(manager.states[manifest.id], .updateAvailable)
+            let oldService = PlanoraIntelligence(manager: manager, runtime: runtime)
+            let reply = try await oldService.answer(question: "What is 3 + 3? Reply with only the number.", context: "")
+            XCTAssertEqual(reply.trimmingCharacters(in: .whitespacesAndNewlines), "6")
+            let legacyDiagnostics = await runtime.diagnostics
+            XCTAssertEqual(legacyDiagnostics?.modelVersion, legacy.version)
+        }
+        _ = try await storage.importModel(manifest, from: source, beforeCommit: { await runtime.unload() }) { _, _, _ in }
         await manager.refreshModels()
-        XCTAssertEqual(manager.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.id, manifest.id)
-        let service = PlanoraIntelligence(manager: manager, runtime: runtime)
+        XCTAssertEqual(manager.states[manifest.id], .installed)
+        XCTAssertEqual(manager.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.version, manifest.version)
+        let recorder = InferenceOutputRecorder(runtime: runtime)
+        let service = PlanoraIntelligence(manager: manager, runtime: recorder)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
         let reference = try XCTUnwrap(AITaskValidator.parseDate("2026-11-28", calendar: calendar))
-        let drafts = try await service.extractTasks(
-            source: "数学：完成二次函数练习第1至10题，截止日期2026-12-02。",
-            subjects: ["数学"], referenceDate: reference, calendar: calendar)
+        let drafts: [AIValidatedTask]
+        do {
+            drafts = try await service.extractTasks(
+                source: "数学：完成二次函数练习第1至10题，截止日期2026-12-02。",
+                subjects: ["数学"], referenceDate: reference, calendar: calendar)
+        } catch {
+            XCTFail("Absolute date extraction failed: \(error); raw response: \(await recorder.output)")
+            throw error
+        }
         let task = try XCTUnwrap(drafts.first)
         XCTAssertEqual(drafts.count, 1)
         XCTAssertEqual(task.subject, "数学")
         XCTAssertEqual(task.type, "assignment")
         XCTAssertEqual(task.deadline, AITaskValidator.parseDate("2026-12-02", calendar: calendar))
+        let weekday = try await service.extractTasks(
+            source: "物理作业：完成课本第 52 页的习题，下周一下午3点半前交。",
+            subjects: ["Physics"], referenceDate: reference, calendar: calendar)
+        XCTAssertEqual(weekday.count, 1)
+        XCTAssertEqual(weekday.first?.subject, "Physics")
+        XCTAssertEqual(weekday.first?.deadline, ISO8601DateFormatter().date(from: "2026-11-30T15:30:00+08:00"))
+        XCTAssertFalse(weekday.first?.warnings.contains(where: { $0.contains("disagreed") }) ?? true)
+        let club = try await service.extractTasks(
+            source: "校广播社招新：请填写并提交社团报名表。这是社团招新，不是课程作业。",
+            subjects: [], referenceDate: reference, calendar: calendar)
+        XCTAssertEqual(club.count, 1)
+        XCTAssertEqual(club.first?.type, "custom")
+        XCTAssertTrue(club.first?.customTypeName?.contains("社") ?? false, String(describing: club.first))
+        XCTAssertTrue(club.first?.needsReview ?? false)
         let constraint = try await service.planningConstraint("I can study no more than 90 minutes per day.")
         XCTAssertEqual(constraint.maximumDailyMinutes, 90)
         XCTAssertTrue(constraint.unsupported.isEmpty)
@@ -45,6 +87,11 @@ final class AIInferenceTests: XCTestCase {
         let chinese = try await service.answer(question: "我刚才提到了哪一门课？只回答科目。", context: "",
             history: [.init(role: .user, text: "我明天想复习化学。"), .init(role: .assistant, text: "好的。")])
         XCTAssertTrue(chinese.contains("化学"), chinese)
+        let recalled = try await service.answer(question: "我上一条消息说想复习哪门课？只回答科目。",
+            context: #"{"tasks":[{"title":"数学练习","subject":"数学"}]}"#,
+            history: [.init(role: .user, text: "我今天准备复习物理。"), .init(role: .assistant, text: "好，我们可以一起复习。")])
+        XCTAssertTrue(recalled.contains("物理"), recalled)
+        XCTAssertFalse(recalled.contains("数学"), recalled)
         let assessment = try await service.assessPriority(.init(taskID: UUID(), title: "Physics lab report",
             requirements: "You must submit the lab report. This is mandatory, not an optional exercise.",
             type: "assignment", deadline: nil, minutes: 60, progress: 0, currentPriority: 0))
@@ -53,6 +100,7 @@ final class AIInferenceTests: XCTestCase {
         XCTAssertEqual(assessment.recommendedPriority, 1)
         let diagnostics = await runtime.diagnostics
         XCTAssertEqual(diagnostics?.modelID, manifest.id)
+        XCTAssertEqual(diagnostics?.modelVersion, manifest.version)
         XCTAssertGreaterThan(diagnostics?.outputTokens ?? 0, 0)
         await runtime.unload()
     }

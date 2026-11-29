@@ -24,6 +24,7 @@ nonisolated struct QwenNonThinkingSampler: LogitSampler {
 
 nonisolated struct AIInferenceDiagnostics: Codable, Sendable {
     let modelID: String
+    let modelVersion: String
     let loadSeconds: Double
     let firstTokenSeconds: Double
     let inputTokens: Int
@@ -66,7 +67,7 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
         guard try await storage.installed(model.manifest.id) == model else { throw LocalAIError.modelNotInstalled }
         guard !unloading, loading == nil, generating == nil else { throw LocalAIError.runtimeBusy }
         let templateOverride: String?
-        if model.manifest.containsSameArtifact(as: LocalAIModelCatalog.miniCPM5) {
+        if LocalAIModelCatalog.isPinnedMiniCPM5(model.manifest) {
             let template = try String(contentsOf: model.directory.appendingPathComponent("chat_template.jinja"), encoding: .utf8)
             // Python's Jinja drops the template file's final newline; Swift Jinja retains it.
             templateOverride = template.hasSuffix("\n") ? String(template.dropLast()) : template
@@ -118,7 +119,10 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
     func generate(request: AIRequest) async throws -> String {
         guard !unloading, loading == nil, generating == nil else { throw LocalAIError.runtimeBusy }
         guard let container, let model = loadedModel else { throw LocalAIError.modelNotInstalled }
-        guard request.expectedModelID == nil || request.expectedModelID == model.manifest.id else { throw LocalAIError.runtimeBusy }
+        guard request.expectedModelID == nil || request.expectedModelID == model.manifest.id,
+              request.expectedModelVersion == nil || request.expectedModelVersion == model.manifest.version else {
+            throw LocalAIError.runtimeBusy
+        }
         guard (1...512).contains(request.maximumOutputTokens), !request.input.isEmpty else { throw LocalAIError.invalidRequest }
         guard request.history.count <= 8, request.input.utf8.count + request.systemPrompt.utf8.count
                 + request.history.reduce(0, { $0 + $1.text.utf8.count }) <= 24_000 else { throw LocalAIError.contextTooLong }
@@ -164,7 +168,7 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                     return .more
                 }
                 try Task.checkCancellation()
-                return (result.output, AIInferenceDiagnostics(modelID: model.manifest.id,
+                return (result.output, AIInferenceDiagnostics(modelID: model.manifest.id, modelVersion: model.manifest.version,
                     loadSeconds: loadSeconds, firstTokenSeconds: result.promptTime,
                     inputTokens: result.promptTokenCount, outputTokens: result.generationTokenCount,
                     tokensPerSecond: result.tokensPerSecond, activeMemoryBytes: Memory.activeMemory,

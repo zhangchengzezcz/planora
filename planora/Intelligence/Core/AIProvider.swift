@@ -17,6 +17,7 @@ nonisolated struct AIRequest: Sendable {
     let input: String
     let maximumOutputTokens: Int
     var expectedModelID: String? = nil
+    var expectedModelVersion: String? = nil
     var sampling: AISamplingProfile = .greedy
     var history: [AIChatMessage] = []
     var onPartial: (@Sendable (String) -> Void)? = nil
@@ -75,6 +76,7 @@ nonisolated struct LocalModelProvider: PlanoraAIProvider {
         try await runtime.load(model: model)
         var boundRequest = request
         boundRequest.expectedModelID = model.manifest.id
+        boundRequest.expectedModelVersion = model.manifest.version
         let text = try await runtime.generate(request: boundRequest)
         try Task.checkCancellation()
         return AIResponse(text: text, provider: .local, modelID: id)

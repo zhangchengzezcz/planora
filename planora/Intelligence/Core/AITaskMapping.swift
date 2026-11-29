@@ -87,7 +87,7 @@ nonisolated enum AIDeadlineMapping {
         if let exact = iso.date(from: wording) { return exact }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = supplied.timeZone
-        let weekday = #"(?:this|next)\h+(?:"# + englishWeekdays.joined(separator: "|") + #")|[本下]周[一二三四五六日天]|[本下]週[一二三四五六日天]"#
+        let weekday = #"(?:this|next)\h+(?:"# + englishWeekdays.joined(separator: "|") + #")|[本下这這][周週][一二三四五六日天]"#
         let pattern = #"^(?:(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})(?:日|号)?|(\d{1,2})月(\d{1,2})(?:日|号)|(day after tomorrow|tomorrow|today|后天|後天|明天|今天|"# + weekday
             + #"))(?:[t\h]*(?:at\h+|by\h+)?("# + clock + #"))?$"#
         guard let parts = captures(pattern, in: text) else { return nil }

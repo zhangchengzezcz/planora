@@ -215,12 +215,12 @@ struct MacMainView: View {
 
     private struct PriorityScanKey: Equatable {
         let mode: AIPriorityMode
-        let modelAvailable: Bool
+        let modelVersion: String?
     }
 
     private var priorityScanKey: PriorityScanKey {
         PriorityScanKey(mode: priorityMode,
-            modelAvailable: LocalAIModelManager.shared.modelForRequest(needsEnhancedUnderstanding: false) != nil)
+            modelVersion: LocalAIModelManager.shared.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.version)
     }
 
     private var activeToolbarTask: PlanoraTask? {

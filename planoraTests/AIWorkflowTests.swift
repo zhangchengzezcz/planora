@@ -75,6 +75,10 @@ final class AIWorkflowTests: XCTestCase {
             source: source, referenceDate: reference, calendar: calendar).first)
         XCTAssertEqual(proposal.deadline, ISO8601DateFormatter().date(from: "2026-11-30T15:30:00+08:00"))
         XCTAssertEqual(proposal.deadlineText, "下周一下午3点半")
+        XCTAssertEqual(AIDeadlineMapping.date("这周日", reference: reference, calendar: calendar),
+                       AITaskValidator.parseDate("2026-11-29", calendar: calendar))
+        XCTAssertEqual(AIDeadlineMapping.date("這週天", reference: reference, calendar: calendar),
+                       AITaskValidator.parseDate("2026-11-29", calendar: calendar))
     }
 
     func testDeadlineClockGroundingInBothLanguages() throws {
@@ -102,6 +106,21 @@ final class AIWorkflowTests: XCTestCase {
         XCTAssertEqual(AISubjectMapping.resolve("数学", options: ["Physics", "Mathematics"]), "Mathematics")
         XCTAssertEqual(AISubjectMapping.resolve("物理", options: ["Chemistry", "Physics"]), "Physics")
         XCTAssertNil(AISubjectMapping.resolve("物理", options: ["Ｐｈｙｓｉｃｓ", "Physics"]))
+    }
+
+    func testChatRecallQuotesOnlyRecentUserMessages() {
+        let question = "What did I say before?"
+        XCTAssertEqual(AIChatContext.questionWithRecall(question, history: []), question)
+        let input = AIChatContext.questionWithRecall(question, history: [
+            .init(role: .user, text: "Old message"),
+            .init(role: .user, text: "化学\n实验"),
+            .init(role: .assistant, text: "Not a user fact"),
+            .init(role: .user, text: "Physics")
+        ])
+        XCTAssertTrue(input.contains(#"["化学\n实验","Physics"]"#))
+        XCTAssertTrue(input.hasSuffix(question))
+        XCTAssertFalse(input.contains("Old message"))
+        XCTAssertFalse(input.contains("Not a user fact"))
     }
 
     func testDeadlineDoesNotDropTimeZoneOrPartialDate() throws {
@@ -423,7 +442,8 @@ final class AIWorkflowTests: XCTestCase {
         let state = AISmartPriorityState(root: root)
         state.markManual(items[1].id)
         var calls: [UUID] = []
-        let scanner = AISmartPriorityScanner(state: state, defaults: defaults, ready: { true }) { input in
+        var version = "v5"
+        let scanner = AISmartPriorityScanner(state: state, defaults: defaults, ready: { true }, modelVersion: { version }) { input in
             calls.append(input.taskID)
             return AIPriorityAssessment(input: input, model: .init(signal: .mandatory, evidence: "must submit"), now: Date())
         }
@@ -436,6 +456,11 @@ final class AIWorkflowTests: XCTestCase {
         XCTAssertEqual(calls, [items[0].id])
         XCTAssertEqual(items.map(\.priority), [.medium, .low, .low, .low, .low])
         XCTAssertEqual(scanner.assessment(for: items[0])?.model?.signal, .mandatory)
+        version = "v7"
+        XCTAssertNil(scanner.assessment(for: items[0]))
+        await scanner.scan(items, in: context)
+        XCTAssertEqual(calls, [items[0].id, items[0].id])
+        XCTAssertEqual(items[1].priority, .low)
     }
 
     func testPriorityEvidenceAbstainsOnCompetingCues() {

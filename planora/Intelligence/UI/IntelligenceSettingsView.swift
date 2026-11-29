@@ -87,6 +87,11 @@ struct IntelligenceSettingsView: View {
                     Text(model.displayName).font(.headline)
                     Text("\(model.parameterCount) · \(model.quantization) · \(formatted(model.downloadSize))")
                         .font(.callout).foregroundStyle(.secondary)
+                    if let installed = manager.installedModels[model.id],
+                       !installed.manifest.containsSameArtifact(as: model) {
+                        Text(Self.title("In use: \(installed.manifest.displayName)", "当前使用：\(installed.manifest.displayName)"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             } icon: {
                 Image(systemName: "cpu").foregroundStyle(.tint)
@@ -139,7 +144,9 @@ struct IntelligenceSettingsView: View {
 
     @ViewBuilder private func installButton(_ model: LocalAIModelManifest) -> some View {
         if !model.isLocalImport {
-            Button(Self.title("Download", "下载"), systemImage: "arrow.down.circle") { manager.download(model) }
+            let update = manager.installedModels[model.id] != nil
+            Button(update ? Self.title("Update Model", "更新模型") : Self.title("Download", "下载"),
+                   systemImage: "arrow.down.circle") { manager.download(model) }
                 .buttonStyle(.borderedProminent)
         }
         Menu {
