@@ -744,7 +744,7 @@ final class AIBackendStore {
         case .localMLX, .appleSiriLocal:
             return false
         case .appleChinaMainland:
-            return !appleAvailability.isAvailable && hasChinaQwenKey
+            return true
         case .externalAPI(let id):
             if let p = profiles.first(where: { $0.id == id }),
                let host = URL(string: p.baseURL)?.host?.lowercased(),
@@ -779,13 +779,10 @@ final class AIBackendStore {
                     appleAvailability.isAvailable ? "Foundation" : t("Unavailable", "未开启"),
                     appleAvailability.isAvailable)
         case .appleChinaMainland:
-            if appleAvailability.isAvailable {
-                return (t("Apple China AI", "Apple 中国大陆 AI"), t("On-Device", "国行本地"), true)
-            }
             if hasChinaQwenKey {
-                return (t("Apple China AI", "Apple 中国大陆 AI"), chinaQwenModel, true)
+                return (t("China AI (Qwen)", "中国大陆 AI · 通义千问"), chinaQwenModel, true)
             }
-            return (t("Apple China AI", "Apple 中国大陆 AI"), t("Setup Needed", "需配置"), false)
+            return (t("China AI (Qwen)", "中国大陆 AI · 通义千问"), t("No API Key", "未配置密钥"), false)
         case .externalAPI(let id):
             if let profile = profiles.first(where: { $0.id == id }) {
                 return (profile.name, profile.modelName, true)

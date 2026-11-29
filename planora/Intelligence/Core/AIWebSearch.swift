@@ -12,6 +12,8 @@ nonisolated enum AIWebSearchSettings {
     static let enabledKey = "planora.aiChat.webSearchEnabled"
     static let tavilyAPIKey = "planora.aiWebSearch.tavilyAPIKey"
     static let braveAPIKey = "planora.aiWebSearch.braveAPIKey"
+    static let googleAPIKey = "planora.aiWebSearch.googleAPIKey"
+    static let googleCX = "planora.aiWebSearch.googleCX"
 
     static func trimmedKey(_ key: String, defaults: UserDefaults = .standard) -> String? {
         let value = (defaults.string(forKey: key) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -112,30 +114,48 @@ actor AIWebSearchService {
         guard !query.isEmpty else {
             return AIWebSearchOutcome(query: "", sources: [], failedNetwork: false)
         }
-        let session = makeSession(defaults: defaults)
-        defer { session.finishTasksAndInvalidate() }
+        let proxySession = makeSession(useProxy: true, defaults: defaults)
+        let directSession = makeSession(useProxy: false, defaults: defaults)
+        defer {
+            proxySession.finishTasksAndInvalidate()
+            directSession.finishTasksAndInvalidate()
+        }
 
-        // 1. Optional user-configured full web search APIs (Tavily / Brave) take priority when configured.
+        // 1. Optional user-configured full web search APIs (Google CSE / Tavily / Brave) take priority when configured.
+        if let googleKey = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.googleAPIKey, defaults: defaults),
+           let googleCX = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.googleCX, defaults: defaults) {
+            if let results = try? await searchGoogleCSE(query: query, apiKey: googleKey, cx: googleCX, session: proxySession), !results.isEmpty {
+                return AIWebSearchOutcome(query: query, sources: Array(results.prefix(4)), failedNetwork: false)
+            }
+        }
         if let tavilyKey = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.tavilyAPIKey, defaults: defaults) {
-            if let results = try? await searchTavily(query: query, apiKey: tavilyKey, session: session), !results.isEmpty {
+            if let results = try? await searchTavily(query: query, apiKey: tavilyKey, session: proxySession), !results.isEmpty {
                 return AIWebSearchOutcome(query: query, sources: Array(results.prefix(4)), failedNetwork: false)
             }
         }
         if let braveKey = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.braveAPIKey, defaults: defaults) {
-            if let results = try? await searchBrave(query: query, apiKey: braveKey, session: session), !results.isEmpty {
+            if let results = try? await searchBrave(query: query, apiKey: braveKey, session: proxySession), !results.isEmpty {
                 return AIWebSearchOutcome(query: query, sources: Array(results.prefix(4)), failedNetwork: false)
             }
         }
 
-        // 2. Built-in zero-key official public APIs (Wikipedia + DuckDuckGo Instant Answer + OpenAlex).
+        // 2. Built-in zero-key multi-region search:
+        //    - Mainland China direct (no proxy needed): Bing China RSS + Baidu Baike OpenAPI
+        //    - International (auto-adapts to Clash/Stash/system proxy): Google News RSS + Bing Global RSS + Wikipedia + DuckDuckGo + OpenAlex
         let isCJK = AIWebSearchQueryBuilder.containsCJK(query)
         let (sources, anySucceeded) = await withTaskGroup(of: (results: [AIWebSource], succeeded: Bool).self) { group in
+            // China mainland direct sources
+            group.addTask { await self.safeFetch { try await self.searchBingRSS(query: query, host: "cn.bing.com", provider: "必应", session: directSession) } }
             if isCJK {
-                group.addTask { await self.safeFetch { try await self.searchWikipedia(query: query, lang: "zh", session: session) } }
+                group.addTask { await self.safeFetch { try await self.searchBaiduBaike(query: query, session: directSession) } }
+                group.addTask { await self.safeFetch { try await self.searchWikipedia(query: query, lang: "zh", session: proxySession) } }
             }
-            group.addTask { await self.safeFetch { try await self.searchWikipedia(query: query, lang: "en", session: session) } }
-            group.addTask { await self.safeFetch { try await self.searchDuckDuckGo(query: query, session: session) } }
-            group.addTask { await self.safeFetch { try await self.searchOpenAlex(query: query, session: session) } }
+            // International / proxy-adapted sources (Google + Global Bing + Wikipedia + DuckDuckGo + OpenAlex)
+            group.addTask { await self.safeFetch { try await self.searchGoogleNewsRSS(query: query, isCJK: isCJK, session: proxySession) } }
+            group.addTask { await self.safeFetch { try await self.searchBingRSS(query: query, host: "www.bing.com", provider: "Bing", session: proxySession) } }
+            group.addTask { await self.safeFetch { try await self.searchWikipedia(query: query, lang: "en", session: proxySession) } }
+            group.addTask { await self.safeFetch { try await self.searchDuckDuckGo(query: query, session: proxySession) } }
+            group.addTask { await self.safeFetch { try await self.searchOpenAlex(query: query, session: proxySession) } }
 
             var collected: [AIWebSource] = []
             var ok = false
@@ -175,19 +195,23 @@ actor AIWebSearchService {
 
     // MARK: - Transport (Auto-Adapts to System / Clash / Stash Proxy)
 
-    private func makeSession(defaults: UserDefaults) -> URLSession {
+    private func makeSession(useProxy: Bool, defaults: UserDefaults) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 9
-        config.timeoutIntervalForResource = 12
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 11
         config.waitsForConnectivity = false
         config.httpAdditionalHeaders = [
             "User-Agent": "Planora/2.4 (macOS; Local Study Assistant)",
-            "Accept": "application/json"
+            "Accept": "application/json, application/rss+xml, application/xml, */*"
         ]
         #if os(macOS)
-        let resolved = DownloadProxyResolver.resolve(defaults: defaults)
-        if let dict = resolved.dictionary {
-            config.connectionProxyDictionary = dict
+        if useProxy {
+            let resolved = DownloadProxyResolver.resolve(defaults: defaults)
+            if let dict = resolved.dictionary {
+                config.connectionProxyDictionary = dict
+            }
+        } else {
+            config.connectionProxyDictionary = [:]
         }
         #endif
         return URLSession(configuration: config)
@@ -201,7 +225,65 @@ actor AIWebSearchService {
         }
     }
 
-    // MARK: - Official Public JSON Providers
+    // MARK: - China Mainland & International Public Search Providers
+
+    private func searchBingRSS(query: String, host: String, provider: String, session: URLSession) async throws -> [AIWebSource] {
+        var components = URLComponents(string: "https://\(host)/search")
+        components?.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "format", value: "rss")
+        ]
+        guard let url = components?.url else { return [] }
+        let (data, response) = try await session.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        return Self.parseRSSResponse(data, provider: provider, limit: 3)
+    }
+
+    private func searchBaiduBaike(query: String, session: URLSession) async throws -> [AIWebSource] {
+        // Extract primary concept keyword for Baidu Baike lemma lookup (first whitespace-separated phrase or whole short query).
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = trimmed.count <= 18 ? trimmed : (trimmed.split(separator: " ").first.map(String.init) ?? trimmed)
+        var components = URLComponents(string: "https://baike.baidu.com/api/openapi/BaikeLemmaCardApi")
+        components?.queryItems = [
+            URLQueryItem(name: "scope", value: "103"),
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "appid", value: "379020"),
+            URLQueryItem(name: "bk_key", value: key),
+            URLQueryItem(name: "bk_length", value: "360")
+        ]
+        guard let url = components?.url else { return [] }
+        let (data, response) = try await session.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        return Self.parseBaiduBaikeResponse(data)
+    }
+
+    private func searchGoogleNewsRSS(query: String, isCJK: Bool, session: URLSession) async throws -> [AIWebSource] {
+        var components = URLComponents(string: "https://news.google.com/rss/search")
+        components?.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "hl", value: isCJK ? "zh-CN" : "en-US"),
+            URLQueryItem(name: "gl", value: isCJK ? "CN" : "US"),
+            URLQueryItem(name: "ceid", value: isCJK ? "CN:zh-Hans" : "US:en")
+        ]
+        guard let url = components?.url else { return [] }
+        let (data, response) = try await session.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        return Self.parseRSSResponse(data, provider: "Google", limit: 3)
+    }
+
+    private func searchGoogleCSE(query: String, apiKey: String, cx: String, session: URLSession) async throws -> [AIWebSource] {
+        var components = URLComponents(string: "https://www.googleapis.com/customsearch/v1")
+        components?.queryItems = [
+            URLQueryItem(name: "key", value: apiKey),
+            URLQueryItem(name: "cx", value: cx),
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "num", value: "4")
+        ]
+        guard let url = components?.url else { return [] }
+        let (data, response) = try await session.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        return Self.parseGoogleCSEResponse(data)
+    }
 
     private func searchWikipedia(query: String, lang: String, session: URLSession) async throws -> [AIWebSource] {
         var components = URLComponents(string: "https://\(lang).wikipedia.org/w/api.php")
@@ -283,7 +365,97 @@ actor AIWebSearchService {
         return Self.parseBraveResponse(data)
     }
 
-    // MARK: - Pure JSON Parsers (Unit-Testable)
+    // MARK: - Pure JSON & RSS Parsers (Unit-Testable)
+
+    nonisolated static func parseRSSResponse(_ data: Data, provider: String, limit: Int = 3) -> [AIWebSource] {
+        final class RSSDelegate: NSObject, XMLParserDelegate {
+            var items: [(title: String, link: String, description: String)] = []
+            private var inItem = false
+            private var currentElement = ""
+            private var currentTitle = ""
+            private var currentLink = ""
+            private var currentDescription = ""
+
+            func parser(_ parser: XMLParser, didStartElement elementName: String,
+                        namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+                currentElement = elementName.lowercased()
+                if currentElement == "item" {
+                    inItem = true
+                    currentTitle = ""
+                    currentLink = ""
+                    currentDescription = ""
+                }
+            }
+
+            func parser(_ parser: XMLParser, foundCharacters string: String) {
+                guard inItem else { return }
+                switch currentElement {
+                case "title": currentTitle += string
+                case "link": currentLink += string
+                case "description": currentDescription += string
+                default: break
+                }
+            }
+
+            func parser(_ parser: XMLParser, didEndElement elementName: String,
+                        namespaceURI: String?, qualifiedName qName: String?) {
+                if elementName.lowercased() == "item" {
+                    inItem = false
+                    items.append((currentTitle, currentLink, currentDescription))
+                }
+                currentElement = ""
+            }
+        }
+        let delegate = RSSDelegate()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        guard parser.parse() else { return [] }
+        return delegate.items.prefix(limit).compactMap { item in
+            let title = cleanSnippet(item.title, maxChars: 90)
+            let url = item.link.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, isSafePublicURL(url) else { return nil }
+            let rawDesc = cleanSnippet(item.description, maxChars: 340)
+            let snippet = rawDesc.isEmpty ? title : rawDesc
+            return AIWebSource(title: title, url: url, snippet: snippet, provider: provider)
+        }
+    }
+
+    nonisolated static func parseBaiduBaikeResponse(_ data: Data) -> [AIWebSource] {
+        struct Payload: Decodable {
+            let title: String?
+            let desc: String?
+            let abstract: String?
+            let url: String?
+        }
+        guard let decoded = try? JSONDecoder().decode(Payload.self, from: data),
+              let title = decoded.title, !title.isEmpty,
+              let url = decoded.url, isSafePublicURL(url) else { return [] }
+        let body = cleanSnippet(decoded.abstract ?? decoded.desc ?? "", maxChars: 360)
+        guard !body.isEmpty else { return [] }
+        let secureURL = url.hasPrefix("http://baike.baidu.com")
+            ? url.replacingOccurrences(of: "http://", with: "https://")
+            : url
+        return [AIWebSource(title: title, url: secureURL, snippet: body, provider: "百度百科")]
+    }
+
+    nonisolated static func parseGoogleCSEResponse(_ data: Data) -> [AIWebSource] {
+        struct Payload: Decodable {
+            struct Item: Decodable {
+                let title: String?
+                let link: String?
+                let snippet: String?
+            }
+            let items: [Item]?
+        }
+        guard let decoded = try? JSONDecoder().decode(Payload.self, from: data) else { return [] }
+        return (decoded.items ?? []).compactMap { item in
+            guard let title = item.title, !title.isEmpty,
+                  let url = item.link, isSafePublicURL(url) else { return nil }
+            let snippet = cleanSnippet(item.snippet ?? "", maxChars: 360)
+            guard !snippet.isEmpty else { return nil }
+            return AIWebSource(title: title, url: url, snippet: snippet, provider: "Google")
+        }
+    }
 
     nonisolated static func parseWikipediaResponse(_ data: Data, lang: String) -> [AIWebSource] {
         struct Payload: Decodable {
@@ -445,12 +617,24 @@ actor AIWebSearchService {
 
     private nonisolated static func score(_ source: AIWebSource, preferChinese: Bool) -> Int {
         var points = min(200, source.snippet.count)
-        if preferChinese && (source.provider == "维基百科" || AIWebSearchQueryBuilder.containsCJK(source.title)) {
-            points += 160
-        } else if !preferChinese && source.provider == "Wikipedia" {
-            points += 120
+        if preferChinese {
+            switch source.provider {
+            case "必应": points += 180
+            case "百度百科": points += 175
+            case "维基百科": points += 160
+            case "Google": points += 130
+            default:
+                if AIWebSearchQueryBuilder.containsCJK(source.title) { points += 90 }
+            }
+        } else {
+            switch source.provider {
+            case "Google": points += 165
+            case "Bing": points += 155
+            case "Wikipedia": points += 140
+            case "OpenAlex": points += 90
+            default: break
+            }
         }
-        if source.provider == "OpenAlex" { points += 40 }
         return points
     }
 

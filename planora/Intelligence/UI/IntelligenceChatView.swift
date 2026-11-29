@@ -48,17 +48,22 @@ struct IntelligenceChatView: View {
     #if arch(arm64)
     @State private var liveTelemetry = MLXLiveTelemetry.shared
     #endif
-    @FocusState private var inputFocused: Bool
+    @State private var isEditorFocused = false
+    @State private var editorFocusToken = 0
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private let t = IntelligenceSettingsView.title
     private var messages: [AIChatMessage] { session.current?.messages ?? [] }
     private var replying: Bool { session.replyingTo != nil && session.replyingTo == session.currentID }
     private var activeModel: InstalledAIModel? { manager.modelForRequest(needsEnhancedUnderstanding: true) }
-    private var upcomingTasks: [AIPlanningTask] {
-        AIContextBuilder.upcoming(tasks: AIPlanningSnapshot.tasks(tasks), now: Date(), calendar: .current)
+    private var allIncompleteTasks: [AIPlanningTask] {
+        AIPlanningSnapshot.tasks(tasks)
+            .sorted { ($0.deadline ?? $0.plannedDate ?? .distantFuture) < ($1.deadline ?? $1.plannedDate ?? .distantFuture) }
     }
-    private var upcomingTaskCount: Int { upcomingTasks.count }
+    private var researchCandidateTasks: [AIPlanningTask] {
+        Array(allIncompleteTasks.prefix(8))
+    }
+    private var incompleteTaskCount: Int { allIncompleteTasks.count }
 
     init(
         userName: String = "",
@@ -83,7 +88,7 @@ struct IntelligenceChatView: View {
         .task {
             await session.load()
             if manager.installedModels.isEmpty { await manager.refreshModels() }
-            if onClose != nil { inputFocused = true }
+            if onClose != nil { editorFocusToken += 1 }
         }
         .sheet(isPresented: $showsModels) { IntelligenceModelSheet() }
         .fileImporter(
@@ -122,13 +127,13 @@ struct IntelligenceChatView: View {
                             .foregroundStyle(.tint).accessibilityHidden(true)
                         Text(userName.isEmpty ? t("Ask Planora", "问问 Planora") : t("Hi, \(userName)", "\(userName)，你好"))
                             .font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-                        if !upcomingTasks.isEmpty {
+                        if !researchCandidateTasks.isEmpty {
                             VStack(spacing: 8) {
-                                Text(t("Research study materials for upcoming tasks", "按近期任务联网查找参考资料"))
+                                Text(t("Research study materials for your tasks", "按任务联网查找参考资料"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 HStack(spacing: 8) {
-                                    ForEach(upcomingTasks.prefix(3)) { item in
+                                    ForEach(researchCandidateTasks.prefix(3)) { item in
                                         Button {
                                             session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
                                         } label: {
@@ -261,7 +266,7 @@ struct IntelligenceChatView: View {
                     }
                     Button(t("New Chat", "新聊天"), systemImage: "square.and.pencil") {
                         session.select(nil)
-                        inputFocused = true
+                        editorFocusToken += 1
                     }
                     Divider()
                     Button(t("Delete Conversation", "删除当前对话"), systemImage: "trash", role: .destructive) {
@@ -308,7 +313,7 @@ struct IntelligenceChatView: View {
         let cardFill = isDark ? Color(nsColor: .controlBackgroundColor) : Color(nsColor: .textBackgroundColor)
         let outerRingFill = Color.primary.opacity(isDark ? 0.05 : 0.025)
         let outerRingStroke = Color.primary.opacity(isDark ? 0.14 : 0.085)
-        let innerStroke = Color.primary.opacity(inputFocused ? (isDark ? 0.28 : 0.20) : (isDark ? 0.15 : 0.10))
+        let innerStroke = Color.primary.opacity(isEditorFocused ? (isDark ? 0.28 : 0.20) : (isDark ? 0.15 : 0.10))
         let shadowColor = Color.black.opacity(isDark ? 0.24 : 0.05)
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -402,22 +407,16 @@ struct IntelligenceChatView: View {
     }
 
     private var composerInputField: some View {
-        TextField(
-            t("Ask anything about your tasks or study…", "问问 Planora，了解任务或学习问题…"),
+        MacIMEAwareChatEditor(
             text: $draft,
-            axis: .vertical
+            placeholder: t("Ask anything about your tasks or study…", "问问 Planora，了解任务或学习问题…"),
+            isFocused: $isEditorFocused,
+            focusToken: editorFocusToken,
+            canSendText: { liveText in canSendPayload(for: liveText) },
+            onSendText: { liveText in send(overrideDraft: liveText) }
         )
-        .textFieldStyle(.plain)
-        .font(.system(size: 14))
-        .lineLimit(1...6)
-        .focused($inputFocused)
-        .onKeyPress(keys: [.return]) { press in
-            guard !press.modifiers.contains(.shift), canSend else { return .ignored }
-            send()
-            return .handled
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, attachment == nil && !isExtractingAttachment ? 14 : 4)
+        .padding(.horizontal, 14)
+        .padding(.top, attachment == nil && !isExtractingAttachment ? 12 : 4)
         .padding(.bottom, 6)
     }
 
@@ -487,10 +486,10 @@ struct IntelligenceChatView: View {
             Button(t("Extract Text from PDF / File…", "提取 PDF / 文本文件文字…"), systemImage: "doc.text") {
                 importKind = .document
             }
-            if !upcomingTasks.isEmpty {
+            if !researchCandidateTasks.isEmpty {
                 Divider()
                 Menu(t("Research a Task", "根据任务查找资料"), systemImage: "globe") {
-                    ForEach(upcomingTasks.prefix(8)) { item in
+                    ForEach(researchCandidateTasks.prefix(8)) { item in
                         Button(item.subject.isEmpty ? item.title : "\(item.subject) · \(item.title)") {
                             session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
                         }
@@ -502,7 +501,7 @@ struct IntelligenceChatView: View {
                 Button(t("New Conversation", "新建对话"), systemImage: "square.and.pencil") {
                     session.select(nil)
                     attachment = nil
-                    inputFocused = true
+                    editorFocusToken += 1
                 }
             }
         } label: {
@@ -546,7 +545,7 @@ struct IntelligenceChatView: View {
                 backendStore.select(.appleChinaMainland)
             } label: {
                 Label(
-                    t("Apple China Mainland AI", "Apple 中国大陆 AI"),
+                    t("China AI (Qwen Direct)", "中国大陆 AI（通义千问直连）"),
                     systemImage: backendStore.activeBackend == .appleChinaMainland ? "checkmark" : "sparkles"
                 )
             }
@@ -783,9 +782,9 @@ struct IntelligenceChatView: View {
                     Circle()
                         .fill(ready ? Color.indigo.opacity(0.75) : Color.orange)
                         .frame(width: 6, height: 6)
-                    Text(t("Tasks", "近期任务"))
+                    Text(t("Open Tasks", "未完成任务"))
                         .foregroundStyle(.secondary)
-                    Text("\(upcomingTaskCount)")
+                    Text("\(incompleteTaskCount)")
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.green.opacity(isDark ? 0.9 : 0.78))
                         .monospacedDigit()
@@ -877,15 +876,34 @@ struct IntelligenceChatView: View {
                     }
                 }
                 #endif
-                LabeledContent(t("Upcoming Tasks", "近期未完成任务")) {
-                    Text("\(upcomingTaskCount) · \(contextModeTitle(contextMode))")
+                LabeledContent(t("Open Tasks", "全部未完成任务")) {
+                    Text("\(incompleteTaskCount) · \(contextModeTitle(contextMode))")
                         .foregroundStyle(.secondary)
+                }
+                if !allIncompleteTasks.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(allIncompleteTasks.prefix(6)) { item in
+                            HStack(spacing: 6) {
+                                Text(item.title)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                if let due = item.deadline ?? item.plannedDate {
+                                    Text(due.formatted(.dateTime.month(.abbreviated).day()))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .font(.callout)
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 296)
     }
 
     // MARK: - OCR / File Handling & Messaging
@@ -901,7 +919,7 @@ struct IntelligenceChatView: View {
                     let extracted = try await AIInputImporter.read(url)
                     let bounded = AIChatContext.prefix(extracted.trimmingCharacters(in: .whitespacesAndNewlines), bytes: 3_000)
                     attachment = ExtractedAttachment(name: url.lastPathComponent, text: bounded, isOCR: isOCR)
-                    inputFocused = true
+                    editorFocusToken += 1
                 } catch {
                     attachmentError = t("Could not recognize text from \(url.lastPathComponent). Try a clearer image or shorter file.",
                                         "未能从 \(url.lastPathComponent) 提取文字，请尝试更清晰的图片或更短的文档。")
@@ -929,15 +947,15 @@ struct IntelligenceChatView: View {
                 let extracted = try await AIInputImporter.readImage(data)
                 let bounded = AIChatContext.prefix(extracted.trimmingCharacters(in: .whitespacesAndNewlines), bytes: 3_000)
                 attachment = ExtractedAttachment(name: t("Clipboard Image", "剪贴板图片"), text: bounded, isOCR: true)
-                inputFocused = true
+                editorFocusToken += 1
             } catch {
                 attachmentError = t("No readable text was detected in the clipboard image.", "剪贴板图片中未识别到有效文字。")
             }
         }
     }
 
-    private var combinedPayload: String {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func payload(for rawDraft: String) -> String {
+        let trimmed = rawDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let attachment else { return trimmed }
         let header = t("[Extracted text from \(attachment.name)]", "【从 \(attachment.name) 识别的文字】")
         if trimmed.isEmpty {
@@ -946,28 +964,33 @@ struct IntelligenceChatView: View {
         return "\(trimmed)\n\n\(header)\n\(attachment.text)"
     }
 
-    private var canSend: Bool {
-        let payload = combinedPayload
+    private var combinedPayload: String { payload(for: draft) }
+
+    private func canSendPayload(for rawDraft: String) -> Bool {
+        let text = payload(for: rawDraft)
         return session.ready && session.replyingTo == nil && !isExtractingAttachment
-            && payload.utf8.count <= 4_000 && !payload.isEmpty
+            && text.utf8.count <= 4_000 && !text.isEmpty
     }
 
-    private func send() {
-        guard canSend else { return }
-        let payload = combinedPayload
+    private var canSend: Bool { canSendPayload(for: draft) }
+
+    private func send(overrideDraft: String? = nil) {
+        let raw = overrideDraft ?? draft
+        guard canSendPayload(for: raw) else { return }
+        let message = payload(for: raw)
         let snapshot = AIPlanningSnapshot.tasks(tasks, includeNotes: true)
         let includeTasks = AIChatContext.shouldIncludeTasks(
-            for: payload,
+            for: message,
             mode: contextMode,
             subjects: snapshot.map(\.subject),
             titles: snapshot.map(\.title)
         )
-        let context = includeTasks ? AIContextBuilder.text(tasks: snapshot, now: Date(), calendar: .current) : ""
-        session.send(payload, tasks: context, webSearch: webSearchEnabled)
+        let context = includeTasks ? AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current) : ""
+        session.send(message, tasks: context, webSearch: webSearchEnabled)
         draft = ""
         attachment = nil
         attachmentError = nil
-        inputFocused = true
+        editorFocusToken += 1
     }
 
     private func formattedMessageText(_ message: AIChatMessage) -> Text {
@@ -1052,7 +1075,7 @@ struct IntelligenceChatView: View {
     private var history: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button(t("New Conversation", "新对话"), systemImage: "square.and.pencil") {
-                session.select(nil); showsHistory = false; inputFocused = true
+                session.select(nil); showsHistory = false; editorFocusToken += 1
             }
             if !session.threads.isEmpty {
                 Divider()
@@ -1079,6 +1102,187 @@ struct IntelligenceChatView: View {
                 }.frame(maxHeight: 300)
             }
         }.padding(12).frame(width: 260)
+    }
+}
+
+// MARK: - Native AppKit IME-Aware Chat Editor (Fixes Chinese/CJK Pinyin Enter-to-Commit)
+
+private struct MacIMEAwareChatEditor: View {
+    @Binding var text: String
+    let placeholder: String
+    @Binding var isFocused: Bool
+    let focusToken: Int
+    let canSendText: (String) -> Bool
+    let onSendText: (String) -> Void
+    @State private var measuredHeight: CGFloat = 24
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 2)
+                    .padding(.leading, 4)
+                    .allowsHitTesting(false)
+            }
+            MacIMEAwareTextViewRepresentable(
+                text: $text,
+                isFocused: $isFocused,
+                focusToken: focusToken,
+                measuredHeight: $measuredHeight,
+                canSendText: canSendText,
+                onSendText: onSendText
+            )
+            .frame(height: min(max(measuredHeight, 24), 126))
+        }
+    }
+}
+
+private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    let focusToken: Int
+    @Binding var measuredHeight: CGFloat
+    let canSendText: (String) -> Bool
+    let onSendText: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = false
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+
+        let textView = IMEChatNSTextView()
+        textView.delegate = context.coordinator
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.font = .systemFont(ofSize: 14)
+        textView.textColor = .labelColor
+        textView.insertionPointColor = .controlAccentColor
+        textView.textContainerInset = NSSize(width: 0, height: 2)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.lineFragmentPadding = 4
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.string = text
+        textView.onFocusChange = { focused in
+            DispatchQueue.main.async {
+                if context.coordinator.parent.isFocused != focused {
+                    context.coordinator.parent.isFocused = focused
+                }
+            }
+        }
+
+        scrollView.documentView = textView
+        context.coordinator.textView = textView
+        context.coordinator.scrollView = scrollView
+        context.coordinator.lastFocusToken = focusToken
+        DispatchQueue.main.async { context.coordinator.recalculateHeight() }
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let textView = context.coordinator.textView else { return }
+        // Never clobber active IME marked text (e.g., Pinyin composition with underline).
+        if !textView.hasMarkedText(), textView.string != text {
+            if text.isEmpty {
+                textView.unmarkText()
+            }
+            textView.string = text
+            context.coordinator.recalculateHeight()
+        }
+        if focusToken != context.coordinator.lastFocusToken {
+            context.coordinator.lastFocusToken = focusToken
+            DispatchQueue.main.async {
+                if let win = textView.window, win.firstResponder !== textView {
+                    win.makeFirstResponder(textView)
+                }
+            }
+        }
+    }
+
+    final class IMEChatNSTextView: NSTextView {
+        var onFocusChange: ((Bool) -> Void)?
+
+        override func becomeFirstResponder() -> Bool {
+            let ok = super.becomeFirstResponder()
+            if ok { onFocusChange?(true) }
+            return ok
+        }
+
+        override func resignFirstResponder() -> Bool {
+            let ok = super.resignFirstResponder()
+            if ok { onFocusChange?(false) }
+            return ok
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: MacIMEAwareTextViewRepresentable
+        weak var textView: IMEChatNSTextView?
+        weak var scrollView: NSScrollView?
+        var lastFocusToken = 0
+
+        init(_ parent: MacIMEAwareTextViewRepresentable) {
+            self.parent = parent
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView else { return }
+            if parent.text != textView.string {
+                parent.text = textView.string
+            }
+            recalculateHeight()
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                // Crucial macOS CJK IME rule: if marked text is active (e.g. Pinyin committing English),
+                // let AppKit/IMK handle Return so the text commits instead of prematurely sending!
+                if textView.hasMarkedText() {
+                    return false
+                }
+                if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                    textView.insertNewlineIgnoringFieldEditor(nil)
+                    recalculateHeight()
+                    return true
+                }
+                let liveText = textView.string
+                if parent.canSendText(liveText) {
+                    parent.onSendText(liveText)
+                    textView.unmarkText()
+                    textView.string = ""
+                    recalculateHeight()
+                }
+                return true
+            }
+            return false
+        }
+
+        func recalculateHeight() {
+            guard let textView, let layoutManager = textView.layoutManager,
+                  let textContainer = textView.textContainer else { return }
+            layoutManager.ensureLayout(for: textContainer)
+            let used = layoutManager.usedRect(for: textContainer).height + textView.textContainerInset.height * 2 + 4
+            let clamped = min(max(ceil(used), 24), 126)
+            scrollView?.hasVerticalScroller = used > 126
+            if abs(parent.measuredHeight - clamped) > 0.5 {
+                parent.measuredHeight = clamped
+            }
+        }
     }
 }
 #endif

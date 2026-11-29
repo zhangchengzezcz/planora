@@ -34,6 +34,11 @@ nonisolated enum AIChatContext {
                 "语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "经济", "商科", "计算机", "音乐", "美术"
             ]
             if chineseKeywords.contains(where: { lower.contains($0) }) { return true }
+            let timeWindowsZH = ["近期", "最近", "今天", "明天", "后天", "本周", "这周", "下周"]
+            let queryCuesZH = ["有什么", "有哪些", "多少", "有啥", "要做", "要写", "要考", "干嘛", "看看", "列出", "查一下", "还有", "几项", "几个"]
+            if timeWindowsZH.contains(where: { lower.contains($0) }) && queryCuesZH.contains(where: { lower.contains($0) }) {
+                return true
+            }
             let englishWords: Set<String> = [
                 "task", "tasks", "homework", "assignment", "assignments", "quiz", "quizzes",
                 "exam", "exams", "test", "tests", "deadline", "deadlines", "due", "ddl",
@@ -42,6 +47,9 @@ nonisolated enum AIChatContext {
             ]
             let tokens = Set(lower.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init))
             if !tokens.isDisjoint(with: englishWords) { return true }
+            let timeWindowsEN: Set<String> = ["today", "tomorrow", "week", "recent", "soon"]
+            let queryCuesEN: Set<String> = ["what", "any", "list", "show", "have", "left", "many"]
+            if !tokens.isDisjoint(with: timeWindowsEN) && !tokens.isDisjoint(with: queryCuesEN) { return true }
             if subjects.contains(where: { !$0.isEmpty && lower.contains($0.lowercased()) }) { return true }
             if titles.contains(where: { $0.count >= 3 && lower.contains($0.lowercased()) }) { return true }
             return false

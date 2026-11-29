@@ -148,6 +148,98 @@ nonisolated enum AIContextBuilder {
             .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }.prefix(30))
     }
 
+    /// Exact 7-day upcoming task window matching HomeDashboardView.upcomingSevenDayCount:
+    /// active tasks whose plannedDate (or deadline) falls in [startOfToday, startOfToday + 7 days).
+    static func upcomingSevenDays(tasks: [AIPlanningTask], now: Date, calendar: Calendar) -> [AIPlanningTask] {
+        let today = calendar.startOfDay(for: now)
+        let sevenDayEnd = calendar.date(byAdding: .day, value: 7, to: today) ?? today
+        return tasks.filter { task in
+            guard let schedulingDate = task.plannedDate ?? task.deadline else { return false }
+            return schedulingDate >= today && schedulingDate < sevenDayEnd
+        }
+        .sorted { ($0.plannedDate ?? $0.deadline ?? .distantFuture) < ($1.plannedDate ?? $1.deadline ?? .distantFuture) }
+    }
+
+    static func overdue(tasks: [AIPlanningTask], now: Date, calendar: Calendar) -> [AIPlanningTask] {
+        let today = calendar.startOfDay(for: now)
+        return tasks.filter { task in
+            guard let deadline = task.deadline else { return false }
+            return deadline < today
+        }
+        .sorted { ($0.deadline ?? .distantPast) > ($1.deadline ?? .distantPast) }
+    }
+
+    /// Clean, exact, human-readable task context for chat models (prevents date misreading and task fabrication).
+    static func chatSummary(tasks: [AIPlanningTask], now: Date, calendar: Calendar, maxBytes: Int = 3_600) -> String {
+        let df = DateFormatter()
+        df.calendar = calendar
+        df.timeZone = calendar.timeZone
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd (EEE) HH:mm"
+
+        let dateOnly = DateFormatter()
+        dateOnly.calendar = calendar
+        dateOnly.timeZone = calendar.timeZone
+        dateOnly.locale = Locale(identifier: "en_US_POSIX")
+        dateOnly.dateFormat = "yyyy-MM-dd (EEE)"
+
+        let upcoming7 = upcomingSevenDays(tasks: tasks, now: now, calendar: calendar)
+        let upcomingIDs = Set(upcoming7.map(\.id))
+        let overdueList = overdue(tasks: tasks, now: now, calendar: calendar)
+        let overdueIDs = Set(overdueList.map(\.id))
+        let laterList = tasks
+            .filter { !upcomingIDs.contains($0.id) && !overdueIDs.contains($0.id) }
+            .sorted { ($0.deadline ?? $0.plannedDate ?? .distantFuture) < ($1.deadline ?? $1.plannedDate ?? .distantFuture) }
+
+        func formatLine(_ index: Int, _ task: AIPlanningTask) -> String {
+            let subject = task.subject.trimmingCharacters(in: .whitespacesAndNewlines)
+            let subjectTag = subject.isEmpty ? "" : "[\(String(subject.prefix(40)))] "
+            let dueText = task.deadline.map { "Due: \(df.string(from: $0))" } ?? "Due: none"
+            let planText = task.plannedDate.map { " | Planned: \(dateOnly.string(from: $0))" } ?? ""
+            let mins = Int(Double(task.estimatedMinutes) * (1 - task.progress))
+            let priorityTag = task.priority > 0 ? " | Priority: High" : ""
+            var line = "\(index). \(subjectTag)\(String(task.title.prefix(120))) | \(dueText)\(planText) | Remaining: \(mins)m\(priorityTag)"
+            if let notes = task.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                let shortNotes = AIChatContext.prefix(String(notes.prefix(140)).replacingOccurrences(of: "\n", with: " "), bytes: 280)
+                line += " | Notes: \(shortNotes)"
+            }
+            return line
+        }
+
+        var lines: [String] = [
+            "Current time: \(df.string(from: now))",
+            "Total incomplete tasks (exact count: \(tasks.count))",
+            "Upcoming 7-day tasks (exact count: \(upcoming7.count)):"
+        ]
+        if upcoming7.isEmpty {
+            lines.append("- None (0 tasks due or planned in the next 7 days).")
+        } else {
+            for (idx, task) in upcoming7.prefix(15).enumerated() {
+                lines.append(formatLine(idx + 1, task))
+            }
+        }
+        if !overdueList.isEmpty {
+            lines.append("Overdue incomplete tasks (exact count: \(overdueList.count), showing newest up to 6):")
+            for (idx, task) in overdueList.prefix(6).enumerated() {
+                lines.append(formatLine(idx + 1, task))
+            }
+        }
+        if !laterList.isEmpty {
+            lines.append("Later or undated active tasks (exact count: \(laterList.count), showing up to 6):")
+            for (idx, task) in laterList.prefix(6).enumerated() {
+                lines.append(formatLine(idx + 1, task))
+            }
+        }
+
+        var output = ""
+        for line in lines {
+            let candidate = output.isEmpty ? line : output + "\n" + line
+            if candidate.utf8.count > maxBytes { break }
+            output = candidate
+        }
+        return output
+    }
+
     static func text(tasks: [AIPlanningTask], now: Date, calendar: Calendar) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.timeZone = calendar.timeZone

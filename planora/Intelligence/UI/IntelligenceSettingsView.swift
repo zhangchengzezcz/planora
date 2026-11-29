@@ -9,6 +9,8 @@ struct IntelligenceSettingsView: View {
     @AppStorage(AIPriorityMode.storageKey) private var priorityMode = AIPriorityMode.automatic
     @AppStorage(AIWebSearchSettings.tavilyAPIKey) private var tavilyAPIKey = ""
     @AppStorage(AIWebSearchSettings.braveAPIKey) private var braveAPIKey = ""
+    @AppStorage(AIWebSearchSettings.googleAPIKey) private var googleAPIKey = ""
+    @AppStorage(AIWebSearchSettings.googleCX) private var googleCX = ""
     @State private var importError: String?
     @State private var importingModel: LocalAIModelManifest?
     @State private var showsImporter = false
@@ -68,47 +70,51 @@ struct IntelligenceSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     appleBackendRow(
-                        title: Self.title("Apple China Mainland AI", "Apple 中国大陆 AI（国行本地 / 通义千问）"),
-                        subtitle: backendStore.appleAvailability.isAvailable
-                            ? AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: true)
-                            : (backendStore.hasChinaQwenKey
-                               ? Self.title("Connected via China Mainland Qwen (\(backendStore.chinaQwenModel), direct).",
-                                            "已配置国内通义千问（\(backendStore.chinaQwenModel)，国内直连免代理）。")
-                               : AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: true)),
+                        title: Self.title("China Mainland AI (Alibaba Qwen Direct)", "中国大陆 AI（通义千问 Qwen 直连）"),
+                        subtitle: backendStore.hasChinaQwenKey
+                            ? Self.title("API key saved · Direct domestic connection (\(backendStore.chinaQwenModel), no proxy needed).",
+                                         "已配置阿里云百炼密钥 · 国内直连（\(backendStore.chinaQwenModel)，无需代理）。")
+                            : Self.title("Not configured. Enter an Alibaba DashScope API key below for direct China mainland access.",
+                                         "未配置密钥。在下方填入阿里云百炼通义千问 API Key 后可国内直连使用。"),
                         symbol: "sparkles.rectangle.stack",
-                        isReady: backendStore.appleAvailability.isAvailable || backendStore.hasChinaQwenKey,
+                        isReady: backendStore.hasChinaQwenKey,
                         isActive: backendStore.activeBackend == .appleChinaMainland
                     ) {
                         backendStore.select(.appleChinaMainland)
                     }
 
-                    if !backendStore.appleAvailability.isAvailable {
-                        HStack(spacing: 8) {
-                            SecureField(
-                                Self.title("Alibaba Qwen (DashScope) API Key (Optional)", "阿里云百炼通义千问 API Key（国行系统未开放时直连）"),
-                                text: $chinaQwenKeyDraft
-                            )
-                            Picker("", selection: $backendStore.chinaQwenModel) {
-                                Text("qwen-plus").tag("qwen-plus")
-                                Text("qwen-turbo").tag("qwen-turbo")
-                                Text("qwen-max").tag("qwen-max")
-                            }
-                            .labelsHidden()
-                            .frame(width: 112)
-                            Button(chinaQwenSaved ? Self.title("Saved", "已保存") : Self.title("Save", "保存")) {
-                                backendStore.saveChinaQwenKey(chinaQwenKeyDraft)
-                                chinaQwenSaved = true
-                                Task {
-                                    try? await Task.sleep(for: .seconds(1.5))
-                                    chinaQwenSaved = false
-                                }
-                            }
-                            .controlSize(.small)
+                    HStack(spacing: 8) {
+                        SecureField(
+                            Self.title("Alibaba Qwen (DashScope) API Key", "阿里云百炼通义千问 API Key（存钥匙串）"),
+                            text: $chinaQwenKeyDraft
+                        )
+                        Picker("", selection: $backendStore.chinaQwenModel) {
+                            Text("qwen-plus").tag("qwen-plus")
+                            Text("qwen-turbo").tag("qwen-turbo")
+                            Text("qwen-max").tag("qwen-max")
                         }
+                        .labelsHidden()
+                        .frame(width: 112)
+                        Button(chinaQwenSaved ? Self.title("Saved", "已保存") : Self.title("Save", "保存")) {
+                            backendStore.saveChinaQwenKey(chinaQwenKeyDraft)
+                            chinaQwenSaved = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(1.5))
+                                chinaQwenSaved = false
+                            }
+                        }
+                        .controlSize(.small)
                     }
                 }
             } header: {
-                Text(Self.title("Apple Models", "Apple 本地模型接入"))
+                Text(Self.title("Apple On-Device & China Mainland AI", "Apple 本地模型与中国大陆 AI"))
+            } footer: {
+                Text(Self.title(
+                    "macOS exposes a single on-device Foundation Model (Siri AI) whose regional behavior is managed by macOS. China Mainland AI above connects directly to Alibaba Qwen using your own DashScope API key and only turns green after a key is saved.",
+                    "macOS 仅对外提供一个系统端侧 Foundation 模型（Siri AI，地区策略由系统统一管理）；下方「中国大陆 AI」为独立的国内通义千问直连接口，仅在保存密钥后亮绿灯，两者互不混淆。"
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             Section {
@@ -196,16 +202,19 @@ struct IntelligenceSettingsView: View {
             }
             Section {
                 LabeledContent {
-                    Text("Wikipedia · DuckDuckGo · OpenAlex")
+                    Text(Self.title("Bing · Baidu Baike · Google · Wikipedia · OpenAlex",
+                                    "必应 · 百度百科 · Google · 维基百科 · OpenAlex"))
                         .foregroundStyle(.secondary)
                 } label: {
-                    Label(Self.title("Built-in Public Sources", "内置免密钥检索源"), systemImage: "globe")
+                    Label(Self.title("Built-in Search Sources", "内置免密钥检索源"), systemImage: "globe")
                 }
+                SecureField(Self.title("Google Custom Search API Key (Optional)", "Google 搜索 API Key（可选，完整全网搜索）"), text: $googleAPIKey)
+                TextField(Self.title("Google Search Engine ID / CX (Optional)", "Google 搜索引擎 ID / CX（可选）"), text: $googleCX)
                 SecureField(Self.title("Tavily API Key (Optional)", "Tavily API 密钥（可选，实时全网检索）"), text: $tavilyAPIKey)
                 SecureField(Self.title("Brave Search API Key (Optional)", "Brave Search API 密钥（可选）"), text: $braveAPIKey)
                 Text(Self.title(
-                    "Web search is off by default in chat. When turned on or used for task research, Planora sends only sanitized search keywords over your configured proxy — never your full task list, notes, or profile.",
-                    "联网搜索在聊天中默认关闭。主动开启或使用「AI 查找资料」时，仅通过当前代理发送脱敏检索词，不会上传完整任务列表、笔记或个人信息。"
+                    "Bing China and Baidu Baike connect directly in mainland China; Google, Wikipedia, and global Bing automatically adapt to your system or Clash/Stash proxy.",
+                    "必应中国与百度百科支持国内直连；Google、维基百科与国际必应自动适配系统及 Clash / Stash 代理。联网搜索默认关闭，仅发送脱敏查询词。"
                 ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
