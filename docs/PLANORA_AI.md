@@ -40,12 +40,11 @@ connection limit. Confirming cancellation discards the partial files for that
 transfer without removing an installed model or app. Only a model whose files match the pinned sizes and SHA-256
 hashes is installed. The model folder can still be imported offline.
 
-Weights: [MiniCPM5 v7 hybrid model assets](https://github.com/zhangchengzezcz/planora/releases/tag/mini-minicpm5-v7-hybrid).
+Weights: [MiniCPM5 v10 hybrid model assets](https://github.com/zhangchengzezcz/planora/releases/tag/mini-minicpm5-v10-hybrid).
 GitHub hosts the weights in numbered parts. Planora writes the parts to the
 original byte offsets and verifies the unchanged full-file digest.
 Model provenance and the Apache 2.0 license are published alongside the assets.
 
-The v7 artifact still uses mlx-swift-lm 2.30.6, with a 6-bit transformer body
-and 4-bit embeddings and output head. No training or quantization was performed
-for the app integration. The app preserves explicit task review, resolves
+The v10 artifact still uses mlx-swift-lm 2.30.6, with a 6-bit transformer body
+and 4-bit embeddings and output head. The app preserves explicit task review, resolves
 relative deadlines from literal source text, and keeps chat history on device.

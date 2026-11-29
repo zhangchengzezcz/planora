@@ -3,10 +3,10 @@ import Foundation
 nonisolated enum LocalAIModelCatalog {
     // Keep the existing storage slot so a verified upgrade replaces v5 atomically.
     private static let miniCPM5Slot = "planora-mini-minicpm5-v5"
-    static let miniCPM5 = hybrid(revision: 7,
+    static let miniCPM5 = hybrid(revision: 10,
+        weightsHash: "224e0fc2e1012fd81fbbb44fdbc3548dce5393a4f4a48dc8796aa3aee71bef4c")
+    static let previousMiniCPM5 = hybrid(revision: 7,
         weightsHash: "a34dc468ccfd2c92b678fc9322ca9247d7cfbb2435fb9e63820aec1389ac8850")
-    static let previousMiniCPM5 = hybrid(revision: 5,
-        weightsHash: "d9619c4cf7e3db8935687611e218a1c514e6633a988d3f87d89c48781f419ef7")
     static let models = [miniCPM5]
 
     static func isPinnedMiniCPM5(_ manifest: LocalAIModelManifest) -> Bool {
