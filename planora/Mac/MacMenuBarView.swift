@@ -219,7 +219,7 @@ final class MacMenuBarController: NSObject {
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
         let frame = window.frame
-        let host = NSHostingView(rootView: IntelligenceChatView(userName: userName, showsSidebar: false, onClose: { [weak window] in
+        let host = NSHostingView(rootView: IntelligenceChatView(userName: userName, onClose: { [weak window] in
             window?.close()
         }).padding(.top, 14).modelContainer(container))
         host.sizingOptions = []

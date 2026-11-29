@@ -22,16 +22,15 @@ struct IntelligenceChatView: View {
     }
 
     var userName: String
-    var showsSidebar = false
+    var workspaceDrawerToggle: (() -> Void)?
+    var isDrawerExpanded = false
+    var onSwitchToPlanning: (() -> Void)?
     var onClose: (() -> Void)?
     @Query private var tasks: [PlanoraTask]
     @State private var session: AIChatSession
     @State private var manager = LocalAIModelManager.shared
     @State private var draft = ""
     @State private var showsHistory = false
-    @State private var isSidebarExpanded = true
-    @State private var sidebarSearch = ""
-    @State private var hoveredThreadID: UUID?
     @State private var renamingThread: AIChatThread?
     @State private var renameDraft = ""
     @State private var showsModels = false
@@ -58,21 +57,24 @@ struct IntelligenceChatView: View {
         AIContextBuilder.upcoming(tasks: AIPlanningSnapshot.tasks(tasks), now: Date(), calendar: .current).count
     }
 
-    init(userName: String = "", session: AIChatSession = .shared, showsSidebar: Bool = false, onClose: (() -> Void)? = nil) {
+    init(
+        userName: String = "",
+        session: AIChatSession = .shared,
+        workspaceDrawerToggle: (() -> Void)? = nil,
+        isDrawerExpanded: Bool = false,
+        onSwitchToPlanning: (() -> Void)? = nil,
+        onClose: (() -> Void)? = nil
+    ) {
         self.userName = userName
-        self.showsSidebar = showsSidebar
+        self.workspaceDrawerToggle = workspaceDrawerToggle
+        self.isDrawerExpanded = isDrawerExpanded
+        self.onSwitchToPlanning = onSwitchToPlanning
         self.onClose = onClose
         _session = State(initialValue: session)
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            if showsSidebar && isSidebarExpanded {
-                conversationSidebar
-                Divider()
-            }
-            chatMainPane
-        }
+        chatMainPane
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .task {
@@ -103,198 +105,7 @@ struct IntelligenceChatView: View {
         }
     }
 
-    // MARK: - Middle Layer: ChatGPT-style Conversation Sidebar
-
-    private var filteredThreads: [AIChatThread] {
-        let query = sidebarSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return session.threads }
-        return session.threads.filter { thread in
-            if (thread.title ?? "").lowercased().contains(query) { return true }
-            return thread.messages.contains { $0.text.lowercased().contains(query) }
-        }
-    }
-
-    private var groupedThreads: [(label: String, items: [AIChatThread])] {
-        let cal = Calendar.current
-        let now = Date()
-        let weekAgo = cal.date(byAdding: .day, value: -7, to: now) ?? now
-        var today: [AIChatThread] = []
-        var recent: [AIChatThread] = []
-        var earlier: [AIChatThread] = []
-        for thread in filteredThreads {
-            if cal.isDateInToday(thread.updatedAt) {
-                today.append(thread)
-            } else if thread.updatedAt >= weekAgo {
-                recent.append(thread)
-            } else {
-                earlier.append(thread)
-            }
-        }
-        var groups: [(String, [AIChatThread])] = []
-        if !today.isEmpty { groups.append((t("Today", "今天"), today)) }
-        if !recent.isEmpty { groups.append((t("Previous 7 Days", "最近 7 天"), recent)) }
-        if !earlier.isEmpty { groups.append((t("Earlier", "更早"), earlier)) }
-        return groups
-    }
-
-    private var conversationSidebar: some View {
-        let isDark = colorScheme == .dark
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(t("Study Assistant", "学习助手"))
-                    .font(.headline)
-                Spacer()
-                Button {
-                    session.select(nil)
-                    inputFocused = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(t("New Chat", "新聊天"))
-                .accessibilityLabel(t("New Chat", "新聊天"))
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                TextField(t("Search chats…", "搜索对话…"), text: $sidebarSearch)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-                if !sidebarSearch.isEmpty {
-                    Button { sidebarSearch = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-
-            Button {
-                session.select(nil)
-                inputFocused = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 13))
-                    Text(t("New Chat", "新聊天"))
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(session.currentID == nil ? Color.accentColor.opacity(isDark ? 0.20 : 0.12) : .clear,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
-
-            Divider().padding(.horizontal, 12)
-
-            if filteredThreads.isEmpty {
-                VStack(spacing: 6) {
-                    Text(sidebarSearch.isEmpty ? t("No conversations yet", "暂无历史对话") : t("No matching chats", "未找到相关对话"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(groupedThreads, id: \.label) { group in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(group.label)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.top, 4)
-                                    .padding(.bottom, 2)
-                                ForEach(group.items) { thread in
-                                    sidebarThreadRow(thread)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
-                }
-            }
-        }
-        .frame(width: 236)
-        .background(Color.primary.opacity(isDark ? 0.03 : 0.018))
-    }
-
-    private func sidebarThreadRow(_ thread: AIChatThread) -> some View {
-        let isSelected = session.currentID == thread.id
-        let isHovered = hoveredThreadID == thread.id
-        let isDark = colorScheme == .dark
-        return HStack(spacing: 6) {
-            Button {
-                session.select(thread.id)
-            } label: {
-                Text(thread.title ?? t("New Chat", "新聊天"))
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if isHovered || isSelected {
-                Button {
-                    session.delete(thread.id)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(t("Delete Conversation", "删除对话"))
-                .accessibilityLabel(t("Delete Conversation", "删除对话"))
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? Color.primary.opacity(isDark ? 0.12 : 0.08)
-                      : (isHovered ? Color.primary.opacity(isDark ? 0.06 : 0.04) : .clear))
-        )
-        .onHover { hovering in
-            if hovering { hoveredThreadID = thread.id }
-            else if hoveredThreadID == thread.id { hoveredThreadID = nil }
-        }
-        .contextMenu {
-            Button(t("Rename…", "重命名…"), systemImage: "pencil") {
-                renameDraft = thread.title ?? ""
-                renamingThread = thread
-            }
-            Divider()
-            Button(t("Delete Conversation", "删除对话"), systemImage: "trash", role: .destructive) {
-                session.delete(thread.id)
-            }
-        }
-    }
-
-    // MARK: - Right Layer: Main Chat Canvas
+    // MARK: - Main Chat Canvas
 
     private var chatMainPane: some View {
         VStack(spacing: 0) {
@@ -361,10 +172,8 @@ struct IntelligenceChatView: View {
 
     private var chatHeader: some View {
         HStack(spacing: 10) {
-            if showsSidebar {
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) { isSidebarExpanded.toggle() }
-                } label: {
+            if let workspaceDrawerToggle {
+                Button(action: workspaceDrawerToggle) {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
@@ -372,8 +181,8 @@ struct IntelligenceChatView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(t("Toggle Conversations", "显示／隐藏聊天列表"))
-                .accessibilityLabel(t("Toggle Conversations", "显示／隐藏聊天列表"))
+                .help(isDrawerExpanded ? t("Hide AI Sidebar", "隐藏 AI 侧栏") : t("Show AI Sidebar", "显示 AI 侧栏"))
+                .accessibilityLabel(isDrawerExpanded ? t("Hide AI Sidebar", "隐藏 AI 侧栏") : t("Show AI Sidebar", "显示 AI 侧栏"))
             } else {
                 Button { showsHistory.toggle() } label: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -387,24 +196,46 @@ struct IntelligenceChatView: View {
                 .popover(isPresented: $showsHistory, arrowEdge: .bottom) { history }
             }
 
-            Text(session.current?.title ?? t("Study Assistant", "学习助手"))
+            Text(session.current?.title ?? (workspaceDrawerToggle != nil ? t("New Chat", "新聊天") : t("Study Assistant", "学习助手")))
                 .font(.headline)
                 .lineLimit(1)
             Spacer()
 
+            if workspaceDrawerToggle != nil, !isDrawerExpanded, let onSwitchToPlanning {
+                Button(action: onSwitchToPlanning) {
+                    Label(t("Smart Schedule", "智能规划"), systemImage: "calendar.badge.clock")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
             if let current = session.current {
-                Button {
-                    session.delete(current.id)
+                Menu {
+                    Button(t("Rename…", "重命名…"), systemImage: "pencil") {
+                        renameDraft = current.title ?? ""
+                        renamingThread = current
+                    }
+                    Button(t("New Chat", "新聊天"), systemImage: "square.and.pencil") {
+                        session.select(nil)
+                        inputFocused = true
+                    }
+                    Divider()
+                    Button(t("Delete Conversation", "删除当前对话"), systemImage: "trash", role: .destructive) {
+                        session.delete(current.id)
+                    }
                 } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 13))
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help(t("Delete Conversation", "删除当前对话"))
-                .accessibilityLabel(t("Delete Conversation", "删除当前对话"))
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(t("Conversation Actions", "对话操作"))
+                .accessibilityLabel(t("Conversation Actions", "对话操作"))
             }
 
             if let onClose {
@@ -581,7 +412,7 @@ struct IntelligenceChatView: View {
             Button(t("Extract Text from PDF / File…", "提取 PDF / 文本文件文字…"), systemImage: "doc.text") {
                 importKind = .document
             }
-            if !showsSidebar {
+            if workspaceDrawerToggle == nil {
                 Divider()
                 Button(t("New Conversation", "新建对话"), systemImage: "square.and.pencil") {
                     session.select(nil)

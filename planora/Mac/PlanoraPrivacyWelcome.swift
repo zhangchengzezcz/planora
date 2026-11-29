@@ -258,8 +258,8 @@ struct PlanoraPrivacyWelcome: View {
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("bubble.left.and.text.bubble.right", t("Standalone 3-layer Study Assistant", "独立三层学习助手与本地 OCR"),
-                    t("Browse, search, delete, and auto-title chats beside your main sidebar, and extract text from images or PDFs locally.", "在原左侧栏旁新增可折叠聊天列表，支持自动主题命名、删除与搜索；输入框「+」支持本机 Vision OCR 识图与 PDF 提字。"))
+                feature("sparkles", t("Unified 3-layer Planora AI & local OCR", "统一三层 Planora AI 工作区与本地 OCR"),
+                    t("Access Study Assistant chats and Smart Schedule together inside Planora AI, with auto-titled threads and local Vision OCR.", "在 Planora AI 内统一管理学习助手对话与智能规划，支持可折叠对话栏、自动主题命名与本机 Vision OCR 识图提字。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
                 feature("bolt.horizontal.circle", t("Faster downloads with ETA & proxy auto-adapt", "多路加速下载、剩余时间与代理自动适配"),
                     t("Multi-lane TCP downloads show live speed and remaining time, automatically adapting to system, Clash, and Stash proxies.", "8 路独立 TCP 分段加速并显示预计剩余时间，自动识别系统与 Clash / Stash 等本地代理，且准确检查新旧模型版本。"))
