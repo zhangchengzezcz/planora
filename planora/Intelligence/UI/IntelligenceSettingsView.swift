@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct IntelligenceSettingsView: View {
     @Bindable var manager: LocalAIModelManager
     var showsPriorityMode = false
+    @State private var backendStore = AIBackendStore.shared
     @AppStorage(AIPriorityMode.storageKey) private var priorityMode = AIPriorityMode.automatic
     @AppStorage(AIWebSearchSettings.tavilyAPIKey) private var tavilyAPIKey = ""
     @AppStorage(AIWebSearchSettings.braveAPIKey) private var braveAPIKey = ""
@@ -15,6 +16,16 @@ struct IntelligenceSettingsView: View {
     @State private var confirmation: Confirmation?
     @State private var selectedVersions: [String: String] = [:]
     @State private var resolvedProxySummary: String?
+    @State private var editingProfile: ExternalAPIEditorState?
+    @State private var testingProfileID: UUID?
+    @State private var testResults: [UUID: String] = [:]
+    @State private var chinaQwenKeyDraft = ""
+    @State private var chinaQwenSaved = false
+
+    private struct ExternalAPIEditorState: Identifiable {
+        let id = UUID()
+        let existing: AIExternalAPIProfile?
+    }
 
     private enum Confirmation {
         case delete(LocalAIModelManifest)
@@ -44,7 +55,99 @@ struct IntelligenceSettingsView: View {
                     }
                 }
             }
-            Section(Self.title("Installed on This Mac", "此 Mac 上的模型")) {
+            Section {
+                appleBackendRow(
+                    title: Self.title("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI · Foundation Models）"),
+                    subtitle: AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: false),
+                    symbol: "apple.intelligence",
+                    isReady: backendStore.appleAvailability.isAvailable,
+                    isActive: backendStore.activeBackend == .appleSiriLocal
+                ) {
+                    backendStore.select(.appleSiriLocal)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    appleBackendRow(
+                        title: Self.title("Apple China Mainland AI", "Apple 中国大陆 AI（国行本地 / 通义千问）"),
+                        subtitle: backendStore.appleAvailability.isAvailable
+                            ? AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: true)
+                            : (backendStore.hasChinaQwenKey
+                               ? Self.title("Connected via China Mainland Qwen (\(backendStore.chinaQwenModel), direct).",
+                                            "已配置国内通义千问（\(backendStore.chinaQwenModel)，国内直连免代理）。")
+                               : AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability, isChinaMode: true)),
+                        symbol: "sparkles.rectangle.stack",
+                        isReady: backendStore.appleAvailability.isAvailable || backendStore.hasChinaQwenKey,
+                        isActive: backendStore.activeBackend == .appleChinaMainland
+                    ) {
+                        backendStore.select(.appleChinaMainland)
+                    }
+
+                    if !backendStore.appleAvailability.isAvailable {
+                        HStack(spacing: 8) {
+                            SecureField(
+                                Self.title("Alibaba Qwen (DashScope) API Key (Optional)", "阿里云百炼通义千问 API Key（国行系统未开放时直连）"),
+                                text: $chinaQwenKeyDraft
+                            )
+                            Picker("", selection: $backendStore.chinaQwenModel) {
+                                Text("qwen-plus").tag("qwen-plus")
+                                Text("qwen-turbo").tag("qwen-turbo")
+                                Text("qwen-max").tag("qwen-max")
+                            }
+                            .labelsHidden()
+                            .frame(width: 112)
+                            Button(chinaQwenSaved ? Self.title("Saved", "已保存") : Self.title("Save", "保存")) {
+                                backendStore.saveChinaQwenKey(chinaQwenKeyDraft)
+                                chinaQwenSaved = true
+                                Task {
+                                    try? await Task.sleep(for: .seconds(1.5))
+                                    chinaQwenSaved = false
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            } header: {
+                Text(Self.title("Apple Models", "Apple 本地模型接入"))
+            }
+
+            Section {
+                if backendStore.profiles.isEmpty {
+                    Text(Self.title(
+                        "Import DeepSeek, OpenAI (GPT), Qwen, Kimi, GLM, Ollama, or any OpenAI-compatible API. Keys are stored in macOS Keychain.",
+                        "支持导入 DeepSeek、OpenAI (GPT)、通义千问、Kimi、智谱 GLM、本机 Ollama 或任意 OpenAI 兼容接口；密钥安全存于 macOS 钥匙串。"
+                    ))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                } else {
+                    ForEach(backendStore.profiles) { profile in
+                        externalProfileRow(profile)
+                    }
+                }
+                Button(Self.title("Import Model API…", "导入外部模型 API…"), systemImage: "plus.circle") {
+                    editingProfile = ExternalAPIEditorState(existing: nil)
+                }
+            } header: {
+                Text(Self.title("External & Custom Model APIs", "外部模型 API 导入（DeepSeek · GPT 等）"))
+            }
+
+            Section {
+                HStack {
+                    Text(Self.title("Planora Local MLX Engine", "Planora 本机 MLX 离线模型"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if backendStore.activeBackend == .localMLX {
+                        Label(Self.title("Active", "当前使用"), systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .symbolRenderingMode(.multicolor)
+                    } else {
+                        Button(Self.title("Use Local MLX", "切换回本机模型")) {
+                            backendStore.select(.localMLX)
+                        }
+                        .controlSize(.small)
+                    }
+                }
                 ForEach(manager.models) { primary in
                     let variants = manager.variants(for: primary)
                     let state = manager.states[primary.id] ?? .notInstalled
@@ -65,6 +168,8 @@ struct IntelligenceSettingsView: View {
                     }
                     modelRow(selected, primary: primary)
                 }
+            } header: {
+                Text(Self.title("Installed on This Mac", "此 Mac 上的离线模型"))
             }
             Section(Self.title("Privacy & Network", "隐私与网络")) {
                 LabeledContent {
@@ -122,9 +227,23 @@ struct IntelligenceSettingsView: View {
         }
         .formStyle(.grouped)
         .task {
+            backendStore.refreshAppleAvailability()
+            chinaQwenKeyDraft = backendStore.chinaQwenKey() ?? ""
             await manager.refreshModels()
             resolvedProxySummary = await Task.detached(priority: .utility) { DownloadProxyResolver.resolve().summary }.value
             await manager.checkForModelUpdates()
+        }
+        .sheet(item: $editingProfile) { editor in
+            ExternalAPIProfileEditorSheet(
+                existing: editor.existing,
+                initialKey: editor.existing.flatMap { backendStore.apiKey(for: $0.id) } ?? ""
+            ) { profile, key, activate in
+                backendStore.upsert(profile, apiKey: key)
+                if activate { backendStore.select(.externalAPI(profile.id)) }
+                editingProfile = nil
+            } onCancel: {
+                editingProfile = nil
+            }
         }
         .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.folder]) { result in
             guard let model = importingModel else { return }
@@ -292,6 +411,246 @@ struct IntelligenceSettingsView: View {
 
     private func formatted(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func appleBackendRow(title: String, subtitle: String, symbol: String, isReady: Bool, isActive: Bool, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(isReady ? Color.accentColor : Color.secondary)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(title).font(.headline)
+                    Circle().fill(isReady ? Color.green : Color.orange).frame(width: 7, height: 7)
+                }
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if isActive {
+                Label(Self.title("Active", "当前使用"), systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.medium))
+                    .symbolRenderingMode(.multicolor)
+            } else {
+                Button(Self.title("Use", "设为当前"), action: action)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    private func externalProfileRow(_ profile: AIExternalAPIProfile) -> some View {
+        let isActive = backendStore.activeBackend == .externalAPI(profile.id)
+        let isTesting = testingProfileID == profile.id
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(profile.name).font(.headline)
+                        Text(profile.modelName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    Text(profile.baseURL)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if isActive {
+                    Label(Self.title("Active", "当前使用"), systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .symbolRenderingMode(.multicolor)
+                } else {
+                    Button(Self.title("Use", "设为当前")) {
+                        backendStore.select(.externalAPI(profile.id))
+                    }
+                    .controlSize(.small)
+                }
+                Button {
+                    testingProfileID = profile.id
+                    testResults[profile.id] = nil
+                    let key = backendStore.apiKey(for: profile.id)
+                    Task {
+                        let result = await OpenAICompatibleClient.testConnection(profile: profile, apiKey: key)
+                        await MainActor.run {
+                            testingProfileID = nil
+                            switch result {
+                            case .success(let latency):
+                                testResults[profile.id] = "✓ \(Self.title("Connected", "连接成功")) (\(latency))"
+                            case .failure(let error):
+                                testResults[profile.id] = "✕ \(error.localizedDescription)"
+                            }
+                        }
+                    }
+                } label: {
+                    if isTesting { ProgressView().controlSize(.mini) }
+                    else { Text(Self.title("Test", "测试")) }
+                }
+                .controlSize(.small)
+                .disabled(isTesting)
+
+                Button {
+                    editingProfile = ExternalAPIEditorState(existing: profile)
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .buttonStyle(.borderless)
+                .help(Self.title("Edit", "编辑"))
+
+                Button(role: .destructive) {
+                    backendStore.delete(profile.id)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .help(Self.title("Delete", "删除"))
+            }
+            if let status = testResults[profile.id] {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(status.hasPrefix("✓") ? Color.green : Color.red)
+            }
+        }
+    }
+}
+
+private struct ExternalAPIProfileEditorSheet: View {
+    let existing: AIExternalAPIProfile?
+    let onSave: (AIExternalAPIProfile, String, Bool) -> Void
+    let onCancel: () -> Void
+
+    @State private var preset: AIExternalAPIPreset
+    @State private var name: String
+    @State private var baseURL: String
+    @State private var modelName: String
+    @State private var apiKey: String
+    @State private var usesProxy: Bool
+    @State private var activateOnSave = true
+    @State private var testing = false
+    @State private var testStatus: String?
+    private let t = IntelligenceSettingsView.title
+
+    init(existing: AIExternalAPIProfile?, initialKey: String,
+         onSave: @escaping (AIExternalAPIProfile, String, Bool) -> Void,
+         onCancel: @escaping () -> Void) {
+        self.existing = existing
+        self.onSave = onSave
+        self.onCancel = onCancel
+        let p = existing?.preset ?? .deepSeek
+        _preset = State(initialValue: p)
+        _name = State(initialValue: existing?.name ?? p.displayName)
+        _baseURL = State(initialValue: existing?.baseURL ?? p.defaultBaseURL)
+        _modelName = State(initialValue: existing?.modelName ?? p.defaultModel)
+        _apiKey = State(initialValue: initialKey)
+        _usesProxy = State(initialValue: existing?.usesProxy ?? true)
+    }
+
+    private var draftProfile: AIExternalAPIProfile {
+        AIExternalAPIProfile(
+            id: existing?.id ?? UUID(),
+            preset: preset,
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? preset.displayName : name.trimmingCharacters(in: .whitespacesAndNewlines),
+            baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            modelName: modelName.trimmingCharacters(in: .whitespacesAndNewlines),
+            usesProxy: usesProxy
+        )
+    }
+
+    private var canSave: Bool {
+        OpenAICompatibleClient.endpointURL(baseURL: baseURL) != nil
+            && !modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (!preset.requiresAPIKey || !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(t("Provider Preset", "模型服务预设")) {
+                    Picker(t("Provider", "服务商"), selection: $preset) {
+                        ForEach(AIExternalAPIPreset.allCases) { item in
+                            Text(item.displayName).tag(item)
+                        }
+                    }
+                    .onChange(of: preset) { _, newValue in
+                        if existing == nil {
+                            name = newValue.displayName
+                            baseURL = newValue.defaultBaseURL
+                            modelName = newValue.defaultModel
+                        }
+                    }
+                }
+                Section(t("Connection", "接口配置")) {
+                    TextField(t("Display Name", "显示名称"), text: $name)
+                    TextField(t("Base URL (OpenAI-compatible)", "接口 Base URL"), text: $baseURL)
+                    TextField(t("Model ID", "模型名称 (Model ID)"), text: $modelName)
+                    if !preset.suggestedModels.isEmpty {
+                        HStack(spacing: 6) {
+                            Text(t("Quick pick:", "常用:")).font(.caption).foregroundStyle(.secondary)
+                            ForEach(preset.suggestedModels, id: \.self) { candidate in
+                                Button(candidate) { modelName = candidate }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                            }
+                        }
+                    }
+                    SecureField(
+                        preset.requiresAPIKey ? t("API Key (stored in Keychain)", "API Key（安全保存至钥匙串）") : t("API Key (Optional for Ollama)", "API Key（本机 Ollama 可留空）"),
+                        text: $apiKey
+                    )
+                    Toggle(t("Auto-adapt proxy for international endpoints", "国际接口自动适配 Clash / Stash / 系统代理"), isOn: $usesProxy)
+                    Toggle(t("Switch to this model after saving", "保存后立即设为当前模型"), isOn: $activateOnSave)
+                }
+                if let testStatus {
+                    Section {
+                        Text(testStatus)
+                            .font(.callout)
+                            .foregroundStyle(testStatus.hasPrefix("✓") ? Color.green : Color.red)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(existing == nil ? t("Import Model API", "导入外部模型 API") : t("Edit Model API", "编辑外部模型 API"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "Cancel"), action: onCancel)
+                }
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        testing = true
+                        testStatus = nil
+                        let profile = draftProfile
+                        let key = apiKey
+                        Task {
+                            let res = await OpenAICompatibleClient.testConnection(profile: profile, apiKey: key)
+                            await MainActor.run {
+                                testing = false
+                                switch res {
+                                case .success(let ms): testStatus = "✓ \(t("Connection succeeded", "连接测试通过")) (\(ms))"
+                                case .failure(let err): testStatus = "✕ \(err.localizedDescription)"
+                                }
+                            }
+                        }
+                    } label: {
+                        if testing { ProgressView().controlSize(.small) }
+                        else { Text(t("Test Connection", "测试连接")) }
+                    }
+                    .disabled(!canSave || testing)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(t("Save", "保存")) {
+                        onSave(draftProfile, apiKey, activateOnSave)
+                    }
+                    .disabled(!canSave)
+                }
+            }
+        }
+        .frame(minWidth: 500, idealWidth: 560, minHeight: 430, idealHeight: 500)
     }
 }
 #endif

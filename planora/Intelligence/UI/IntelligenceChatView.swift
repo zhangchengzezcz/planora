@@ -29,6 +29,7 @@ struct IntelligenceChatView: View {
     @Query private var tasks: [PlanoraTask]
     @State private var session: AIChatSession
     @State private var manager = LocalAIModelManager.shared
+    @State private var backendStore = AIBackendStore.shared
     @State private var draft = ""
     @State private var showsHistory = false
     @State private var renamingThread: AIChatThread?
@@ -294,16 +295,12 @@ struct IntelligenceChatView: View {
     // MARK: - Composer (with Vision OCR / File Text Extraction `+` Button)
 
     private var modelTitleParts: (name: String, tag: String) {
-        guard let manifest = activeModel?.manifest else {
-            return (t("Local Model", "本地模型"), t("Not Ready", "未安装"))
-        }
-        if let open = manifest.displayName.firstIndex(of: "("),
-           let close = manifest.displayName.lastIndex(of: ")"), open < close {
-            let base = manifest.displayName[..<open].trimmingCharacters(in: .whitespaces)
-            let detail = manifest.displayName[manifest.displayName.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
-            return (base, detail)
-        }
-        return (manifest.displayName, manifest.parameterCount)
+        let info = backendStore.activeTitleParts(installedLocal: activeModel)
+        return (info.name, info.tag)
+    }
+
+    private var activeBackendReady: Bool {
+        backendStore.activeTitleParts(installedLocal: activeModel).isReady
     }
 
     private var composer: some View {
@@ -525,15 +522,60 @@ struct IntelligenceChatView: View {
 
     private var modelPickerButton: some View {
         let parts = modelTitleParts
-        return Button { showsModels = true } label: {
+        return Menu {
+            Button {
+                backendStore.select(.localMLX)
+            } label: {
+                Label(
+                    activeModel?.manifest.displayName ?? t("Planora Mini (Local MLX)", "Planora Mini（本机 MLX）"),
+                    systemImage: backendStore.activeBackend == .localMLX ? "checkmark" : "cpu"
+                )
+            }
+            Divider()
+            Button {
+                backendStore.refreshAppleAvailability()
+                backendStore.select(.appleSiriLocal)
+            } label: {
+                Label(
+                    t("Apple On-Device Model (Siri AI)", "Apple 本地模型（Siri AI）"),
+                    systemImage: backendStore.activeBackend == .appleSiriLocal ? "checkmark" : "apple.intelligence"
+                )
+            }
+            Button {
+                backendStore.refreshAppleAvailability()
+                backendStore.select(.appleChinaMainland)
+            } label: {
+                Label(
+                    t("Apple China Mainland AI", "Apple 中国大陆 AI"),
+                    systemImage: backendStore.activeBackend == .appleChinaMainland ? "checkmark" : "sparkles"
+                )
+            }
+            if !backendStore.profiles.isEmpty {
+                Divider()
+                ForEach(backendStore.profiles) { profile in
+                    Button {
+                        backendStore.select(.externalAPI(profile.id))
+                    } label: {
+                        Label(
+                            "\(profile.name) · \(profile.modelName)",
+                            systemImage: backendStore.activeBackend == .externalAPI(profile.id) ? "checkmark" : "cloud"
+                        )
+                    }
+                }
+            }
+            Divider()
+            Button(t("Import & Manage Models…", "导入与管理模型…"), systemImage: "slider.horizontal.3") {
+                showsModels = true
+            }
+        } label: {
             HStack(spacing: 5) {
                 Text(parts.name)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                if composerWidth >= 340 {
+                if composerWidth >= 360 {
                     Text(parts.tag)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -545,8 +587,10 @@ struct IntelligenceChatView: View {
             .padding(.vertical, 4)
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
-        .help(t("Local Model Settings", "本地模型设置"))
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(t("Switch AI Model or Import API", "切换 AI 模型或导入外部 API"))
     }
 
     private var contextMode: AIChatContextMode {
@@ -726,7 +770,7 @@ struct IntelligenceChatView: View {
 
     private var telemetryPill: some View {
         let isDark = colorScheme == .dark
-        let ready = activeModel != nil
+        let ready = activeBackendReady
         let ratio = displayedContextRatio
         let ringColor: Color = ratio > 0.85 ? .red : (ratio > 0.65 ? .orange : .accentColor)
         let speed = displayedSpeed

@@ -209,10 +209,22 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                     await MainActor.run { MLXLiveTelemetry.shared.beginChatGeneration(promptTokens: promptTokenCount) }
                 }
                 try Task.checkCancellation()
-                let sampler: any LogitSampler = request.sampling == .greedy
-                    ? ArgMaxSampler() : QwenNonThinkingSampler()
+                let sampler: any LogitSampler
+                let logitProcessor: (any LogitProcessor)?
+                switch request.sampling {
+                case .greedy:
+                    sampler = ArgMaxSampler()
+                    logitProcessor = nil
+                case .conversational:
+                    // Moderate nucleus sampling + repetition penalty prevents 1B greedy lock-in and topic repetition.
+                    sampler = TopPSampler(temperature: 0.45, topP: 0.85)
+                    logitProcessor = RepetitionContext(repetitionPenalty: 1.15, repetitionContextSize: 64)
+                case .qwenNonThinking:
+                    sampler = QwenNonThinkingSampler()
+                    logitProcessor = RepetitionContext(repetitionPenalty: 1.10, repetitionContextSize: 64)
+                }
                 let iterator = try TokenIterator(input: input, model: context.model,
-                    processor: nil, sampler: sampler, maxTokens: request.maximumOutputTokens)
+                    processor: logitProcessor, sampler: sampler, maxTokens: request.maximumOutputTokens)
                 let requestStart = CFAbsoluteTimeGetCurrent()
                 var firstTokenTime: CFAbsoluteTime?
                 let result = MLXLMCommon.generate(input: input, context: context,

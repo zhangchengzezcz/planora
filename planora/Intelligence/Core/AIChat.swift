@@ -29,15 +29,15 @@ nonisolated enum AIChatContext {
         case .automatic:
             let chineseKeywords = [
                 "任务", "作业", "考试", "小测", "测验", "截止", "到期", "范围", "备注", "说明",
-                "优先级", "计划", "安排", "日程", "待办", "今天", "明天", "后天", "本周", "这周", "下周",
-                "近期", "最近", "拖延", "逾期", "复习", "实验", "报告", "论文", "阅读",
+                "优先级", "计划", "安排", "日程", "待办", "拖延", "逾期", "复习", "实验", "报告", "论文",
+                "要交", "什么时候交", "几点交", "ddl", "managebac",
                 "语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "经济", "商科", "计算机", "音乐", "美术"
             ]
             if chineseKeywords.contains(where: { lower.contains($0) }) { return true }
             let englishWords: Set<String> = [
                 "task", "tasks", "homework", "assignment", "assignments", "quiz", "quizzes",
                 "exam", "exams", "test", "tests", "deadline", "deadlines", "due", "ddl",
-                "scope", "notes", "priority", "schedule", "plan", "today", "tomorrow", "week",
+                "scope", "notes", "priority", "schedule", "plan",
                 "upcoming", "overdue", "revision", "lab", "report", "essay", "ia", "ee", "tok", "cas"
             ]
             let tokens = Set(lower.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init))
@@ -48,10 +48,10 @@ nonisolated enum AIChatContext {
         }
     }
 
-    static func compact(_ history: [AIChatMessage]) -> (recent: [AIChatMessage], earlier: String) {
+    static func compact(_ history: [AIChatMessage], maxTurns: Int = 6, maxBytes: Int = 3_200) -> (recent: [AIChatMessage], earlier: String) {
         var recent: [AIChatMessage] = []
-        var budget = 3_200
-        for message in history.reversed().prefix(6) {
+        var budget = maxBytes
+        for message in history.reversed().prefix(maxTurns) {
             guard message.text.utf8.count <= budget else { break }
             recent.insert(message, at: 0)
             budget -= message.text.utf8.count

@@ -9,7 +9,7 @@ nonisolated struct AIModelCapabilities: Codable, Equatable, Sendable {
 }
 
 nonisolated enum AIProviderKind: String, Codable, Sendable {
-    case local, appleFoundation, kimi, zai, qwen, deepSeek
+    case local, appleFoundation, appleChinaAI, openAI, kimi, zai, qwen, deepSeek, custom
 }
 
 nonisolated struct AIRequest: Sendable {
@@ -33,6 +33,7 @@ nonisolated struct AIChatMessage: Codable, Identifiable, Equatable, Sendable {
 
 nonisolated enum AISamplingProfile: String, Codable, Sendable {
     case greedy
+    case conversational
     case qwenNonThinking
 }
 

@@ -388,8 +388,8 @@ struct PlanoraPrivacyAgreementView: View {
                         t("Tasks, notes, courses, attendance, profile information, imported notices, and local settings are stored on this Mac. Planora does not upload this content to Planora servers, cloud AI providers, analytics, or model-training services.",
                           "任务、笔记、课程、出勤、个人资料、导入的通知和本地设置保存在此 Mac。Planora 不会将这些内容上传到 Planora 服务器、云端 AI、分析服务或模型训练服务。"))
                     section(t("How Planora AI uses your data", "Planora AI 如何使用数据"),
-                        t("Text extraction from supported images, model inference, and priority assessment run on this Mac. There is no cloud AI fallback. You can use manual priority and remove the model in Settings.",
-                          "受支持图片的文字识别、模型推理与优先级判断都在此 Mac 上运行，不会退回到云端 AI。你可在设置中改用手动优先级或删除模型。"))
+                        t("Planora Mini (local MLX), Apple On-Device Foundation Models, OCR text extraction, and automatic priority scans run on this Mac. If you explicitly import and select an external model API (such as DeepSeek, OpenAI, or Alibaba Qwen), your API key stays in macOS Keychain and only the active conversation prompt is sent directly to the provider you configured.",
+                          "Planora Mini（本机 MLX）、Apple 本地 Foundation 模型、图片 OCR 识字与后台自动优先级扫描均在此 Mac 上运行。仅当你主动导入并切换到外部模型 API（如 DeepSeek、OpenAI、通义千问等）时，API 密钥保存在 macOS 钥匙串中，且仅将当前对话请求直发给你配置的模型服务商。"))
                     section(t("Conversation history", "聊天记录"),
                         t("Study Assistant conversations are saved on this Mac. When a conversation gets long, Planora sends recent turns and short excerpts from earlier messages to the on-device model. This does not replace the saved transcript. You can delete individual conversations from the history menu.",
                           "学习助手的聊天记录保存在此 Mac。对话较长时，Planora 仅将近期对话和较早消息的部分摘录交给设备内模型，不会改写已保存的记录。你可以在聊天记录菜单中逐条删除对话。"))

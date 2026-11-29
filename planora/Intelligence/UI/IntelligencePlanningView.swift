@@ -65,6 +65,7 @@ struct PlanoraAIWorkspaceView: View {
     var store: PlanoraStore
     @State private var session: AIChatSession
     @State private var manager = LocalAIModelManager.shared
+    @State private var backendStore = AIBackendStore.shared
     @State private var mode: Mode = .assistant
     @State private var isDrawerExpanded = true
     @State private var sidebarSearch = ""
@@ -260,11 +261,12 @@ struct PlanoraAIWorkspaceView: View {
             Divider()
 
             Button { showsModels = true } label: {
+                let info = backendStore.activeTitleParts(installedLocal: activeModel)
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(activeModel != nil ? Color.green : Color.orange)
+                        .fill(info.isReady ? Color.green : Color.orange)
                         .frame(width: 7, height: 7)
-                    Text(shortModelName)
+                    Text(info.name)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -278,7 +280,7 @@ struct PlanoraAIWorkspaceView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(t("Local Model Settings", "本地模型设置"))
+            .help(t("Model & API Settings", "本地模型与外部 API 设置"))
         }
         .frame(width: 232)
         .background(Color.primary.opacity(isDark ? 0.028 : 0.016))
