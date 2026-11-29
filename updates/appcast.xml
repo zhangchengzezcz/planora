@@ -9,6 +9,33 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.3.1</title>
+            <pubDate>Sun, 29 Nov 2026 16:26:57 +0800</pubDate>
+            <sparkle:version>55</sparkle:version>
+            <sparkle:shortVersionString>2.4.3.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.3.1
+
+## 中文
+
+- **重整「Planora AI」信息架构与三层人机交互**：
+  - 将「学习助手」收回至左侧栏唯一的 **Planora AI** 入口下，移除左侧栏重复入口与顶部冗余的「计划 / 学习助手」双标签切换器。
+  - 在「Planora AI」内采用清晰的三层 macOS 布局：左侧应用导航不动，中间为可折叠的 **Planora AI 侧栏**（统一收纳「新聊天」「智能规划」「提取任务」「搜索与历史对话」及底部「本地模型」状态），右侧为当前 AI 主画布。
+  - 清理了重复的「新聊天」按钮、嵌套导航标题与高风险直露删除图标，对话重命名与删除统一收归悬停 `•••` 菜单与右键菜单；侧栏折叠时顶栏仍保留一键切换入口。
+
+## English
+
+- **Unified Planora AI information architecture & 3-layer macOS HCI**:
+  - Consolidates Study Assistant back under the single **Planora AI** sidebar entry and removes the redundant top `Planning | Study Assistant` segmented switcher.
+  - Presents a cohesive 3-layer layout inside Planora AI: main app sidebar on the left, collapsible **Planora AI drawer** in the middle (`New Chat`, `Smart Schedule`, `Extract Tasks`, searchable grouped conversation history, and active local model status), and the active AI canvas on the right.
+  - Removes duplicate New Chat buttons, nested navigation titles, and intrusive inline trash icons, moving rename/delete actions to a subtle hover `•••` menu and context menu.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.3.1/Planora-2.4.3.1-macOS.zip" length="21374590" type="application/octet-stream" sparkle:edSignature="qciMYX19ozPI2mAZ8mmNYyHcAlBN1z1/fN8w4czmAxm58pK4Souvw4LHO38W5oPoyPpvuA3ECCWi7Sg3iGTZDg=="/>
+        </item>
+        <item>
             <title>2.4.3</title>
             <pubDate>Sun, 29 Nov 2026 16:17:38 +0800</pubDate>
             <sparkle:version>54</sparkle:version>
@@ -57,34 +84,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.2/Planora-2.4.2-macOS.zip" length="21316213" type="application/octet-stream" sparkle:edSignature="iZ1t970NGkGHVi2H1DEyy1H4HKEa136Mro8dMRiMR/bfhwwNXFVitRNROs/pvxcodJGARO555jKrU0NY2fW9BA=="/>
-        </item>
-        <item>
-            <title>2.4.1</title>
-            <pubDate>Sun, 29 Nov 2026 16:00:20 +0800</pubDate>
-            <sparkle:version>52</sparkle:version>
-            <sparkle:shortVersionString>2.4.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.1
-
-## 中文
-
-- **修复多轮对话注意力劫持与复读问题**：仅在明确询问前文/回忆（如“刚才”、“上一条”、“what did i say”）时才注入回忆引用块，普通多轮对话保持干净直连，彻底解决连续对话中意外复读首句的问题。
-- **右下角新增「当前对话」上下文模式弹框**：点击输入框右下角模式按钮可自由切换三种模式：
-  - **纯净对话**：不附带任务 JSON，专注通用问答与写作（输入 `/tasks` 或 `@任务` 可单轮临时携带）。
-  - **智能按需（默认）**：提问涉及任务、作业、DDL 或科目时自动附带任务清单，普通闲聊零干扰。
-  - **始终带任务**：每轮都附带近期任务与说明，适合连续学习规划。
-- **纯净系统提示词优化**：未携带任务 JSON 时自动切换更精简的通用对话提示词，进一步提升本机 1B 模型的回答自然度与准确度。
-
-## English
-
-- **Fixes multi-turn attention hijacking / repetition**: Only wraps earlier user quotes when the message explicitly asks to recall prior turns, keeping normal multi-turn chats clean and natural.
-- **Adds the "This Conversation" context mode popover**: Click the bottom-right mode selector in the chat composer to switch between **Pure Chat** (no task JSON unless `/tasks` is used), **Smart Context (Default)** (attaches saved tasks only when asking about tasks, deadlines, or subjects), and **Always Tasks**.
-- **Cleaner general-chat system prompt**: Uses a concise general-chat prompt whenever no task JSON is attached, reducing distractions for the on-device 1B model.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.1/Planora-2.4.1-macOS.zip" length="21313356" type="application/octet-stream" sparkle:edSignature="1w7YRLoQyWNJZh6RQR8EhnrslljO9uzBGcQE9/AYTE2tC2vDC3RicLYFGKnM9ppKgoMwSMHoVTa8gXMKlxnHAQ=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -177,6 +176,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: Off9qMDC5zOPZveJRZqkWvytPsixpvpBL7vNHscFHAPpJBTqOYN+S1IJ73fdUoUZ+YzIZ/W4ESDJkciy80PXCA==
-length: 14609
+edSignature: F4WZyQD5gixx9wNvba28ZpqIy7OSCzBTY5Xge2S+d4JTHcFPhYxXGggXYz1Q7dReZqTcQRiNzcxV0e/LaRtlCQ==
+length: 14484
 -->
