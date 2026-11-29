@@ -9,6 +9,29 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.2</title>
+            <pubDate>Sun, 29 Nov 2026 16:06:30 +0800</pubDate>
+            <sparkle:version>53</sparkle:version>
+            <sparkle:shortVersionString>2.4.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.2
+
+## 中文
+
+- **紧急修复启动欢迎页点击无响应的问题**：修复 2.4 / 2.4.1 中隐藏的 SwiftUI 主窗口在首帧抢占焦点并拦截鼠标点击，导致 1120 × 760 升级欢迎页「同意并继续」按钮变灰且无法点击的问题。
+- 包含 2.4.1 的全部聊天上下文优化（右下角「当前对话」纯净对话 / 智能按需 / 始终带任务切换、防多轮复读）以及 2.4 的独立三层学习助手、本地 OCR 与多路代理加速下载。
+
+## English
+
+- **Hotfix for unresponsive upgrade welcome window**: Prevents the hidden SwiftUI host window from stealing key-window focus and intercepting clicks over the 1120 × 760 welcome window so "Agree and Continue" stays active and immediately clickable.
+- Includes all 2.4.1 chat context improvements ("This Conversation" mode popover and recall gating) and 2.4 features.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.2/Planora-2.4.2-macOS.zip" length="21316213" type="application/octet-stream" sparkle:edSignature="iZ1t970NGkGHVi2H1DEyy1H4HKEa136Mro8dMRiMR/bfhwwNXFVitRNROs/pvxcodJGARO555jKrU0NY2fW9BA=="/>
+        </item>
+        <item>
             <title>2.4.1</title>
             <pubDate>Sun, 29 Nov 2026 16:00:20 +0800</pubDate>
             <sparkle:version>52</sparkle:version>
@@ -64,33 +87,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4/Planora-2.4-macOS.zip" length="21278557" type="application/octet-stream" sparkle:edSignature="gGhXWlGwm9Oqc0/WRE7pQI+mYQhs1CF6kdKiZx7fCj19p9IjqpnrUn/TsW0YBy+jqtQYuyaJdYzXRPtHBpstBA=="/>
-        </item>
-        <item>
-            <title>2.3</title>
-            <pubDate>Sun, 29 Nov 2026 14:16:40 +0800</pubDate>
-            <sparkle:version>50</sparkle:version>
-            <sparkle:shortVersionString>2.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.3
-
-## 中文
-
-- 端内模型升级至 **MiniCPM5 v10**（单阶段训练，保留 `v7` 作为备选）。真实 IGCSE/IB 英文课程名识别、跨语言科目筛选与多轮回忆大幅提升；聊天上下文附带截断后的任务说明，有说明时原样读出、无说明时明确提示而不编造。
-- 聊天输入框全面改版为双层边框悬浮卡片：支持宽敞多行输入（`Return` 发送、`Shift+Return` 换行）、底部快捷 `+` 新建对话、点击切换已安装模型、实时显示近期任务数与本机 MLX `tok/s` 速度，以及「端内运行」标识。
-- 周历与月历新增就地任务/事件详情卡，可直接查看完整时间、个人笔记与 ManageBac 老师原文；未同步原文时支持在应用内只读获取，不再强制跳转浏览器。
-- 移除 Mac 右侧顶栏重复的个人头像（保留通知铃铛与侧栏底部个人入口）；科目自动映射支持唯一匹配防误选，聊天超出上下文时优先裁剪旧历史以保留当前问题与任务资料。
-
-## English
-
-- Upgrades the on-device model catalog to **MiniCPM5 v10** (single-stage fine-tune, keeping `v7` as fallback). Improves IGCSE/IB course-name extraction, cross-lingual subject filtering, and multi-turn recall; chat now includes bounded task notes so the assistant quotes real scope when present and stays honest when missing.
-- Redesigns the Study Assistant composer as a floating rounded card with spacious multiline input (`Return` to send, `Shift+Return` for newline), quick `+` new chat, clickable installed-model switcher, live upcoming-task & MLX `tok/s` telemetry, and an On-Device indicator.
-- Adds in-place task and event detail popovers to weekly and monthly calendars, separating ManageBac teacher instructions from personal notes and fetching teacher instructions read-only inside Planora without forcing a browser redirect.
-- Removes the duplicate top-right profile avatar in the Mac toolbar (keeping Notifications and the bottom-sidebar profile entry), adds unique-match subject mapping, and preserves saved task context when trimming overflowing chat history.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.3/Planora-2.3-macOS.zip" length="21102336" type="application/octet-stream" sparkle:edSignature="fCmxTJP5aSoFNMB1v2/2fv/gxMo/lJeq6e8862hYSsAK34mdpNjnrfqxihcWG+FE+vYHrPvPVTK/DZEOkgX6DA=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -183,6 +179,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: aZNDY95w7YwcVUV2K+MUhQawcbp3+W+IfxvTrtobrtrtSdoTKBxv91Uxs1gZaJshidg5BCpiaqGXeysyJ2QuCA==
-length: 17366
+edSignature: pwIf7LbDIyKOqpVHKxHLCs5yjn6+CqGCb8NDOMh9bAw1e5qWuX1Yqv5rIL2V1xJun11r1P2YID18X5BnUthcCw==
+length: 16126
 -->
