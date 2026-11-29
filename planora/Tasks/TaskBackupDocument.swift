@@ -646,6 +646,7 @@ private struct PlanoraTaskBackupItem: Codable {
     var percentageProgress: Double
     var stageName: String
     var notes: String
+    var detail: String?
     var createdDate: Date
     var isCompleted: Bool
     var completedDate: Date?
@@ -700,6 +701,7 @@ private struct PlanoraTaskBackupItem: Codable {
         percentageProgress = task.percentageProgress
         stageName = task.stageName
         notes = task.notes
+        detail = task.detailText
         createdDate = task.createdDate
         isCompleted = task.isCompleted
         completedDate = task.completedDate
@@ -770,6 +772,7 @@ private struct PlanoraTaskBackupItem: Codable {
             plannedDate: plannedDate
         )
         if type == .custom { restoredTask.customTypeName = TaskType.normalizedCustomName(customTypeName) }
+        restoredTask.detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let timelineData {
             restoredTask.timelineData = timelineData
@@ -1098,6 +1101,7 @@ private extension PlanoraTask {
         percentageProgress = source.percentageProgress
         stageName = source.stageName
         notes = source.notes
+        detail = source.detail ?? detail
         createdDate = source.createdDate
         isCompleted = source.isCompleted
         completedDate = source.completedDate

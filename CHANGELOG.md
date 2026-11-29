@@ -3,8 +3,10 @@
 ## 2.4.6 - 2026-11-29
 
 - iPhone 和 iPad 的任务详情与编辑页采用原生工具栏，去除重复的玻璃材质。聊天输入区与发送按钮共用一层玻璃。
+- iPhone、iPad 和 Mac 的完整任务页新增独立说明区，任务页和日历都可在 App 内按需读取老师原文。JSON v9 备份新增任务说明字段，兼容旧备份。
 - 手机端新增 Planora AI 标签，可在聊天区从左缘右滑查看历史对话。iOS 和 macOS 在系统模型就绪时均可直接使用 Apple 端侧模型，无需密钥；阿里云通义千问和其他外部模型保持独立，端侧不可用时不会自动改走云端。
 - Use native iPhone and iPad task toolbars without duplicate glass, and a single glass surface for the mobile chat composer.
+- Show task descriptions prominently across iPhone, iPad and Mac. Read teacher instructions inside task details or the calendar, and transfer descriptions in backward-compatible JSON v9 backups.
 - Add the Planora AI tab on iOS with a swipe from the left edge to open conversation history. On both platforms, use Apple's on-device model without a key when available. Qwen Cloud and external providers remain separate; there is no automatic cloud fallback.
 
 ## 2.4.5.1 - 2026-11-29

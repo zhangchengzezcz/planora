@@ -183,6 +183,7 @@ private struct CreateTaskFormView: View {
     @State private var pastPaperTarget = 0
     @State private var pastPapersCompleted = 0
     @State private var notes = ""
+    @State private var detail = ""
     @State private var reminders: [TaskReminder] = []
     @State private var recurrenceRule: TaskRecurrenceRule?
     @State private var hasEditedTitle = false
@@ -238,6 +239,11 @@ private struct CreateTaskFormView: View {
                         TextField(taskType.titlePlaceholder, text: titleBinding)
                             .textFieldStyle(.plain)
                             .font(.title3.weight(.semibold))
+
+                        PlanoraFieldLabel(TaskDescriptionPanel.title)
+                        TextField(TaskDescriptionPanel.title, text: $detail, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .lineLimit(3...6)
 
                         Divider()
 
@@ -460,6 +466,7 @@ private struct CreateTaskFormView: View {
             plannedDate: hasPlannedDate ? plannedDate : nil
         )
         task.courseID = selectedCourseID
+        task.detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
         task.unitID = selectedUnitID
         task.estimatedMinutes = estimatedMinutes
         task.topicIDs = Array(selectedTopicIDs)

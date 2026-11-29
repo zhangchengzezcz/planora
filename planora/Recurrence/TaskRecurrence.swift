@@ -354,6 +354,7 @@ enum RecurringTaskEngine {
         )
         occurrence.recurrenceRule = rule
         occurrence.customTypeName = source.customTypeName
+        occurrence.detail = source.detail
         occurrence.recurrenceSeriesID = seriesID
         occurrence.recurrenceSequence = sequence
         occurrence.recurrenceOccurrenceDate = date

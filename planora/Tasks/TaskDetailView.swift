@@ -40,6 +40,7 @@ struct TaskDetailView: View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 18) {
                 detailHeader
+                TaskDescriptionPanel(task: task)
                 ManageBacTaskResultPanel(task: task)
                 overviewPanel
 
@@ -50,17 +51,6 @@ struct TaskDetailView: View {
                 TaskSubtasksPanel(task: task)
                 TaskAcademicPlanningPanel(task: task, topics: topics)
                 TaskResourcesPanel(task: task)
-                if let instructions = task.remoteInstructions, task.externalSource == .manageBac {
-                    GlassPanel {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Label(CalendarTaskDetails.text("Teacher Instructions", "老师说明"), systemImage: "doc.text")
-                                .font(.headline)
-                            Text(verbatim: instructions).font(.subheadline)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
                 notesPanel
                 if task.isDeleted {
                     recentlyDeletedActions
@@ -872,6 +862,7 @@ struct EditTaskView: View {
     @State private var percentageProgress: Double
     @State private var stageName: String
     @State private var notes: String
+    @State private var detail: String
     @State private var reminders: [TaskReminder]
     @State private var recurrenceRule: TaskRecurrenceRule?
     @State private var isShowingSeriesScope = false
@@ -901,6 +892,7 @@ struct EditTaskView: View {
         _percentageProgress = State(initialValue: task.progressState.percentageValue ?? 0)
         _stageName = State(initialValue: task.progressState.stageValue ?? task.type.defaultStage)
         _notes = State(initialValue: task.notes)
+        _detail = State(initialValue: task.detailText)
         _reminders = State(initialValue: task.reminders)
         _recurrenceRule = State(initialValue: task.recurrenceRule)
     }
@@ -975,6 +967,12 @@ struct EditTaskView: View {
                         }
                     }
                 }
+            }
+
+            Section(TaskDescriptionPanel.title) {
+                TextField(TaskDescriptionPanel.title, text: $detail, axis: .vertical)
+                    .lineLimit(3...7)
+                    .accessibilityIdentifier("task.description")
             }
 
             Section(String(localized: "Schedule")) {
@@ -1237,6 +1235,7 @@ struct EditTaskView: View {
                 : .stage(stageName.isEmpty ? selectedType.defaultStage : stageName)
         }
         target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        target.detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
         let targetReminders = preservesProgress
             ? reminders.filter(\.isRelativeToDeadline)
             : reminders

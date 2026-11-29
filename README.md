@@ -185,6 +185,7 @@ The Mac menu-bar template icon follows system colors. On first close, choose bac
 - 快速新建、今日计划、本周计划与计划完成日期
 - 任务搜索、筛选、排序、科目 Dashboard 和应用内月历
 - JSON v9 备份、导入预览、重复识别、覆盖策略、事务回滚与自动本地备份
+- JSON v9 的 `tasks[].detail` 记录任务说明；`remoteInstructions` 记录 ManageBac 老师原文；`notes` 仍是个人笔记。iPhone、iPad 和 Mac 可用同一文件手动传递这些内容，不会自动跨设备同步。旧备份缺少 `detail` 时，覆盖导入会保留现有说明。
 - 主页从 SwiftData 读取真实任务，空状态不再显示假任务
 - Learning Progress 只基于真实任务显示，空任务时不展示静态学习进度
 - 主页包括 Current Focus、最多两项 Upcoming Tasks、可翻周的 Calendar Preview、成绩、Learning Progress 和出勤

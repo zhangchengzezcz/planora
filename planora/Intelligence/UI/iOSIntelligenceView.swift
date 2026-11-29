@@ -24,25 +24,8 @@ struct iOSIntelligenceView: View {
     private var contextMode: AIChatContextMode { AIChatContextMode(rawValue: contextModeRaw) ?? .automatic }
 
     private var allIncompleteTasks: [AIPlanningTask] {
-        tasks.filter { !$0.isDeleted && !$0.isArchived && !$0.isCompleted }.map {
-            AIPlanningTask(
-                id: $0.id,
-                title: $0.title,
-                subject: $0.subject,
-                type: $0.typeRawValue,
-                deadline: $0.hasDeadline ? $0.deadline : nil,
-                plannedDate: $0.plannedDate,
-                priority: $0.importance,
-                estimatedMinutes: $0.estimatedMinutes,
-                progress: min(1, max(0, $0.progressFraction)),
-                notes: [$0.examScope, $0.remoteInstructions ?? "", $0.notes]
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                    .map { String($0.prefix(160)) }
-                    .joined(separator: "\n")
-            )
-        }
-        .sorted { ($0.deadline ?? $0.plannedDate ?? .distantFuture) < ($1.deadline ?? $1.plannedDate ?? .distantFuture) }
+        AIPlanningSnapshot.tasks(tasks, includeNotes: true)
+            .sorted { ($0.deadline ?? $0.plannedDate ?? .distantFuture) < ($1.deadline ?? $1.plannedDate ?? .distantFuture) }
     }
 
     private var canSend: Bool {

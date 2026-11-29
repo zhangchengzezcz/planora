@@ -17,7 +17,8 @@ enum AIProposalPersistence {
             let task = PlanoraTask(title: title, subject: draft.subject, type: type,
                 deadline: draft.deadline, hasDeadline: draft.deadline != nil,
                 tracksProgress: type.tracksProgressByDefault, progressState: type.defaultProgressState,
-                notes: draft.requirements, importance: draft.priority)
+                notes: "", importance: draft.priority)
+            task.detail = draft.requirements
             task.estimatedMinutes = draft.estimatedMinutes
             if type == .custom { task.customTypeName = TaskType.normalizedCustomName(draft.customTypeName) }
             if !draft.subject.isEmpty {

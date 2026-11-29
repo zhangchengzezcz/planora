@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 struct CalendarTaskDetailsButton<Label: View>: View {
@@ -23,16 +22,9 @@ struct CalendarTaskDetails: View {
     let task: PlanoraTask
     let close: () -> Void
     var openTask: (() -> Void)?
-    @Environment(\.modelContext) private var modelContext
-    @State private var request: UUID?
-    @State private var fetchedInstructions: String?
-    @State private var loadMessage: String?
     @State private var contentHeight: CGFloat = 0
 
     private var isManageBac: Bool { task.externalSource == .manageBac }
-    private var instructions: String? { fetchedInstructions ?? task.remoteInstructions }
-    private var schoolHost: String? { ManageBacConnectionStorage.load()?.schoolHost }
-    private var readURL: URL? { ManageBacTaskInstructions.destination(task.externalURLString, schoolHost: schoolHost) }
 
     static func text(_ english: String, _ chinese: String) -> String {
         PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh" ? chinese : english
@@ -66,37 +58,22 @@ struct CalendarTaskDetails: View {
                     if let plan = task.plannedDate {
                         metadata(Self.text("Planned Time", "计划时间"), plan)
                     }
-                    if isManageBac {
-                        Label("ManageBac", systemImage: "building.columns")
-                            .font(.callout).foregroundStyle(.secondary)
+                    if !task.detailText.isEmpty {
                         Divider()
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(Self.text("Teacher Instructions", "老师说明")).font(.subheadline.weight(.semibold))
-                            if let instructions {
-                                bodyText(instructions)
-                            } else if request != nil {
-                                ProgressView(Self.text("Reading Instructions…", "正在读取说明…")).controlSize(.small)
-                            } else {
-                                if let loadMessage { Text(loadMessage).font(.callout).foregroundStyle(.secondary) }
-                                if readURL != nil {
-                                    Button(Self.text("Read Teacher Instructions", "读取老师说明"), systemImage: "doc.text") {
-                                        loadMessage = nil
-                                        request = UUID()
-                                    }
-                                } else if loadMessage == nil {
-                                    Text(Self.text("Teacher instructions were not synced.", "未同步到老师说明。"))
-                                        .font(.callout).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
+                        Text(TaskDescriptionPanel.title).font(.subheadline.weight(.semibold))
+                        TaskDescriptionText(value: task.detailText)
+                    }
+                    if isManageBac {
+                        Divider()
+                        TaskTeacherInstructions(task: task).id(task.id)
                     }
                     if !task.examScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(Self.text("Exam Scope", "考试范围")).font(.subheadline.weight(.semibold))
-                        bodyText(task.examScope)
+                        TaskDescriptionText(value: task.examScope)
                     }
                     if !task.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(Self.text("My Notes", "个人笔记")).font(.subheadline.weight(.semibold))
-                        bodyText(task.notes)
+                        TaskDescriptionText(value: task.notes)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -117,28 +94,6 @@ struct CalendarTaskDetails: View {
         #else
         .frame(idealWidth: 390, maxWidth: 440)
         #endif
-        .task(id: request) {
-            guard let request, let readURL, let schoolHost else { return }
-            let reader = ManageBacTaskInstructions()
-            do {
-                let text = try await reader.read(readURL, schoolHost: schoolHost)
-                guard !Task.isCancelled, self.request == request else { return }
-                fetchedInstructions = text
-                if let text, !modelContext.hasChanges, !task.isDeleted, task.remoteInstructions == nil,
-                   ManageBacTaskInstructions.destination(task.externalURLString, schoolHost: schoolHost) == readURL,
-                   ManageBacConnectionStorage.load()?.schoolHost == schoolHost {
-                    task.remoteInstructions = text
-                    PlanoraTaskPersistence.save(modelContext)
-                } else if text == nil {
-                    loadMessage = Self.text("No readable instructions were found for this task.", "这条任务没有可读取的老师说明。")
-                }
-            } catch {
-                guard !Task.isCancelled, self.request == request else { return }
-                loadMessage = Self.text("Could not read the instructions. Check the school connection and try again.",
-                                        "暂时读取不到说明，请检查学校连接后重试。")
-            }
-            self.request = nil
-        }
     }
 
     private func metadata(_ label: String, _ date: Date) -> some View {
@@ -152,9 +107,4 @@ struct CalendarTaskDetails: View {
         }
     }
 
-    private func bodyText(_ value: String) -> some View {
-        Text(verbatim: value).font(.callout)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-    }
 }

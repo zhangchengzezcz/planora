@@ -16,7 +16,8 @@ nonisolated struct AIPriorityInput: Equatable, Sendable {
 @MainActor
 extension AIPriorityInput {
     init(task: PlanoraTask, includesStoredPriority: Bool = true) {
-        self.init(taskID: task.id, title: task.title, requirements: task.notes,
+        let requirements = [task.detailText, task.notes].filter { !$0.isEmpty }.joined(separator: "\n")
+        self.init(taskID: task.id, title: task.title, requirements: requirements,
             type: task.typeRawValue, deadline: task.hasDeadline ? task.deadline : nil,
             minutes: task.estimatedMinutes, progress: task.progressFraction,
             currentPriority: includesStoredPriority ? task.importance : 0)

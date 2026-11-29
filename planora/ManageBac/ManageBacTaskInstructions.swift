@@ -47,7 +47,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
                     do { try await Task.sleep(for: .seconds(12)) } catch { return }
                     self?.finish(.failure(ManageBacConnectionError.invalidResponse))
                 }
-                view.load(URLRequest(url: url))
+                view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.finish(.failure(CancellationError())) }
@@ -55,8 +55,11 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard action.targetFrame?.isMainFrame == true, action.request.url == target,
-              action.request.httpMethod == "GET" else { return .cancel }
+        guard action.targetFrame?.isMainFrame == true else { return .cancel }
+        guard action.request.url == target, action.request.httpMethod == "GET" else {
+            finish(.failure(ManageBacConnectionError.invalidResponse))
+            return .cancel
+        }
         return .allow
     }
 
@@ -101,12 +104,14 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
     static let script = #"""
     const main = document.querySelector('main, #main-content, [role="main"]');
     if (!main || document.querySelector('input[type="password"]')) return null;
-    const marked = main.querySelectorAll('[data-task-description], [data-task-instructions], .task-description, .task-instructions, .assignment-description');
-    const labels = /^(description|instructions|task description|task instructions|assignment description|任务说明|作业说明|任務說明|作業說明)$/i;
-    const adjacent = Array.from(main.querySelectorAll('h2,h3,h4,h5,dt')).filter(node => labels.test(node.innerText.trim()))
-      .map(node => node.nextElementSibling).filter(node => node && node.matches('p,div,dd,article,ul,ol'));
+    const marked = main.querySelectorAll('[data-task-description], [data-task-instructions], .task-description, .task-instructions, .assignment-description, .f-task-description, .f-task-instructions');
+    const labels = /^(description|instructions|task description|task instructions|assignment description|任务说明|作业说明|任务描述|任務說明|作業說明|任務描述)\s*[:：]?$/i;
+    const adjacent = Array.from(main.querySelectorAll('h2,h3,h4,h5,dt,[role="heading"]'))
+      .filter(node => labels.test(node.innerText.trim()))
+      .map(node => node.nextElementSibling).filter(node => node && node.matches('p,div,dd,article,section,ul,ol'));
     for (const node of [...marked, ...adjacent]) {
-      if (node.closest('form, nav, aside, [hidden]') || node.querySelector('form, h1, h2, h3, input')) continue;
+      if (node.closest('form, nav, aside, footer, [hidden], [aria-hidden="true"]') ||
+          node.querySelector('form,nav,aside,footer,h1,h2,h3,h4,h5,[role="heading"],input')) continue;
       const text = node.innerText?.trim();
       if (text && text.length <= 12000 && !labels.test(text)) return text;
     }

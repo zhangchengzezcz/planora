@@ -18,6 +18,7 @@ final class PlanoraTask {
     var percentageProgress: Double
     var stageName: String
     var notes: String
+    var detail: String?
     var createdDate: Date
     var isCompleted: Bool
     var completedDate: Date?
@@ -59,6 +60,8 @@ final class PlanoraTask {
     var subtasks: [PlanoraSubtask] = []
     @Relationship(deleteRule: .cascade, inverse: \PlanoraResourceLink.task)
     var resourceLinks: [PlanoraResourceLink] = []
+
+    var detailText: String { detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
 
     init(
         id: UUID = UUID(),
