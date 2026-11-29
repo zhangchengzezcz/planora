@@ -9,6 +9,40 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.4</title>
+            <pubDate>Sun, 29 Nov 2026 16:50:25 +0800</pubDate>
+            <sparkle:version>56</sparkle:version>
+            <sparkle:shortVersionString>2.4.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.4
+
+## 中文
+
+- **学习助手新增「联网搜索」（默认关闭，自动适配代理）**：
+  - 在输入框底部新增 **「联网」** 开关（也可使用 `/web` 或 `@联网` 单次触发），自动复用系统与 Clash / Stash 等本地代理。
+  - 内置免密钥官方公开资料源（中/英文 Wikipedia、DuckDuckGo、OpenAlex 学术文献），并支持在「设置 → 智能」可选填入自己的 Tavily 或 Brave Search API 密钥。
+  - 仅发送脱敏后的检索关键词，严格控制摘要长度以保护 1B 模型注意力，并在回复下方以可点击来源卡片展示真实引用链接。
+- **根据任务一键查找参考资料（不修改任务笔记）**：
+  - 在任务详情页「链接与资料」栏、任务列表右键菜单、以及 Planora AI 空对话快捷胶囊与 `+` 菜单中，均可一键点击 **「AI 查找资料」**。
+  - 自动仅提取脱敏后的科目与任务主题（绝不上传私密笔记、日期或个人信息），联网检索后整理核心概念、切入步骤与真实参考链接。
+- **隐私政策同步更新**：在《隐私政策》「什么时候需要联网」中补充说明可选联网搜索的数据范围。
+
+## English
+
+- **Opt-in Web Search for Study Assistant (off by default, proxy-aware)**:
+  - Toggle **Web** in the chat composer (or trigger per message with `/web`) with automatic system, Clash, and Stash proxy adaptation.
+  - Built-in zero-key public sources (Wikipedia, DuckDuckGo, OpenAlex) plus optional Tavily / Brave Search API keys in AI Settings.
+  - Sends only sanitized search keywords, bounds snippets for the 1B local model, and shows real clickable citation pills beneath replies.
+- **Task-Driven Study Resource Finder (read-only, never edits task notes)**:
+  - Launch **AI Find Resources** from Task Details, the Tasks context menu, or directly inside Planora AI to research key concepts and verified links using only the task's sanitized subject and title.
+- **Updated Privacy Policy**: Documents optional web search behavior under "When Planora uses the network".
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.4/Planora-2.4.4-macOS.zip" length="21519007" type="application/octet-stream" sparkle:edSignature="LDLXSHkDALpTXyWDy+0v+eVtqkXCkxH8m83okzyi7hlNs0IsTLULk36De1toD+Jmr+RKZMkyF1vGT4M9gAWoBQ=="/>
+        </item>
+        <item>
             <title>2.4.3.1</title>
             <pubDate>Sun, 29 Nov 2026 16:26:57 +0800</pubDate>
             <sparkle:version>55</sparkle:version>
@@ -61,29 +95,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.3/Planora-2.4.3-macOS.zip" length="21344645" type="application/octet-stream" sparkle:edSignature="BKjVdL8t2mE328t4e+haGH9mjS8uQpf2BBzHG3HKUE5kAh+It/j8xaxsANMki2NLtR/IJdB3MBwZKOitdU6/Bw=="/>
-        </item>
-        <item>
-            <title>2.4.2</title>
-            <pubDate>Sun, 29 Nov 2026 16:06:30 +0800</pubDate>
-            <sparkle:version>53</sparkle:version>
-            <sparkle:shortVersionString>2.4.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.2
-
-## 中文
-
-- **紧急修复启动欢迎页点击无响应的问题**：修复 2.4 / 2.4.1 中隐藏的 SwiftUI 主窗口在首帧抢占焦点并拦截鼠标点击，导致 1120 × 760 升级欢迎页「同意并继续」按钮变灰且无法点击的问题。
-- 包含 2.4.1 的全部聊天上下文优化（右下角「当前对话」纯净对话 / 智能按需 / 始终带任务切换、防多轮复读）以及 2.4 的独立三层学习助手、本地 OCR 与多路代理加速下载。
-
-## English
-
-- **Hotfix for unresponsive upgrade welcome window**: Prevents the hidden SwiftUI host window from stealing key-window focus and intercepting clicks over the 1120 × 760 welcome window so "Agree and Continue" stays active and immediately clickable.
-- Includes all 2.4.1 chat context improvements ("This Conversation" mode popover and recall gating) and 2.4 features.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.2/Planora-2.4.2-macOS.zip" length="21316213" type="application/octet-stream" sparkle:edSignature="iZ1t970NGkGHVi2H1DEyy1H4HKEa136Mro8dMRiMR/bfhwwNXFVitRNROs/pvxcodJGARO555jKrU0NY2fW9BA=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -176,6 +187,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: F4WZyQD5gixx9wNvba28ZpqIy7OSCzBTY5Xge2S+d4JTHcFPhYxXGggXYz1Q7dReZqTcQRiNzcxV0e/LaRtlCQ==
-length: 14484
+edSignature: 8EL14sdVqUeL0MHPTOIDPlLmxMdfwjG3GtqiHcfNUyHdKMJFT6c+CRZPR+jnogYSh1vUJFJmg+RpJvvmdcLiDg==
+length: 15695
 -->
