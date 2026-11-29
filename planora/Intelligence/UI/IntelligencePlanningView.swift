@@ -80,6 +80,15 @@ struct PlanoraAIWorkspaceView: View {
         manager.modelForRequest(needsEnhancedUnderstanding: true)
     }
 
+    private func acceptPendingResearch() {
+        guard let request = MacAIResearchRoute.takePending() else { return }
+        mode = .assistant
+        Task { @MainActor in
+            if !session.ready { await session.load() }
+            session.researchTask(request)
+        }
+    }
+
     init(store: PlanoraStore, session: AIChatSession = .shared) {
         self.store = store
         _session = State(initialValue: session)
@@ -98,6 +107,10 @@ struct PlanoraAIWorkspaceView: View {
         .task {
             await session.load()
             if manager.installedModels.isEmpty { await manager.refreshModels() }
+            acceptPendingResearch()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: MacAIResearchRoute.notification)) { _ in
+            acceptPendingResearch()
         }
         .sheet(isPresented: $showsModels) { IntelligenceModelSheet() }
         .sheet(isPresented: $showsIntake) {

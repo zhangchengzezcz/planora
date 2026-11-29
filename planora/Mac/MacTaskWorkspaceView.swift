@@ -156,6 +156,12 @@ struct MacTaskWorkspaceView: View {
                             task.isPinned.toggle()
                             PlanoraTaskPersistence.saveAndSynchronize(task, in: modelContext)
                         }
+                        Button(
+                            IntelligenceSettingsView.title("Find Study Resources with AI", "AI 查找参考资料"),
+                            systemImage: "globe"
+                        ) {
+                            MacAIResearchRoute.request(title: task.title, subject: task.subject, type: task.typeRawValue)
+                        }
                         Divider()
                         Button(task.isCompleted ? String(localized: "Mark Incomplete") : String(localized: "Mark Complete")) {
                             taskPendingCompletion = task

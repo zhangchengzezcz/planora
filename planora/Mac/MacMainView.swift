@@ -188,6 +188,10 @@ struct MacMainView: View {
         .onReceive(NotificationCenter.default.publisher(for: MacSyncRoute.notification)) { _ in
             acceptPendingSync()
         }
+        .onReceive(NotificationCenter.default.publisher(for: MacAIResearchRoute.notification)) { _ in
+            guard MacMainWindowLifecycle.canPresentMainContent else { return }
+            selection = .intelligence
+        }
         .sheet(item: $syncFlow) { flow in
             ManageBacConnectionFlowView(store: store, flow: flow,
                 onComplete: { _ in syncFlow = nil }, onCancel: { syncFlow = nil })

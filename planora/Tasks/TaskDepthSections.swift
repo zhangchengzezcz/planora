@@ -208,6 +208,22 @@ struct TaskResourcesPanel: View {
                     Label(String(localized: "Links and Resources"), systemImage: "link")
                         .font(.headline.weight(.bold))
                     Spacer()
+                    #if os(macOS)
+                    if !task.isDeleted {
+                        Button {
+                            MacAIResearchRoute.request(title: task.title, subject: task.subject, type: task.typeRawValue)
+                        } label: {
+                            Label(IntelligenceSettingsView.title("AI Find Resources", "AI 查找资料"), systemImage: "globe")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help(IntelligenceSettingsView.title(
+                            "Search public study materials for this task in Planora AI (notes are not uploaded)",
+                            "在 Planora AI 中联网检索该任务的公开学习资料（不上传私密备注）"
+                        ))
+                    }
+                    #endif
                     Button { isAdding = true } label: { Image(systemName: "plus") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(String(localized: "Add Link"))

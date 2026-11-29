@@ -6,6 +6,8 @@ struct IntelligenceSettingsView: View {
     @Bindable var manager: LocalAIModelManager
     var showsPriorityMode = false
     @AppStorage(AIPriorityMode.storageKey) private var priorityMode = AIPriorityMode.automatic
+    @AppStorage(AIWebSearchSettings.tavilyAPIKey) private var tavilyAPIKey = ""
+    @AppStorage(AIWebSearchSettings.braveAPIKey) private var braveAPIKey = ""
     @State private var importError: String?
     @State private var importingModel: LocalAIModelManifest?
     @State private var showsImporter = false
@@ -86,6 +88,24 @@ struct IntelligenceSettingsView: View {
                         .font(.callout)
                         .foregroundStyle(Color.accentColor)
                 }
+            }
+            Section {
+                LabeledContent {
+                    Text("Wikipedia · DuckDuckGo · OpenAlex")
+                        .foregroundStyle(.secondary)
+                } label: {
+                    Label(Self.title("Built-in Public Sources", "内置免密钥检索源"), systemImage: "globe")
+                }
+                SecureField(Self.title("Tavily API Key (Optional)", "Tavily API 密钥（可选，实时全网检索）"), text: $tavilyAPIKey)
+                SecureField(Self.title("Brave Search API Key (Optional)", "Brave Search API 密钥（可选）"), text: $braveAPIKey)
+                Text(Self.title(
+                    "Web search is off by default in chat. When turned on or used for task research, Planora sends only sanitized search keywords over your configured proxy — never your full task list, notes, or profile.",
+                    "联网搜索在聊天中默认关闭。主动开启或使用「AI 查找资料」时，仅通过当前代理发送脱敏检索词，不会上传完整任务列表、笔记或个人信息。"
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            } header: {
+                Text(Self.title("Web Search (Optional)", "联网搜索（可选）"))
             }
             if manager.storageUsage.cache > 0 {
                 Section(Self.title("Storage", "存储空间")) {

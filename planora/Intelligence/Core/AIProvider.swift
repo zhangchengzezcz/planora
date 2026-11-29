@@ -28,6 +28,7 @@ nonisolated struct AIChatMessage: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     let role: Role
     let text: String
+    var sources: [AIWebSource]? = nil
 }
 
 nonisolated enum AISamplingProfile: String, Codable, Sendable {

@@ -182,10 +182,13 @@ final class AIChatSession {
     private(set) var threads: [AIChatThread] = []
     private(set) var currentID: UUID?
     private(set) var replyingTo: UUID?
+    private(set) var searchingWeb = false
+    private(set) var webSearchNotice: String?
     private(set) var partial = ""
     private(set) var ready = false
     private(set) var error: String?
     private(set) var storageError: String?
+    private var pendingSources: [AIWebSource]?
     private var isLoading = false
     private var revision = 0
     private var requestID: UUID?
@@ -208,7 +211,7 @@ final class AIChatSession {
         } catch { storageError = error.localizedDescription }
     }
 
-    func select(_ id: UUID?) { currentID = id; error = nil }
+    func select(_ id: UUID?) { currentID = id; error = nil; webSearchNotice = nil }
 
     func delete(_ id: UUID) {
         if replyingTo == id { stop() }
@@ -224,9 +227,29 @@ final class AIChatSession {
         save()
     }
 
-    func send(_ question: String, tasks: String) {
+    func researchTask(_ request: MacAIResearchRequest) {
+        if replyingTo != nil { stop() }
+        select(nil)
+        let prompt = AIWebSearchQueryBuilder.promptForTaskResearch(
+            title: request.title,
+            subject: request.subject,
+            type: request.type
+        )
+        let query = AIWebSearchQueryBuilder.queryForTask(
+            title: request.title,
+            subject: request.subject,
+            type: request.type
+        )
+        send(prompt, tasks: "", webSearch: true, explicitSearchQuery: query)
+    }
+
+    func send(_ question: String, tasks: String, webSearch: Bool = false, explicitSearchQuery: String? = nil) {
         let input = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ready, operation == nil, !input.isEmpty, input.utf8.count <= 4_000 else { return }
+        let shouldSearchWeb = webSearch || AIWebSearchQueryBuilder.hasExplicitWebTrigger(input)
+        let modelQuestion = shouldSearchWeb ? AIWebSearchQueryBuilder.stripExplicitWebTrigger(input) : input
+        let effectiveQuestion = modelQuestion.isEmpty ? input : modelQuestion
+
         var thread = current ?? AIChatThread()
         let history = thread.messages
         thread.messages.append(.init(role: .user, text: input))
@@ -239,23 +262,56 @@ final class AIChatSession {
         let id = UUID()
         requestID = id
         replyingTo = threadID
+        searchingWeb = shouldSearchWeb
+        webSearchNotice = nil
+        pendingSources = nil
         partial = ""
         error = nil
         operation = Task { [weak self] in
             do {
-                let result = try await PlanoraIntelligence.shared.answer(question: input, context: tasks, history: history) { [weak self] value in
+                var webContext = ""
+                var sources: [AIWebSource] = []
+                if shouldSearchWeb {
+                    let query = explicitSearchQuery ?? AIWebSearchQueryBuilder.sanitize(effectiveQuestion)
+                    let outcome = await AIWebSearchService.shared.search(query: query)
+                    try Task.checkCancellation()
+                    sources = outcome.sources
+                    webContext = AIWebSearchService.formatContext(sources: sources)
+                    await MainActor.run { [weak self] in
+                        guard let self, self.requestID == id else { return }
+                        self.searchingWeb = false
+                        self.pendingSources = sources.isEmpty ? nil : sources
+                        if sources.isEmpty {
+                            self.webSearchNotice = outcome.failedNetwork
+                                ? IntelligenceSettingsView.title(
+                                    "Could not reach public search sources (check proxy in Software Update or add a search API key in AI Settings). Answered with local knowledge.",
+                                    "未能连接公开检索源（可在「软件更新」检查代理，或在「AI 设置」填入搜索 API 密钥），已改用本机知识回答。"
+                                )
+                                : IntelligenceSettingsView.title(
+                                    "No matching public web snippets found; answered with local knowledge.",
+                                    "未找到匹配的公开资料，已改用本机知识回答。"
+                                )
+                        }
+                    }
+                }
+                let result = try await PlanoraIntelligence.shared.answer(
+                    question: effectiveQuestion,
+                    context: tasks,
+                    webContext: webContext,
+                    history: history
+                ) { [weak self] value in
                     Task { @MainActor [weak self] in
                         guard let self, self.requestID == id, value.utf8.count > self.partial.utf8.count else { return }
                         self.partial = value
                     }
                 }
-                self?.finish(id, text: result)
+                self?.finish(id, text: result, sources: sources.isEmpty ? nil : sources)
             } catch {
                 self?.finish(id, text: nil, error: error is CancellationError ? nil : error.localizedDescription)
             }
         }
         watchdog = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(45)) } catch { return }
+            do { try await Task.sleep(for: .seconds(55)) } catch { return }
             guard self?.requestID == id else { return }
             self?.stop()
             self?.error = IntelligenceSettingsView.title("The local model did not finish in time. Try a shorter question.", "本地模型响应超时，可以试试更短的问题。")
@@ -264,10 +320,10 @@ final class AIChatSession {
 
     func stop() {
         operation?.cancel()
-        if let requestID { finish(requestID, text: partial.isEmpty ? nil : partial) }
+        if let requestID { finish(requestID, text: partial.isEmpty ? nil : partial, sources: pendingSources) }
     }
 
-    private func finish(_ id: UUID, text: String?, error: String? = nil) {
+    private func finish(_ id: UUID, text: String?, sources: [AIWebSource]? = nil, error: String? = nil) {
         guard requestID == id else { return }
         watchdog?.cancel()
         watchdog = nil
@@ -275,7 +331,7 @@ final class AIChatSession {
         if let text, let index = threads.firstIndex(where: { $0.id == replyingTo }) {
             let reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !reply.isEmpty {
-                threads[index].messages.append(.init(role: .assistant, text: reply))
+                threads[index].messages.append(.init(role: .assistant, text: reply, sources: sources))
                 threads[index].updatedAt = Date()
                 if threads[index].customTitle == nil,
                    let firstUser = threads[index].messages.first(where: { $0.role == .user })?.text {
@@ -288,6 +344,8 @@ final class AIChatSession {
         }
         if let error { self.error = error }
         replyingTo = nil
+        searchingWeb = false
+        pendingSources = nil
         requestID = nil
         operation = nil
         partial = ""

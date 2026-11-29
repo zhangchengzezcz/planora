@@ -36,6 +36,7 @@ struct IntelligenceChatView: View {
     @State private var showsModels = false
     @State private var showsContextModePopover = false
     @AppStorage(AIChatContextMode.storageKey) private var contextModeRaw = AIChatContextMode.automatic.rawValue
+    @AppStorage(AIWebSearchSettings.enabledKey) private var webSearchEnabled = false
     @State private var importKind: ImportKind?
     @State private var isExtractingAttachment = false
     @State private var attachment: ExtractedAttachment?
@@ -53,9 +54,10 @@ struct IntelligenceChatView: View {
     private var messages: [AIChatMessage] { session.current?.messages ?? [] }
     private var replying: Bool { session.replyingTo != nil && session.replyingTo == session.currentID }
     private var activeModel: InstalledAIModel? { manager.modelForRequest(needsEnhancedUnderstanding: true) }
-    private var upcomingTaskCount: Int {
-        AIContextBuilder.upcoming(tasks: AIPlanningSnapshot.tasks(tasks), now: Date(), calendar: .current).count
+    private var upcomingTasks: [AIPlanningTask] {
+        AIContextBuilder.upcoming(tasks: AIPlanningSnapshot.tasks(tasks), now: Date(), calendar: .current)
     }
+    private var upcomingTaskCount: Int { upcomingTasks.count }
 
     init(
         userName: String = "",
@@ -114,11 +116,43 @@ struct IntelligenceChatView: View {
 
             Group {
                 if messages.isEmpty && !replying {
-                    VStack(spacing: 14) {
+                    VStack(spacing: 16) {
                         Image(systemName: "sparkles").font(.system(size: 34, weight: .medium))
                             .foregroundStyle(.tint).accessibilityHidden(true)
                         Text(userName.isEmpty ? t("Ask Planora", "问问 Planora") : t("Hi, \(userName)", "\(userName)，你好"))
                             .font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+                        if !upcomingTasks.isEmpty {
+                            VStack(spacing: 8) {
+                                Text(t("Research study materials for upcoming tasks", "按近期任务联网查找参考资料"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 8) {
+                                    ForEach(upcomingTasks.prefix(3)) { item in
+                                        Button {
+                                            session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+                                        } label: {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: "globe")
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(Color.accentColor)
+                                                Text(item.title)
+                                                    .font(.system(size: 12, weight: .medium))
+                                                    .lineLimit(1)
+                                            }
+                                            .padding(.horizontal, 11)
+                                            .padding(.vertical, 6)
+                                            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045),
+                                                        in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(!session.ready || replying)
+                                        .help(t("Search public study resources for this task", "为该任务检索公开学习资料（不发送私密备注）"))
+                                    }
+                                }
+                                .frame(maxWidth: 660)
+                            }
+                            .padding(.top, 4)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -130,7 +164,10 @@ struct IntelligenceChatView: View {
                                     if session.partial.isEmpty {
                                         HStack(spacing: 8) {
                                             ProgressView().controlSize(.small)
-                                            Text(t("Preparing reply…", "正在准备回复…")).foregroundStyle(.secondary)
+                                            Text(session.searchingWeb
+                                                 ? t("Searching public study sources…", "正在联网检索公开资料…")
+                                                 : t("Preparing reply…", "正在准备回复…"))
+                                                .foregroundStyle(.secondary)
                                         }
                                     } else {
                                         bubble(.init(role: .assistant, text: session.partial))
@@ -146,6 +183,11 @@ struct IntelligenceChatView: View {
                         .onChange(of: session.currentID) { scroll.scrollTo("chat-bottom", anchor: .bottom) }
                     }
                 }
+            }
+
+            if let notice = session.webSearchNotice {
+                IntelligenceFeedback(message: notice, isError: false)
+                    .padding(.horizontal, 16).padding(.bottom, 4)
             }
 
             if let error = session.error ?? session.storageError {
@@ -385,19 +427,55 @@ struct IntelligenceChatView: View {
     private var composerBottomBar: some View {
         HStack(spacing: 8) {
             attachOCRButton
+            webSearchToggleButton
             modelPickerButton
             Spacer(minLength: 4)
-            if composerWidth >= 500 {
+            if composerWidth >= 560 {
                 telemetryPill
                 Spacer(minLength: 4)
             }
-            if composerWidth >= 400 {
+            if composerWidth >= 420 {
                 onDevicePrivacyBadge
             }
             sendStopButton
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
+    }
+
+    private var webSearchToggleButton: some View {
+        let isDark = colorScheme == .dark
+        return Button {
+            webSearchEnabled.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "globe")
+                    .font(.system(size: 12.5, weight: .medium))
+                if composerWidth >= 360 {
+                    Text(t("Web", "联网"))
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+            .foregroundStyle(webSearchEnabled ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(webSearchEnabled ? Color.accentColor.opacity(isDark ? 0.22 : 0.13) : Color.clear)
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(webSearchEnabled ? Color.accentColor.opacity(0.35) : Color.primary.opacity(isDark ? 0.14 : 0.09), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .buttonStyle(.plain)
+        .help(webSearchEnabled
+              ? t("Web search enabled: sends sanitized keywords to public reference sources (or use /web).",
+                  "已开启联网搜索：仅发送脱敏查询词检索公开资料（也可输入 /web 单次触发）。")
+              : t("Enable web search (off by default). Sends only sanitized keywords via your configured proxy.",
+                  "开启联网搜索（默认关闭）：仅发送脱敏查询词，自动适配系统与 Clash/Stash 代理。"))
+        .accessibilityLabel(t("Web Search", "联网搜索"))
+        .accessibilityValue(webSearchEnabled ? t("On", "已开启") : t("Off", "已关闭"))
     }
 
     private var attachOCRButton: some View {
@@ -411,6 +489,16 @@ struct IntelligenceChatView: View {
             Divider()
             Button(t("Extract Text from PDF / File…", "提取 PDF / 文本文件文字…"), systemImage: "doc.text") {
                 importKind = .document
+            }
+            if !upcomingTasks.isEmpty {
+                Divider()
+                Menu(t("Research a Task", "根据任务查找资料"), systemImage: "globe") {
+                    ForEach(upcomingTasks.prefix(8)) { item in
+                        Button(item.subject.isEmpty ? item.title : "\(item.subject) · \(item.title)") {
+                            session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+                        }
+                    }
+                }
             }
             if workspaceDrawerToggle == nil {
                 Divider()
@@ -831,7 +919,7 @@ struct IntelligenceChatView: View {
             titles: snapshot.map(\.title)
         )
         let context = includeTasks ? AIContextBuilder.text(tasks: snapshot, now: Date(), calendar: .current) : ""
-        session.send(payload, tasks: context)
+        session.send(payload, tasks: context, webSearch: webSearchEnabled)
         draft = ""
         attachment = nil
         attachmentError = nil
@@ -855,14 +943,66 @@ struct IntelligenceChatView: View {
             if message.role == .assistant {
                 Image(systemName: "sparkles").foregroundStyle(.tint).accessibilityHidden(true)
             }
-            formattedMessageText(message)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, message.role == .user ? 12 : 0)
-                .padding(.vertical, message.role == .user ? 8 : 0)
-                .background(message.role == .user ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 8) {
+                formattedMessageText(message)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, message.role == .user ? 12 : 0)
+                    .padding(.vertical, message.role == .user ? 8 : 0)
+                    .background(message.role == .user ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                if message.role == .assistant, let sources = message.sources, !sources.isEmpty {
+                    webSourcesStrip(sources)
+                }
+            }
             if message.role == .assistant { Spacer(minLength: 10) }
         }
+    }
+
+    private func webSourcesStrip(_ sources: [AIWebSource]) -> some View {
+        let isDark = colorScheme == .dark
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(t("Sources", "参考来源"))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(sources) { source in
+                        Button {
+                            if let url = URL(string: source.url) {
+                                NSWorkspace.shared.open(url)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "globe")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Color.accentColor)
+                                Text(source.title)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(source.provider)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Color.primary.opacity(isDark ? 0.08 : 0.045), in: Capsule())
+                            .overlay {
+                                Capsule()
+                                    .strokeBorder(Color.primary.opacity(isDark ? 0.14 : 0.08), lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help(source.url)
+                    }
+                }
+            }
+        }
+        .padding(.top, 2)
     }
 
     private var history: some View {
