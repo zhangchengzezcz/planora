@@ -1,5 +1,10 @@
 # Changelog / 更新说明
 
+## 2.4.1 - 2026-11-29
+
+- 修复普通多轮对话被回忆包装劫持导致复读的问题；输入框右下角新增「当前对话」上下文模式弹框（纯净对话 / 智能按需[默认] / 始终带任务，支持 `/tasks`），无任务时切换精简通用对话提示词。
+- Fix multi-turn recall-wrapper attention hijacking; add the "This Conversation" task-context popover (Pure Chat / Smart Context [Default] / Always Tasks, with `/tasks` trigger) and a cleaner general-chat prompt when no task JSON is attached.
+
 ## 2.4 - 2026-11-29
 
 - 新增下载预计剩余时间 (ETA)、8 路独立 TCP 分段加速与系统/Clash/Stash 代理自动适配；严格按语义版本号检查新旧模型。
