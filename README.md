@@ -10,7 +10,7 @@
 
 The browser demo covers the main mobile flows: tasks, courses and three grade views, timetable, last-seven-day attendance, messages, simulated sync/undo, help search and task backups. Mobile uses a full-screen interface. Data stays in this browser; sync is a sample simulation without a school account. Web materials are not native Apple Liquid Glass, and the demo does not represent the latest native Mac toolbar.
 
-## Planora 2.4.2
+## Planora 2.4.3
 
 ### 中文
 
@@ -56,7 +56,11 @@ Version 1.7.13 fixes failed-save handling and rolling recurrence, clarifies sync
 
 The menu bar uses a transparent task-bar template icon. Tasks due within 24 hours or overdue display automatic high priority without overwriting manual settings. Course rows in task details open the associated course.
 
-**下载 / Download:** [Planora 2.4.2 for Mac](https://github.com/zhangchengzezcz/planora/releases/tag/2.4.2)
+**下载 / Download:** [Planora 2.4.3 for Mac](https://github.com/zhangchengzezcz/planora/releases/tag/2.4.3)
+
+2.4.3 将聊天输入框状态胶囊升级为真实本机 MLX 上下文占用环、流式实时速度与可点击遥测详情。
+
+2.4.3 upgrades the chat composer pill to real live MLX context usage, streaming throughput, and a clickable telemetry popover.
 
 2.4.2 紧急修复升级欢迎页按钮变灰无法点击的问题。
 
@@ -120,7 +124,7 @@ The menu bar uses a transparent task-bar template icon. Tasks due within 24 hour
 
 ## 当前版本 / Current Version
 
-- Version: **2.4.2** (build **53**)
+- Version: **2.4.3** (build **54**)
 - Platforms: **iOS / iPadOS 26+**, **macOS 26+**
 - Built with SwiftUI, SwiftData, and platform-native navigation
 - Mac update channel: Sparkle; iPhone and iPad do not use Sparkle

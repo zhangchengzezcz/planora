@@ -1,5 +1,10 @@
 # Changelog / 更新说明
 
+## 2.4.3 - 2026-11-29
+
+- 将聊天输入框状态胶囊的静态圆环与旧速率替换为 100% 真实的本机 MLX 上下文占用进度环、流式实时 `tok/s`（过滤后台优先级扫描干扰），并支持点击展开完整推理遥测详情。
+- Replace the static composer telemetry ring with real 4,096-token context window usage, live streaming chat `tok/s` (isolated from background priority scans), and a clickable MLX telemetry details popover.
+
 ## 2.4.2 - 2026-11-29
 
 - 紧急修复 2.4 / 2.4.1 升级欢迎页因透明宿主窗口抢占焦点并拦截点击导致「同意并继续」变灰无响应的问题。
