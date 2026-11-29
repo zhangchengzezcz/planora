@@ -24,7 +24,22 @@ nonisolated enum AIChatContext {
         return (recent, extracts)
     }
 
+    static func isRecallQuestion(_ question: String) -> Bool {
+        let lower = question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let signals = [
+            "said earlier", "say earlier", "say before", "said before",
+            "what did i", "did i say", "did i tell", "did i ask", "did i mention",
+            "earlier message", "previous message", "last message",
+            "remind me what i", "repeat what i", "remember what i",
+            "刚才", "刚刚", "上一条", "上一句", "上一轮", "第一句", "第一条",
+            "之前说", "之前问", "之前提", "前面说", "前面问", "前面提",
+            "上面说", "上面问", "上面提", "我说过", "我问过", "我提过", "记得我", "帮我回忆"
+        ]
+        return signals.contains { lower.contains($0) }
+    }
+
     static func questionWithRecall(_ question: String, history: [AIChatMessage]) -> String {
+        guard isRecallQuestion(question) else { return question }
         let quotes = Array(history.reversed().lazy.filter { $0.role == .user }.prefix(2))
             .reversed().map { prefix($0.text, bytes: 160) }
         guard !quotes.isEmpty, let quotedData = try? JSONEncoder().encode(quotes) else { return question }
