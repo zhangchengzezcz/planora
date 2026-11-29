@@ -9,6 +9,42 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.5</title>
+            <pubDate>Sun, 29 Nov 2026 17:28:32 +0800</pubDate>
+            <sparkle:version>57</sparkle:version>
+            <sparkle:shortVersionString>2.4.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.5
+
+## 中文
+
+- **解决本机 1B 模型「咬死一点、复读、不听指令」问题（解码 + 上下文双端修复）**：
+  - 聊天推理启用 `TopPSampler(temperature: 0.45, topP: 0.85)` + `RepetitionContext(repetitionPenalty: 1.15, repetitionContextSize: 64)`，彻底打破贪婪解码循环复读；结构化任务提取继续保持确定性 `.greedy`。
+  - 仅在明确回忆提问时才注入历史摘录，收紧本机 1B 活跃上下文窗口与「智能按需」任务触发词，确保模型始终紧扣用户最新一条消息。
+- **接入 Apple 本地模型（严格对齐 Apple 最新 macOS 26/27 FoundationModels 文档与 SDK）**：
+  - **Apple 本地模型（Siri AI · Foundation Models）**：原生调用 `SystemLanguageModel.default`、`LanguageModelSession` 流式输出、非废弃 `GenerationOptions(samplingMode:)`、`supportsLocale`、macOS 27 `contextSize` 与 `LanguageModelError` 上下文自动缩减重试。
+  - **Apple 中国大陆 AI（国行系统模型 / 通义千问直连）**：优先检测并调用国行系统端侧模型；若国行系统暂未开放 Apple 智能，支持直接填写阿里云百炼通义千问 API 密钥国内直连（免代理）。
+- **新增外部模型 API 导入（DeepSeek · GPT · 通义千问 · Kimi · 智谱 GLM · Ollama · 自定义）**：
+  - 支持在模型设置中一键预设导入、macOS 钥匙串安全存储密钥、一键测试连接与延迟、SSE 实时流式输出与 `<think>` 标签清理、国内接口直连 / 国际接口自动适配 Clash·Stash 代理，并在聊天框左下角一键切换模型。
+  - 后台自动优先级扫描继续严格限定在本机运行，不消耗外部 API 额度。
+
+## English
+
+- **Fixed local 1B repetition & attention lock-in (decoding + context)**:
+  - Chat inference now uses `TopPSampler(0.45, 0.85)` + `RepetitionContext(1.15, 64)` while structured extraction remains deterministic `.greedy`.
+  - Gates older excerpts to explicit recall prompts, tightens 1B active history and automatic task-context triggers, and focuses replies strictly on the user's latest turn.
+- **Native Apple Foundation Models (aligned with latest macOS 26/27 SDK)**:
+  - **Apple On-Device Model (Siri AI)** via `SystemLanguageModel.default`, `GenerationOptions(samplingMode:)`, `supportsLocale`, macOS 27 `contextSize`, and `LanguageModelError` recovery.
+  - **Apple China Mainland AI** supporting on-device China Apple Intelligence plus optional direct Alibaba Qwen (DashScope) fallback when macOS Apple Intelligence is unavailable in mainland China.
+- **External Model API Import (DeepSeek, OpenAI GPT, Qwen, Kimi, Z.AI GLM, Ollama, Custom OpenAI-compatible)**:
+  - Keychain-backed API keys, 1-click presets, live connection test, SSE streaming with `<think>` stripping, smart domestic-direct / international-proxy routing, and 1-click switching from the chat composer.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.5/Planora-2.4.5-macOS.zip" length="21718734" type="application/octet-stream" sparkle:edSignature="TuQoPxyGBOgJ/4UthMrlk+Gz4c7bIeurYP2sCsFBdeP3k/YTT+mWHn835PlCT44lodwitZWHf87wEhNnQyFLAQ=="/>
+        </item>
+        <item>
             <title>2.4.4</title>
             <pubDate>Sun, 29 Nov 2026 16:50:25 +0800</pubDate>
             <sparkle:version>56</sparkle:version>
@@ -68,33 +104,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.3.1/Planora-2.4.3.1-macOS.zip" length="21374590" type="application/octet-stream" sparkle:edSignature="qciMYX19ozPI2mAZ8mmNYyHcAlBN1z1/fN8w4czmAxm58pK4Souvw4LHO38W5oPoyPpvuA3ECCWi7Sg3iGTZDg=="/>
-        </item>
-        <item>
-            <title>2.4.3</title>
-            <pubDate>Sun, 29 Nov 2026 16:17:38 +0800</pubDate>
-            <sparkle:version>54</sparkle:version>
-            <sparkle:shortVersionString>2.4.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.3
-
-## 中文
-
-- **聊天输入框状态胶囊改为 100% 真实本机 MLX 遥测**：
-  - 将原先静态装饰圆环替换为真实的 **4,096 token 上下文占用进度环**（随对话长度动态增长并按占用比例变色）。
-  - 生成速度（`tok/s`）改为在聊天流式输出期间每 8 token 实时刷新，且严格隔离后台优先级单字扫描，不再显示失真速率。
-  - 点击胶囊可展开**本机推理实时状态**详情卡，查看真实上下文占用、实时速度、首字响应延迟、本轮输出 token 数及 MLX 峰值内存。
-
-## English
-
-- **100% real live MLX telemetry in the chat composer pill**:
-  - Replaces the static placeholder ring with a real **4,096-token context window usage ring** that fills dynamically and shifts color under high load.
-  - Streams live chat generation throughput (`tok/s`) every 8 tokens during replies and isolates it from 1-word background priority scans.
-  - Click the pill to inspect context usage, live speed, first-token latency, reply tokens, and peak MLX memory.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.3/Planora-2.4.3-macOS.zip" length="21344645" type="application/octet-stream" sparkle:edSignature="BKjVdL8t2mE328t4e+haGH9mjS8uQpf2BBzHG3HKUE5kAh+It/j8xaxsANMki2NLtR/IJdB3MBwZKOitdU6/Bw=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -187,6 +196,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 8EL14sdVqUeL0MHPTOIDPlLmxMdfwjG3GtqiHcfNUyHdKMJFT6c+CRZPR+jnogYSh1vUJFJmg+RpJvvmdcLiDg==
-length: 15695
+edSignature: UIW2vq8pFtmQiUcML5Qix9zbw6d/uv2QabR3WK1vdEE7YqR3AB9fUTDRVrREnFsp/8Sd/Q5GoIj+NvCvtJDiAg==
+length: 17533
 -->
