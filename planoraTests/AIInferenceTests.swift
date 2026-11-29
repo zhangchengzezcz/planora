@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 #if os(macOS) && arch(arm64)
 import MLX
 #endif
@@ -36,6 +37,12 @@ final class AIInferenceTests: XCTestCase {
             let oldService = PlanoraIntelligence(manager: manager, runtime: runtime)
             let reply = try await oldService.answer(question: "What is 3 + 3? Reply with only the number.", context: "")
             XCTAssertEqual(reply.trimmingCharacters(in: .whitespacesAndNewlines), "6")
+            let oldDrafts = try await oldService.extractTasks(
+                source: "Physics: Finish page 8 of the worksheet. Due 2026-12-02.",
+                subjects: ["Physics"])
+            XCTAssertEqual(oldDrafts.count, 1)
+            XCTAssertEqual(oldDrafts.first?.type, "assignment")
+            XCTAssertEqual(oldDrafts.first?.subject, "Physics")
             let legacyDiagnostics = await runtime.diagnostics
             XCTAssertEqual(legacyDiagnostics?.modelVersion, legacy.version)
         }
@@ -76,6 +83,29 @@ final class AIInferenceTests: XCTestCase {
         XCTAssertEqual(club.first?.type, "custom")
         XCTAssertTrue(club.first?.customTypeName?.contains("社") ?? false, String(describing: club.first))
         XCTAssertTrue(club.first?.needsReview ?? false)
+        let competition = try await service.extractTasks(
+            source: "数学建模竞赛报名：参赛同学需提交竞赛报名表和作品摘要。这是竞赛报名，不是课程作业。",
+            subjects: [], referenceDate: reference, calendar: calendar)
+        XCTAssertEqual(competition.count, 1)
+        let namedCompetition = try XCTUnwrap(competition.first)
+        XCTAssertEqual(namedCompetition.type, "custom")
+        XCTAssertTrue(namedCompetition.customTypeName?.contains("赛") ?? false, String(describing: namedCompetition))
+        XCTAssertTrue(namedCompetition.needsReview)
+        let container = try ModelContainer(for: Schema(PlanoraPersistence.models), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let namedClub = try XCTUnwrap(club.first)
+        let unreviewed = [namedClub, namedCompetition]
+        XCTAssertThrowsError(try AIProposalPersistence.create(unreviewed, courses: [], container: container))
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<PlanoraTask>()), 0)
+        let reviewed = unreviewed.map {
+            var draft = $0
+            draft.isReviewed = true
+            return draft
+        }
+        try AIProposalPersistence.create(reviewed, courses: [], container: container)
+        let saved = try container.mainContext.fetch(FetchDescriptor<PlanoraTask>())
+        XCTAssertEqual(saved.count, 2)
+        XCTAssertTrue(saved.allSatisfy { $0.type == .custom && $0.customTypeName != nil })
+        XCTAssertEqual(Set(saved.map(\.typeTitle)), Set(reviewed.compactMap(\.customTypeName)))
         let constraint = try await service.planningConstraint("I can study no more than 90 minutes per day.")
         XCTAssertEqual(constraint.maximumDailyMinutes, 90)
         XCTAssertTrue(constraint.unsupported.isEmpty)
