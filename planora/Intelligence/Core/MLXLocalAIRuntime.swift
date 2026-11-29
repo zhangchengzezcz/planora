@@ -1,10 +1,60 @@
 import Foundation
+import Observation
 
 #if os(macOS) && arch(arm64)
 import MLX
 import MLXLLM
 import MLXLMCommon
 import Tokenizers
+
+@MainActor @Observable
+final class MLXLiveTelemetry {
+    static let shared = MLXLiveTelemetry()
+    static let maxContextTokens = 4_096
+
+    private(set) var isGenerating = false
+    private(set) var tokensPerSecond: Double?
+    private(set) var inputTokens: Int = 0
+    private(set) var outputTokens: Int = 0
+    private(set) var firstTokenSeconds: Double?
+    private(set) var peakMemoryBytes: Int = 0
+
+    var contextTokens: Int { inputTokens + outputTokens }
+    var contextUsageFraction: Double {
+        min(1.0, max(0.0, Double(contextTokens) / Double(Self.maxContextTokens)))
+    }
+
+    func beginChatGeneration(promptTokens: Int) {
+        isGenerating = true
+        inputTokens = max(0, promptTokens)
+        outputTokens = 0
+        tokensPerSecond = nil
+        firstTokenSeconds = nil
+    }
+
+    func updateStreaming(outputTokens: Int, tokensPerSecond: Double, firstTokenSeconds: Double) {
+        self.outputTokens = outputTokens
+        if tokensPerSecond.isFinite && tokensPerSecond > 0 {
+            self.tokensPerSecond = tokensPerSecond
+        }
+        if firstTokenSeconds.isFinite && firstTokenSeconds >= 0 {
+            self.firstTokenSeconds = firstTokenSeconds
+        }
+    }
+
+    func finishChatGeneration(_ diagnostics: AIInferenceDiagnostics) {
+        isGenerating = false
+        inputTokens = diagnostics.inputTokens
+        outputTokens = diagnostics.outputTokens
+        tokensPerSecond = diagnostics.tokensPerSecond > 0 ? diagnostics.tokensPerSecond : tokensPerSecond
+        firstTokenSeconds = diagnostics.firstTokenSeconds
+        peakMemoryBytes = diagnostics.peakMemoryBytes
+    }
+
+    func cancelChatGeneration() {
+        isGenerating = false
+    }
+}
 
 nonisolated struct QwenNonThinkingSampler: LogitSampler {
     private let nucleus = TopPSampler(temperature: 0.7, topP: 0.8)
@@ -153,26 +203,47 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                         additionalContext: ["enable_thinking": false]))
                 }
                 guard input.text.tokens.size <= 4_096 else { throw LocalAIError.contextTooLong }
+                let promptTokenCount = input.text.tokens.size
+                let isChatStream = request.onPartial != nil
+                if isChatStream {
+                    await MainActor.run { MLXLiveTelemetry.shared.beginChatGeneration(promptTokens: promptTokenCount) }
+                }
                 try Task.checkCancellation()
                 let sampler: any LogitSampler = request.sampling == .greedy
                     ? ArgMaxSampler() : QwenNonThinkingSampler()
                 let iterator = try TokenIterator(input: input, model: context.model,
                     processor: nil, sampler: sampler, maxTokens: request.maximumOutputTokens)
+                let requestStart = CFAbsoluteTimeGetCurrent()
+                var firstTokenTime: CFAbsoluteTime?
                 let result = MLXLMCommon.generate(input: input, context: context,
                     iterator: iterator) { (tokens: [Int]) in
                     guard !Task.isCancelled else { return .stop }
+                    let now = CFAbsoluteTimeGetCurrent()
+                    if firstTokenTime == nil, !tokens.isEmpty { firstTokenTime = now }
                     if let publish = request.onPartial, tokens.count == 4 || tokens.count.isMultiple(of: 8) {
                         let text = context.tokenizer.decode(tokens: tokens)
                         if !text.hasSuffix("\u{FFFD}") { publish(text) }
+                        let genStart = firstTokenTime ?? requestStart
+                        let elapsed = max(0.01, now - genStart)
+                        let liveTPS = tokens.count > 1 ? Double(tokens.count - 1) / elapsed : Double(tokens.count) / max(0.01, now - requestStart)
+                        let ttft = max(0, (firstTokenTime ?? now) - requestStart)
+                        let count = tokens.count
+                        Task { @MainActor in
+                            MLXLiveTelemetry.shared.updateStreaming(outputTokens: count, tokensPerSecond: liveTPS, firstTokenSeconds: ttft)
+                        }
                     }
                     return .more
                 }
                 try Task.checkCancellation()
-                return (result.output, AIInferenceDiagnostics(modelID: model.manifest.id, modelVersion: model.manifest.version,
+                let diag = AIInferenceDiagnostics(modelID: model.manifest.id, modelVersion: model.manifest.version,
                     loadSeconds: loadSeconds, firstTokenSeconds: result.promptTime,
                     inputTokens: result.promptTokenCount, outputTokens: result.generationTokenCount,
                     tokensPerSecond: result.tokensPerSecond, activeMemoryBytes: Memory.activeMemory,
-                    peakMemoryBytes: Memory.peakMemory))
+                    peakMemoryBytes: Memory.peakMemory)
+                if isChatStream {
+                    await MainActor.run { MLXLiveTelemetry.shared.finishChatGeneration(diag) }
+                }
+                return (result.output, diag)
             }
         }
         generating = worker
@@ -190,6 +261,9 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
             scheduleIdleUnload()
             return result.0
         } catch {
+            if request.onPartial != nil {
+                await MainActor.run { MLXLiveTelemetry.shared.cancelChatGeneration() }
+            }
             if generationID == operationID {
                 generating = nil
                 generationID = nil

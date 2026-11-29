@@ -43,7 +43,10 @@ struct IntelligenceChatView: View {
     @State private var attachmentError: String?
     @State private var copiedAttachmentText = false
     @State private var composerWidth: CGFloat = 640
-    @State private var lastSpeed: Double?
+    @State private var showsTelemetryPopover = false
+    #if arch(arm64)
+    @State private var liveTelemetry = MLXLiveTelemetry.shared
+    #endif
     @FocusState private var inputFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -75,13 +78,7 @@ struct IntelligenceChatView: View {
         .task {
             await session.load()
             if manager.installedModels.isEmpty { await manager.refreshModels() }
-            await refreshTelemetry()
             if onClose != nil { inputFocused = true }
-        }
-        .onChange(of: replying) { _, isReplying in
-            if !isReplying {
-                Task { await refreshTelemetry() }
-            }
         }
         .sheet(isPresented: $showsModels) { IntelligenceModelSheet() }
         .fileImporter(
@@ -785,58 +782,147 @@ struct IntelligenceChatView: View {
         .accessibilityLabel(replying ? t("Stop", "停止") : t("Send", "发送"))
     }
 
+    private var displayedContextTokens: Int {
+        #if arch(arm64)
+        if liveTelemetry.contextTokens > 0 && (replying || !messages.isEmpty) {
+            return liveTelemetry.contextTokens
+        }
+        #endif
+        // Honest token estimate for loaded historical conversations (~2.2 bytes per token across ZH/EN).
+        let bytes = messages.reduce(0) { $0 + $1.text.utf8.count } + draft.utf8.count
+        return bytes == 0 ? 0 : max(1, Int(Double(bytes) / 2.2))
+    }
+
+    private var displayedContextRatio: Double {
+        min(1.0, max(0.0, Double(displayedContextTokens) / 4_096.0))
+    }
+
+    private var displayedSpeed: Double? {
+        #if arch(arm64)
+        return liveTelemetry.tokensPerSecond
+        #else
+        return nil
+        #endif
+    }
+
     private var telemetryPill: some View {
         let isDark = colorScheme == .dark
         let ready = activeModel != nil
-        return HStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(ready ? Color.indigo.opacity(0.75) : Color.orange)
-                    .frame(width: 6, height: 6)
-                Text(t("Tasks", "近期任务"))
-                    .foregroundStyle(.secondary)
-                Text("\(upcomingTaskCount)")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.green.opacity(isDark ? 0.9 : 0.78))
-                    .monospacedDigit()
-            }
+        let ratio = displayedContextRatio
+        let ringColor: Color = ratio > 0.85 ? .red : (ratio > 0.65 ? .orange : .accentColor)
+        let speed = displayedSpeed
 
-            Rectangle()
-                .fill(Color.primary.opacity(0.14))
-                .frame(width: 1, height: 12)
-
-            HStack(spacing: 5) {
-                if replying {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
+        return Button {
+            showsTelemetryPopover.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
                     Circle()
-                        .trim(from: 0.12, to: 0.92)
-                        .stroke(Color.primary.opacity(0.55), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                        .frame(width: 11, height: 11)
-                        .rotationEffect(.degrees(-90))
-                }
-                if let lastSpeed {
-                    Text(String(format: "%.1f tok/s", lastSpeed))
+                        .fill(ready ? Color.indigo.opacity(0.75) : Color.orange)
+                        .frame(width: 6, height: 6)
+                    Text(t("Tasks", "近期任务"))
+                        .foregroundStyle(.secondary)
+                    Text("\(upcomingTaskCount)")
                         .fontWeight(.semibold)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.green.opacity(isDark ? 0.9 : 0.78))
                         .monospacedDigit()
-                } else {
-                    Text(replying ? t("Generating…", "生成中…") : t("Local MLX", "本地加速"))
-                        .fontWeight(.medium)
-                        .foregroundStyle(Color.accentColor)
+                }
+
+                Rectangle()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(width: 1, height: 12)
+
+                HStack(spacing: 5) {
+                    if replying && speed == nil {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else {
+                        ZStack {
+                            Circle()
+                                .stroke(Color.primary.opacity(0.16), lineWidth: 1.8)
+                            Circle()
+                                .trim(from: 0, to: max(ratio, ratio > 0 ? 0.04 : 0))
+                                .stroke(ringColor, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .animation(.easeOut(duration: 0.25), value: ratio)
+                        }
+                        .frame(width: 12, height: 12)
+                    }
+                    if let speed {
+                        Text(String(format: "%.1f tok/s", speed))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.accentColor)
+                            .monospacedDigit()
+                    } else {
+                        Text(replying ? t("Generating…", "生成中…") : "\(Int((ratio * 100).rounded()))%")
+                            .fontWeight(.medium)
+                            .foregroundStyle(replying ? Color.accentColor : Color.secondary)
+                            .monospacedDigit()
+                    }
                 }
             }
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(isDark ? 0.05 : 0.025), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(isDark ? 0.14 : 0.09), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         }
-        .font(.system(size: 11.5))
-        .padding(.horizontal, 11)
-        .padding(.vertical, 5)
-        .background(Color.primary.opacity(isDark ? 0.05 : 0.025), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(Color.primary.opacity(isDark ? 0.14 : 0.09), lineWidth: 1)
-                .allowsHitTesting(false)
+        .buttonStyle(.plain)
+        .help(t("Live MLX Context & Speed Details", "查看本机 MLX 上下文占用与实时速度"))
+        .popover(isPresented: $showsTelemetryPopover, arrowEdge: .top) {
+            telemetryPopover
         }
+    }
+
+    private var telemetryPopover: some View {
+        let ratio = displayedContextRatio
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(t("On-Device Inference Telemetry", "本机推理实时状态"))
+                .font(.headline)
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent(t("Context Window", "上下文占用")) {
+                    Text("\(displayedContextTokens) / 4,096 tok (\(Int((ratio * 100).rounded()))%)")
+                        .monospacedDigit()
+                }
+                ProgressView(value: ratio, total: 1.0)
+                if let speed = displayedSpeed {
+                    LabeledContent(t("Generation Speed", "实时生成速度")) {
+                        Text(String(format: "%.1f tok/s", speed))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                #if arch(arm64)
+                if let ttft = liveTelemetry.firstTokenSeconds {
+                    LabeledContent(t("First Token Latency", "首字响应延迟")) {
+                        Text(String(format: "%.2f s", ttft)).monospacedDigit()
+                    }
+                }
+                if liveTelemetry.outputTokens > 0 {
+                    LabeledContent(t("Last Reply Tokens", "本轮输出")) {
+                        Text("\(liveTelemetry.outputTokens) tokens").monospacedDigit()
+                    }
+                }
+                if liveTelemetry.peakMemoryBytes > 0 {
+                    LabeledContent(t("Peak MLX Memory", "MLX 峰值内存")) {
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(liveTelemetry.peakMemoryBytes), countStyle: .memory))
+                            .monospacedDigit()
+                    }
+                }
+                #endif
+                LabeledContent(t("Upcoming Tasks", "近期未完成任务")) {
+                    Text("\(upcomingTaskCount) · \(contextModeTitle(contextMode))")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+        }
+        .padding(14)
+        .frame(width: 280)
     }
 
     // MARK: - OCR / File Handling & Messaging
@@ -885,14 +971,6 @@ struct IntelligenceChatView: View {
                 attachmentError = t("No readable text was detected in the clipboard image.", "剪贴板图片中未识别到有效文字。")
             }
         }
-    }
-
-    private func refreshTelemetry() async {
-        #if arch(arm64)
-        if let tps = await MLXLocalAIRuntime.shared.diagnostics?.tokensPerSecond, tps > 0 {
-            lastSpeed = tps
-        }
-        #endif
     }
 
     private var combinedPayload: String {
