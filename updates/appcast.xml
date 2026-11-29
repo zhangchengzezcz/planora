@@ -9,6 +9,43 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.5.1</title>
+            <pubDate>Sun, 29 Nov 2026 18:21:51 +0800</pubDate>
+            <sparkle:version>58</sparkle:version>
+            <sparkle:shortVersionString>2.4.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.5.1
+
+## 中文
+
+- **修复中文输入法（IME）按 Enter 误发送、截断与残留问题**：
+  - 聊天输入框改用原生 AppKit `NSTextView` 输入法感知编辑器（判断 `hasMarkedText()`），在中文拼音输入法下直接按 `Enter` 上屏英文或候选项时，绝不再截断发送或残留未提交拼音；普通按 `Enter` 发送、`Shift+Enter` 换行。
+- **彻底区分「Apple 本地模型（Siri AI）」与「中国大陆 AI（通义千问直连）」状态灯**：
+  - 「Apple 本地模型（Siri AI）」绿灯仅表示 macOS 原生 `SystemLanguageModel.default` 已就绪（本机端侧 8,192 上下文）。
+  - 「中国大陆 AI（通义千问 Qwen 直连）」绿灯仅在保存阿里云百炼 API Key 后点亮，未填密钥时明确显示橙灯「未配置密钥」，不再与 Siri AI 同时误亮。
+- **「未完成任务」精确计数与防胡编任务清单**：
+  - 输入框状态胶囊更名为 **「未完成任务」**，计数严格统计全部未完成（未删除、未归档）任务，与「任务 → 进行中」一致；点击胶囊可直接查看任务明细。
+  - 对话任务上下文改为清晰分段的可读清单（标注当前时间、总数、未来 7 天、已逾期、其他任务）并加入严禁编造任务约束，同时补全「我近期有什么 / 这周要做什么」等自动触发问法。
+- **联网搜索支持国内直连「必应 + 百度百科」与国外「Google + 国际必应」**：
+  - 国内直连必应中国（`cn.bing.com`）与百度百科官方接口，免代理即可使用；国际源自动走系统 / Clash / Stash 代理支持 Google、国际必应、维基百科、DuckDuckGo 与 OpenAlex，并新增可选 Google Custom Search API Key 配置。
+
+## English
+
+- **Fixed macOS CJK IME Enter-to-commit bug**:
+  - Replaced SwiftUI `.onKeyPress(.return)` with a native AppKit `NSTextView` checking `hasMarkedText()`, so pressing Return during Chinese Pinyin composition commits text cleanly without prematurely sending or leaving ghost text behind (`Shift+Return` for newline).
+- **Clear separation of Apple Siri AI vs. China Mainland AI (Qwen)**:
+  - Apple On-Device Model (Siri AI) reflects `SystemLanguageModel.default` availability only; China Mainland AI (Alibaba Qwen Direct) only lights up green after an Alibaba DashScope API key is saved.
+- **Accurate "Open Tasks" counter & anti-hallucination task grounding**:
+  - Renamed the composer counter to **Open Tasks**, counting all active incomplete tasks, with a readable task breakdown in the popover and strict verbatim task grounding in chat prompts.
+- **Added Bing China, Baidu Baike, and Google search sources**:
+  - Direct mainland China access to Bing China & Baidu Baike plus proxy-adapted Google, global Bing, Wikipedia, DuckDuckGo, OpenAlex, and optional Google Custom Search API keys.
+
+This macOS distribution is ad-hoc signed and is not Apple-notarized.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.5.1/Planora-2.4.5.1-macOS.zip" length="21775271" type="application/octet-stream" sparkle:edSignature="H+XuQpuJyzt6JoDa5iqRo9GelYNMu6fD3AbPLLhyekugLCoF4FyUmjIhbiU2v30zPmDw3qzff6Y9QjUplK+3Cg=="/>
+        </item>
+        <item>
             <title>2.4.5</title>
             <pubDate>Sun, 29 Nov 2026 17:28:32 +0800</pubDate>
             <sparkle:version>57</sparkle:version>
@@ -77,33 +114,6 @@ This macOS distribution is ad-hoc signed and is not Apple-notarized.
 This macOS distribution is ad-hoc signed and is not Apple-notarized.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.4/Planora-2.4.4-macOS.zip" length="21519007" type="application/octet-stream" sparkle:edSignature="LDLXSHkDALpTXyWDy+0v+eVtqkXCkxH8m83okzyi7hlNs0IsTLULk36De1toD+Jmr+RKZMkyF1vGT4M9gAWoBQ=="/>
-        </item>
-        <item>
-            <title>2.4.3.1</title>
-            <pubDate>Sun, 29 Nov 2026 16:26:57 +0800</pubDate>
-            <sparkle:version>55</sparkle:version>
-            <sparkle:shortVersionString>2.4.3.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.3.1
-
-## 中文
-
-- **重整「Planora AI」信息架构与三层人机交互**：
-  - 将「学习助手」收回至左侧栏唯一的 **Planora AI** 入口下，移除左侧栏重复入口与顶部冗余的「计划 / 学习助手」双标签切换器。
-  - 在「Planora AI」内采用清晰的三层 macOS 布局：左侧应用导航不动，中间为可折叠的 **Planora AI 侧栏**（统一收纳「新聊天」「智能规划」「提取任务」「搜索与历史对话」及底部「本地模型」状态），右侧为当前 AI 主画布。
-  - 清理了重复的「新聊天」按钮、嵌套导航标题与高风险直露删除图标，对话重命名与删除统一收归悬停 `•••` 菜单与右键菜单；侧栏折叠时顶栏仍保留一键切换入口。
-
-## English
-
-- **Unified Planora AI information architecture & 3-layer macOS HCI**:
-  - Consolidates Study Assistant back under the single **Planora AI** sidebar entry and removes the redundant top `Planning | Study Assistant` segmented switcher.
-  - Presents a cohesive 3-layer layout inside Planora AI: main app sidebar on the left, collapsible **Planora AI drawer** in the middle (`New Chat`, `Smart Schedule`, `Extract Tasks`, searchable grouped conversation history, and active local model status), and the active AI canvas on the right.
-  - Removes duplicate New Chat buttons, nested navigation titles, and intrusive inline trash icons, moving rename/delete actions to a subtle hover `•••` menu and context menu.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.3.1/Planora-2.4.3.1-macOS.zip" length="21374590" type="application/octet-stream" sparkle:edSignature="qciMYX19ozPI2mAZ8mmNYyHcAlBN1z1/fN8w4czmAxm58pK4Souvw4LHO38W5oPoyPpvuA3ECCWi7Sg3iGTZDg=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -196,6 +206,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: UIW2vq8pFtmQiUcML5Qix9zbw6d/uv2QabR3WK1vdEE7YqR3AB9fUTDRVrREnFsp/8Sd/Q5GoIj+NvCvtJDiAg==
-length: 17533
+edSignature: J5dDHDGqJiMU9ZnCs+apD2HMl7+7hj+OCp6mZyzBdRdz3PpzmKYaQWP2afzURprEAZbToObOQMcIUH3+dsfGCg==
+length: 18882
 -->
