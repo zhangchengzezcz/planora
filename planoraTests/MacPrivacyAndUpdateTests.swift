@@ -51,7 +51,7 @@ final class MacPrivacyAndUpdateTests: XCTestCase {
             view.cacheDisplay(in: view.bounds, to: bitmap)
             let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
                                            uniformTypeIdentifier: "public.png")
-            attachment.name = "Planora 2.2 Privacy Welcome - \(label)"
+            attachment.name = "Planora 2.3 Privacy Welcome - \(label)"
             attachment.lifetime = .keepAlways
             add(attachment)
         }

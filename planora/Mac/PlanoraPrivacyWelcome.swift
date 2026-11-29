@@ -184,18 +184,18 @@ struct PlanoraPrivacyWelcome: View {
     private func introduction(headingGap: CGFloat, rowGap: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: headingGap) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Planora 2.2").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Planora 2.3").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("sparkles", t("Ask AI from the menu bar", "从菜单栏问问 AI"),
-                    t("Open a separate chat window without opening the Planora workspace.", "无需打开 Planora 主窗口，即可在独立小窗继续对话。"))
+                feature("cpu", t("MiniCPM5 v10 on device", "端内模型升级至 MiniCPM5 v10"),
+                    t("Reads task notes in chat, filters subjects accurately, and keeps general dialogue natural.", "聊天可准确读取任务说明、按科目精准筛选，并保持自然流畅的通用对话。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
-                feature("cpu", t("A new on-device model", "新一代端内模型"),
-                    t("MiniCPM5 v7 supports named custom task types and more reliable follow-up conversations.", "MiniCPM5 v7 支持自定义任务类型名称和连续追问。"))
+                feature("calendar", t("In-place calendar details", "日历就地查看任务详情"),
+                    t("Preview task times and read ManageBac teacher instructions without leaving Planora.", "在周历与月历中点开即看任务详情，并可在应用内只读获取 ManageBac 老师说明。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
-                feature("speedometer", t("Live download activity", "实时下载活动"),
-                    t("See speed and parallel requests for model and app downloads.", "下载模型或应用更新时，可以查看实时速度和并发请求。"))
+                feature("bubble.left.and.text.bubble.right", t("Redesigned chat composer", "全新悬浮聊天输入框"),
+                    t("Switch models, track live tokens/sec, and start a fresh chat from one clean bar.", "在同一卡片内快捷新建对话、切换模型并实时查看生成速度。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }

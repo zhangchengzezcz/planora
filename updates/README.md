@@ -13,6 +13,7 @@ This directory contains Planora's public release notes, Mac software-update feed
 - `2.0.md` — Planora 2.0 release notes
 - `2.1.md` — Planora 2.1 release notes
 - `2.2.md` — Planora 2.2 release notes
+- `2.3.md` — Planora 2.3 release notes
 - `appcast.xml` — signed Sparkle update feed for Mac
 - `INSTALLATION.txt` — bilingual Mac installation and security guide
 - `assets/dmg-background.png` — embedded Finder background used by the Mac DMG

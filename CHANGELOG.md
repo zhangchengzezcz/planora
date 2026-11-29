@@ -1,5 +1,12 @@
 # Changelog / 更新说明
 
+## 2.3 - 2026-11-29
+
+- 升级端内模型至 MiniCPM5 v10，重构悬浮聊天输入框（含模型切换与实时速度），新增日历就地任务详情与 ManageBac 老师说明只读读取，并优化科目映射与顶栏布局。
+- Upgrade on-device AI to MiniCPM5 v10, redesign the floating chat composer with live throughput and model switching, add in-place calendar task details with read-only ManageBac teacher instructions, and refine subject mapping and the Mac toolbar.
+
+[完整说明 / Full notes](updates/2.3.md)
+
 ## 2.2 - 2026-11-29
 
 - 恢复 Mac 菜单栏常驻项并加入独立的「问问 AI」小窗。支持升级到端内 MiniCPM5 v7，并在模型和软件更新下载中显示实时速度。
