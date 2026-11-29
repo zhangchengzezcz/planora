@@ -12,11 +12,16 @@ are preserved, as are completed, archived and deleted tasks. In task details,
 the **AI & Local Assessment** disclosure shows both inputs. Without the model
 or verifiable evidence, only the local rules affect priority.
 
-The current source catalog installs MiniCPM5 1B v7 hybrid. The previously
-published Planora 2.1 (build 48) still uses v5. In a build with the v7 catalog,
-choose **Update Model** to upgrade an existing installation or **Import Folder**
-to install the same verified artifact offline. The app keeps a verified v5
-installation usable until v7 has passed every file check and replaces it.
+Planora 2.2 installs MiniCPM5 1B v7 hybrid. Planora 2.1 (build 48) still uses v5.
+Choose v7 or v5, then download it or use **Import Folder** for offline
+installation. The other version stays selectable. The current model remains
+usable until the replacement passes every file check. Only one version is
+kept installed.
+
+Use the Planora menu bar item and choose **Ask AI** for a separate chat window.
+Model downloads show live throughput and active range requests, with a
+two-minute graph available from the chart button. The request count is not a
+count of physical TCP connections.
 
 Set the model download
 connection limit in **Settings > Software Update > Downloads**. The default is
@@ -31,7 +36,8 @@ Completed ranges survive pause, network errors and quitting. Downloads retry
 temporary network failures, lowering concurrency if the connection repeatedly
 resets. Downloads resume when the app reopens unless explicitly
 paused or cancelled. Resume retains already downloaded ranges with any new
-connection limit. Only a model whose files match the pinned sizes and SHA-256
+connection limit. Confirming cancellation discards the partial files for that
+transfer without removing an installed model or app. Only a model whose files match the pinned sizes and SHA-256
 hashes is installed. The model folder can still be imported offline.
 
 Weights: [MiniCPM5 v7 hybrid model assets](https://github.com/zhangchengzezcz/planora/releases/tag/mini-minicpm5-v7-hybrid).

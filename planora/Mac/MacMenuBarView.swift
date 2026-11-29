@@ -39,10 +39,10 @@ enum PlanoraMenuBarIcon {
 
 struct MacMenuBarView: View {
     let store: PlanoraStore
+    let onOpenMain: () -> Void
+    let onAskAI: () -> Void
     @Query(sort: \PlanoraTask.createdDate) private var tasks: [PlanoraTask]
-    @Environment(\.openWindow) private var openWindow
     @State private var connection = ManageBacConnectionStorage.load()
-    @State private var presentation = MacMenuBarPresentation()
 
     private var upcoming: [PlanoraTask] {
         Array(tasks.filter { !$0.isCompleted && !$0.isDeleted && !$0.isArchived }
@@ -55,17 +55,19 @@ struct MacMenuBarView: View {
                     HStack {
                         Text("Planora").font(.headline)
                         Spacer()
-                        Button("Open Planora", systemImage: "macwindow") { showMainWindow() }
+                        Button("Open Planora", systemImage: "macwindow", action: onOpenMain)
                             .labelStyle(.iconOnly).help(String(localized: "Open Planora"))
                     }
                     Divider()
+                    Button(IntelligenceSettingsView.title("Ask AI", "问问 AI"), systemImage: "sparkles", action: onAskAI)
+                        .buttonStyle(.glass)
                     if upcoming.isEmpty {
                         Text("No Upcoming Tasks").foregroundStyle(.secondary)
                     }
                     ForEach(upcoming) { task in
                         Button {
                             MacTaskRoute.request(task.id)
-                            showMainWindow()
+                            onOpenMain()
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -103,7 +105,7 @@ struct MacMenuBarView: View {
                             ForEach(ManageBacSyncMode.allCases) { mode in
                                 Button {
                                     MacSyncRoute.request(.sync(connection, mode))
-                                    showMainWindow()
+                                    onOpenMain()
                                 } label: {
                                     Label(mode.title, systemImage: mode.symbol)
                                 }
@@ -111,7 +113,7 @@ struct MacMenuBarView: View {
                         }
                         .buttonStyle(.glass)
                     } else {
-                        Button("Connect Account", systemImage: "link") { showMainWindow() }
+                        Button("Connect Account", systemImage: "link", action: onOpenMain)
                     }
                     HStack {
                         if let date = connection?.lastSyncDate {
@@ -132,37 +134,109 @@ struct MacMenuBarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .manageBacConnectionDidChange)) { _ in
             connection = ManageBacConnectionStorage.load()
         }
-        .background { MacMenuBarWindowReader(presentation: presentation) }
-    }
-
-    private func showMainWindow() {
-        presentation.dismiss()
-        MacMainWindowPresenter.shared.request { openWindow(id: "main") }
     }
 }
 
 @MainActor
-final class MacMenuBarPresentation {
-    weak var window: NSWindow?
-    func dismiss() { window?.orderOut(nil) }
+final class MacMenuBarController: NSObject {
+    static let shared = MacMenuBarController()
+    private let popover = NSPopover()
+    private(set) var status: NSStatusItem?
+    private(set) var chat: NSPanel?
+    var menuIsOpen: Bool { popover.isShown }
+
+    func install(store: PlanoraStore, container: ModelContainer, openMain: @escaping () -> Void) {
+        if status == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = PlanoraMenuBarIcon.image
+            item.button?.toolTip = "Planora"
+            item.button?.setAccessibilityLabel("Planora")
+            item.button?.target = self
+            item.button?.action = #selector(toggleStatusMenu)
+            item.button?.sendAction(on: [.leftMouseUp])
+            status = item
+        }
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: MacMenuBarView(store: store, onOpenMain: { [weak self] in
+            self?.popover.performClose(nil)
+            MacMainWindowPresenter.shared.request(openWindow: openMain)
+        }, onAskAI: { [weak self, weak store] in
+            self?.showChat(userName: store?.userName ?? "", container: container)
+        }).modelContainer(container))
+    }
+
+    @objc private func toggleStatusMenu() {
+        guard let button = status?.button else { return }
+        toggleMenu(anchoredTo: button)
+    }
+
+    func toggleMenu(anchoredTo anchor: NSView) {
+        if popover.isShown { popover.performClose(nil) }
+        else {
+            popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        }
+    }
+
+    func showChat(userName: String, container: ModelContainer) {
+        // Close before assigning keyboard focus to the independent panel.
+        let animates = popover.animates
+        popover.animates = false
+        popover.close()
+        popover.animates = animates
+        if let chat, chat.isVisible {
+            chat.makeKeyAndOrderFront(nil)
+            return
+        }
+        let screen = status?.button?.window?.screen ?? NSScreen.main
+        let available = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 700)
+        let width = min(440, available.width - 32)
+        let height = min(600, available.height - 32)
+        let window = NSPanel(contentRect: NSRect(x: available.maxX - width - 16, y: available.maxY - height - 12,
+                                                width: width, height: height),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        window.title = IntelligenceSettingsView.title("Ask AI", "问问 AI")
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false
+        window.isFloatingPanel = true
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.standardWindowButton(.closeButton)?.isHidden = true
+        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        window.standardWindowButton(.zoomButton)?.isHidden = true
+        let frame = window.frame
+        let host = NSHostingView(rootView: IntelligenceChatView(userName: userName, onClose: { [weak window] in
+            window?.close()
+        }).padding(.top, 14).modelContainer(container))
+        host.sizingOptions = []
+        window.contentView = host
+        window.contentMinSize = NSSize(width: min(width, 350), height: min(height, 410))
+        window.setFrame(frame, display: false)
+        chat = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func remove() {
+        popover.close()
+        chat?.close()
+        chat = nil
+        if let status { NSStatusBar.system.removeStatusItem(status) }
+        status = nil
+    }
 }
 
-private struct MacMenuBarWindowReader: NSViewRepresentable {
-    let presentation: MacMenuBarPresentation
-    func makeNSView(context: Context) -> WindowReader { WindowReader(presentation: presentation) }
-    func updateNSView(_ view: WindowReader, context: Context) {}
+struct MacMenuBarInstaller: View {
+    let store: PlanoraStore
+    @Environment(\.modelContext) private var context
+    @Environment(\.openWindow) private var openWindow
 
-    final class WindowReader: NSView {
-        let presentation: MacMenuBarPresentation
-        init(presentation: MacMenuBarPresentation) {
-            self.presentation = presentation
-            super.init(frame: .zero)
-        }
-        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            presentation.window = window
-        }
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .task {
+                MacMenuBarController.shared.install(store: store, container: context.container) { openWindow(id: "main") }
+            }
     }
 }
 

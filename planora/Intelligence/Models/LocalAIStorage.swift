@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 nonisolated struct AIModelDownloadChunk: Sendable {
     let temporaryURL: URL
@@ -9,46 +10,132 @@ nonisolated struct AIModelDownloadChunk: Sendable {
 nonisolated struct AIModelTransport: Sendable {
     let download: @Sendable (LocalAIModelFile, Range<Int64>) async throws -> AIModelDownloadChunk
     let resetConnections: @Sendable () async -> Void
+    private let reportingDownload: (@Sendable (LocalAIModelFile, Range<Int64>, DownloadMeter?) async throws -> AIModelDownloadChunk)?
 
     init(download: @escaping @Sendable (LocalAIModelFile, Range<Int64>) async throws -> AIModelDownloadChunk,
-         resetConnections: @escaping @Sendable () async -> Void = {}) {
+         resetConnections: @escaping @Sendable () async -> Void = {},
+         reportingDownload: (@Sendable (LocalAIModelFile, Range<Int64>, DownloadMeter?) async throws -> AIModelDownloadChunk)? = nil) {
         self.download = download
         self.resetConnections = resetConnections
+        self.reportingDownload = reportingDownload
+    }
+
+    func transfer(_ file: LocalAIModelFile, range: Range<Int64>, meter: DownloadMeter?) async throws -> AIModelDownloadChunk {
+        meter?.beginRequest()
+        defer { meter?.endRequest() }
+        if let reportingDownload { return try await reportingDownload(file, range, meter) }
+        let chunk = try await download(file, range)
+        meter?.receive(chunk.length)
+        return chunk
     }
 
     static var live: Self {
         let client = AIModelDownloadClient()
-        return Self(download: { try await client.download($0, range: $1) }, resetConnections: { await client.reset() })
+        return Self(download: { try await client.download($0, range: $1) },
+                    resetConnections: { await client.reset() },
+                    reportingDownload: { try await client.download($0, range: $1, meter: $2) })
+    }
+}
+
+private nonisolated final class RangeDownloadSession: NSObject, URLSessionDownloadDelegate, Sendable {
+    private struct Pending: Sendable {
+        let continuation: CheckedContinuation<(URL, URLResponse), any Error>
+        let meter: DownloadMeter?
+        var file: Result<URL, any Error>?
+    }
+    private struct Cancellation: Sendable {
+        var task: URLSessionDownloadTask?
+        var cancelled = false
+    }
+
+    private let pending = OSAllocatedUnfairLock(initialState: [Int: Pending]())
+
+    func download(_ request: URLRequest, session: URLSession, meter: DownloadMeter?) async throws -> (URL, URLResponse) {
+        let cancellation = OSAllocatedUnfairLock(initialState: Cancellation())
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let task = cancellation.withLock { state -> URLSessionDownloadTask? in
+                    guard !state.cancelled else { return nil }
+                    let task = session.downloadTask(with: request)
+                    pending.withLock { $0[task.taskIdentifier] = Pending(continuation: continuation, meter: meter) }
+                    state.task = task
+                    return task
+                }
+                if let task { task.resume() }
+                else { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let task = cancellation.withLock {
+                $0.cancelled = true
+                return $0.task
+            }
+            task?.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        pending.withLock { $0[downloadTask.taskIdentifier]?.meter }?.receive(bytesWritten)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("Planora-Range-\(UUID())")
+        let result = Result {
+            try FileManager.default.moveItem(at: location, to: copy)
+            return copy
+        }
+        pending.withLock { $0[downloadTask.taskIdentifier]?.file = result }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        guard let request = pending.withLock({ $0.removeValue(forKey: task.taskIdentifier) }) else { return }
+        if let error {
+            if let file = try? request.file?.get() { try? FileManager.default.removeItem(at: file) }
+            request.continuation.resume(throwing: error)
+        } else {
+            request.continuation.resume(with: Result {
+                guard let file = try request.file?.get() else { throw LocalAIError.invalidResponse }
+                guard let response = task.response else {
+                    try? FileManager.default.removeItem(at: file)
+                    throw LocalAIError.invalidResponse
+                }
+                return (file, response)
+            })
+        }
     }
 }
 
 private actor AIModelDownloadClient {
-    private var session: URLSession?
+    private var connectionPair: (URLSession, RangeDownloadSession)?
 
-    private func connection() -> URLSession {
-        if let session { return session }
+    deinit { connectionPair?.0.finishTasksAndInvalidate() }
+
+    private func connection() -> (URLSession, RangeDownloadSession) {
+        if let connectionPair { return connectionPair }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpMaximumConnectionsPerHost = LocalAIDownloadPolicy.maximumConnections
         configuration.waitsForConnectivity = true
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
-        let next = URLSession(configuration: configuration)
-        session = next
+        let delegate = RangeDownloadSession()
+        let next = (URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil), delegate)
+        connectionPair = next
         return next
     }
 
     func reset() {
-        session?.invalidateAndCancel()
-        session = nil
+        connectionPair?.0.invalidateAndCancel()
+        connectionPair = nil
     }
 
-    func download(_ file: LocalAIModelFile, range logicalRange: Range<Int64>) async throws -> AIModelDownloadChunk {
+    func download(_ file: LocalAIModelFile, range logicalRange: Range<Int64>, meter: DownloadMeter? = nil) async throws -> AIModelDownloadChunk {
         let (downloadURL, range, total) = try file.location(for: logicalRange)
         var request = URLRequest(url: downloadURL)
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (url, response) = try await connection().download(for: request)
+        let (session, delegate) = connection()
+        let (url, response) = try await delegate.download(request, session: session, meter: meter)
         guard let http = response as? HTTPURLResponse else {
             try? FileManager.default.removeItem(at: url)
             throw LocalAIError.invalidResponse
@@ -134,6 +221,7 @@ actor LocalAIStorage {
 
     func install(_ manifest: LocalAIModelManifest,
                  policy: LocalAIDownloadPolicy = .init(),
+                 meter: DownloadMeter? = nil,
                  beforeCommit: @Sendable () async throws -> Void = {},
                  progress: @Sendable (Int64, Int64, Bool) async -> Void) async throws -> InstalledAIModel {
         try manifest.validate()
@@ -162,16 +250,22 @@ actor LocalAIStorage {
         guard free >= manifest.downloadSize - completed + temporaryBytes + 32 * 1_024 * 1_024 else {
             throw LocalAIError.insufficientStorage
         }
+        meter?.setProgress(completed, total: manifest.downloadSize)
         await progress(completed, manifest.downloadSize, false)
         for file in manifest.files {
             let url = try checkedChild(staging, file.path)
             let saved = rangesByFile[file.path] ?? []
             let otherFiles = completed - saved.reduce(0) { $0 + rangeLength(file, start: $1) }
+            if completed < otherFiles + file.size {
+                await progress(completed, manifest.downloadSize, false)
+            }
             connections = try await transferRanges(file, to: url, staging: staging, saved: saved,
-                                                   connections: connections, retryLimit: policy.retries) { bytes in
+                                                   connections: connections, retryLimit: policy.retries, meter: meter) { bytes in
+                meter?.setProgress(otherFiles + bytes, total: manifest.downloadSize)
                 await progress(otherFiles + bytes, manifest.downloadSize, false)
             }
             completed = otherFiles + file.size
+            meter?.setProgress(completed, total: manifest.downloadSize)
             await progress(completed, manifest.downloadSize, true)
             do {
                 try verifyFile(file, at: url)
@@ -188,20 +282,23 @@ actor LocalAIStorage {
     }
 
     #if os(macOS)
-    func fetchSparkleArchive(url: URL, size: Int64, version: String, policy: LocalAIDownloadPolicy) async throws -> URL {
+    func fetchSparkleArchive(url: URL, size: Int64, version: String, policy: LocalAIDownloadPolicy,
+                             meter: DownloadMeter? = nil) async throws -> URL {
         guard Self.allowsSparkleArchive(url, size: size) else { throw LocalAIError.invalidManifest }
         try prepare()
-        let key = SHA256.hash(data: Data("\(version)\n\(size)\n\(url.absoluteString)".utf8)).map { String(format: "%02x", $0) }.joined()
-        let staging = try checkedChild(directory("Cache"), key)
+        let staging = try sparkleStaging(url: url, size: size, version: version)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
         let file = LocalAIModelFile(path: "update.zip", downloadURL: url, size: size, sha256: "")
         let output = try checkedChild(staging, file.path)
         let saved = try prepareRanges(file, at: output, staging: staging)
         let remaining = size - saved.reduce(0) { $0 + rangeLength(file, start: $1) }
+        meter?.setProgress(size - remaining, total: size)
         let free = try Int64(root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity ?? 0)
         guard free >= remaining * 2 + size + 32 * 1_024 * 1_024 else { throw LocalAIError.insufficientStorage }
         _ = try await transferRanges(file, to: output, staging: staging, saved: saved,
-                                     connections: policy.connections, retryLimit: policy.retries) { _ in }
+                                     connections: policy.connections, retryLimit: policy.retries, meter: meter) { bytes in
+            meter?.setProgress(bytes, total: size)
+        }
         // Never extract or install here: Sparkle verifies the signed enclosure it originally selected.
         return output
     }
@@ -211,6 +308,18 @@ actor LocalAIStorage {
             && url.port == nil && url.query == nil && url.fragment == nil
             && url.path.hasPrefix("/zhangchengzezcz/planora/releases/download/")
             && url.pathExtension == "zip" && size > 0 && size <= 800 * 1_024 * 1_024
+    }
+
+    private func sparkleStaging(url: URL, size: Int64, version: String) throws -> URL {
+        let key = SHA256.hash(data: Data("\(version)\n\(size)\n\(url.absoluteString)".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        return try checkedChild(directory("Cache"), key)
+    }
+
+    func removePartialSparkleArchive(url: URL, size: Int64, version: String) throws {
+        guard Self.allowsSparkleArchive(url, size: size) else { throw LocalAIError.invalidManifest }
+        let staging = try sparkleStaging(url: url, size: size, version: version)
+        if fileManager.fileExists(atPath: staging.path) { try fileManager.removeItem(at: staging) }
     }
 
     func discardDeliveredSparkleArchive(_ file: URL) throws {
@@ -225,13 +334,15 @@ actor LocalAIStorage {
     #endif
 
     private func transferRanges(_ file: LocalAIModelFile, to output: URL, staging: URL, saved: Set<Int64>,
-                                connections: Int, retryLimit: Int, progress: @Sendable (Int64) async -> Void) async throws -> Int {
+                                connections: Int, retryLimit: Int, meter: DownloadMeter?,
+                                progress: @Sendable (Int64) async -> Void) async throws -> Int {
         let journal = try journalURL(file, staging: staging)
         var saved = saved
         var connections = connections
         var received = saved.reduce(0) { $0 + rangeLength(file, start: $1) }
         while true {
             try Task.checkCancellation()
+            meter?.setLimit(connections)
             var pending = stride(from: Int64(0), to: file.size, by: Int(chunkSize))
                 .filter { !saved.contains($0) }.makeIterator()
             let retries = connections > 1 ? min(1, retryLimit) : retryLimit
@@ -239,13 +350,13 @@ actor LocalAIStorage {
                 try await withThrowingTaskGroup(of: Int64.self) { group in
                     for _ in 0..<connections {
                         guard let start = pending.next() else { break }
-                        group.addTask { try await self.receiveRange(file, start: start, output: output, journal: journal, retries: retries) }
+                        group.addTask { try await self.receiveRange(file, start: start, output: output, journal: journal, retries: retries, meter: meter) }
                     }
                     while let bytes = try await group.next() {
                         received += bytes
                         await progress(received)
                         if let start = pending.next() {
-                            group.addTask { try await self.receiveRange(file, start: start, output: output, journal: journal, retries: retries) }
+                            group.addTask { try await self.receiveRange(file, start: start, output: output, journal: journal, retries: retries, meter: meter) }
                         }
                     }
                 }
@@ -289,14 +400,15 @@ actor LocalAIStorage {
         return ranges
     }
 
-    private func receiveRange(_ file: LocalAIModelFile, start: Int64, output: URL, journal: URL, retries: Int) async throws -> Int64 {
+    private func receiveRange(_ file: LocalAIModelFile, start: Int64, output: URL, journal: URL, retries: Int,
+                              meter: DownloadMeter?) async throws -> Int64 {
         let length = rangeLength(file, start: start)
         var failures = 0
         let chunk: AIModelDownloadChunk
         while true {
             try Task.checkCancellation()
             do {
-                chunk = try await transport.download(file, start..<(start + length))
+                chunk = try await transport.transfer(file, range: start..<(start + length), meter: meter)
                 break
             } catch let error as URLError where failures < retries && Self.isRetryable(error) {
                 failures += 1

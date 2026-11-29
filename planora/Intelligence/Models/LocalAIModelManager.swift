@@ -19,8 +19,11 @@ final class LocalAIModelManager {
     static let shared = LocalAIModelManager(storage: LocalAIStorage(root: LocalAIStorage.defaultRoot),
                                            runtime: LocalAIRuntimeFactory.shared, downloadDefaults: .standard)
     let models: [LocalAIModelManifest]
+    private let alternatives: [LocalAIModelManifest]
     private(set) var states: [String: LocalAIModelState] = [:]
     private(set) var installedModels: [String: InstalledAIModel] = [:]
+    private(set) var downloadMonitors: [String: DownloadMonitor] = [:]
+    private(set) var downloadTargets: [String: LocalAIModelManifest] = [:]
     private(set) var preferences = LocalAIPreferences()
     private(set) var storageUsage = AIStorageUsage()
     private(set) var errorMessage: String?
@@ -31,13 +34,39 @@ final class LocalAIModelManager {
     @ObservationIgnored private let downloadDefaults: UserDefaults?
     @ObservationIgnored private var operations: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var stopping: Set<String> = []
+    private static let targetKey = "planora.modelDownloads.targetVersions"
 
     init(storage: LocalAIStorage, models: [LocalAIModelManifest] = LocalAIModelCatalog.models,
+         alternatives: [LocalAIModelManifest] = [LocalAIModelCatalog.previousMiniCPM5],
          runtime: (any LocalAIRuntime)? = nil, downloadDefaults: UserDefaults? = nil) {
         self.storage = storage
         self.models = models
+        self.alternatives = alternatives
         self.runtime = runtime
         self.downloadDefaults = downloadDefaults
+    }
+
+    func variants(for primary: LocalAIModelManifest) -> [LocalAIModelManifest] {
+        [primary] + alternatives.filter { $0.id == primary.id && $0.version != primary.version }
+    }
+
+    private func remember(_ model: LocalAIModelManifest?, for id: String, persist: Bool = true) {
+        downloadTargets[id] = model
+        guard persist, let defaults = downloadDefaults else { return }
+        var targets = defaults.dictionary(forKey: Self.targetKey) as? [String: String] ?? [:]
+        targets[id] = model?.version
+        defaults.set(targets, forKey: Self.targetKey)
+    }
+
+    private func target(for primary: LocalAIModelManifest) -> LocalAIModelManifest {
+        if let current = downloadTargets[primary.id] { return current }
+        let saved = downloadDefaults?.dictionary(forKey: Self.targetKey)?[primary.id] as? String
+        return variants(for: primary).first { $0.version == saved } ?? primary
+    }
+
+    private func idleState(for primary: LocalAIModelManifest) -> LocalAIModelState {
+        guard let installed = installedModels[primary.id] else { return .notInstalled }
+        return installed.manifest.containsSameArtifact(as: primary) ? .installed : .updateAvailable
     }
 
     func refreshModels() async {
@@ -53,10 +82,15 @@ final class LocalAIModelManager {
                             throw LocalAIError.invalidManifest
                         }
                         installedModels[manifest.id] = installed
-                        states[manifest.id] = installed.manifest.containsSameArtifact(as: manifest) ? .installed : .updateAvailable
                     } else {
                         installedModels[manifest.id] = nil
-                        states[manifest.id] = try await storage.hasPartial(manifest) ? .paused : .notInstalled
+                    }
+                    let target = target(for: manifest)
+                    if !target.isLocalImport, try await storage.hasPartial(target) {
+                        remember(target, for: manifest.id)
+                        states[manifest.id] = .paused
+                    } else {
+                        states[manifest.id] = idleState(for: manifest)
                     }
                 } catch {
                     installedModels[manifest.id] = nil
@@ -92,8 +126,11 @@ final class LocalAIModelManager {
         guard !isRefreshing else { return }
         let resumed = downloadDefaults?.stringArray(forKey: LocalAIDownloadPolicy.resumeKey) ?? []
         for model in models where resumed.contains(model.id) {
-            if states[model.id] == .installed { trackDownload(model.id, resume: false) }
-            else { download(model) }
+            let target = target(for: model)
+            if installedModels[model.id]?.manifest.containsSameArtifact(as: target) == true {
+                trackDownload(model.id, resume: false)
+                remember(nil, for: model.id)
+            } else { download(target) }
         }
     }
 
@@ -105,11 +142,22 @@ final class LocalAIModelManager {
     }
 
     private func startInstallation(_ model: LocalAIModelManifest, source: URL?) {
-        guard models.contains(model), operations[model.id] == nil, !stopping.contains(model.id),
+        guard let primary = models.first(where: { $0.id == model.id }), variants(for: primary).contains(model),
+              operations[model.id] == nil, !stopping.contains(model.id),
               !isRefreshing, !isRemoving else { return }
         errorMessage = nil
         trackDownload(model.id, resume: source == nil)
+        remember(model, for: model.id, persist: source == nil)
         let policy = downloadDefaults.map(LocalAIDownloadPolicy.configured) ?? .init()
+        let meter: DownloadMeter? = source == nil ? DownloadMeter() : nil
+        let monitor = meter.map { meter in
+            meter.setLimit(policy.connections)
+            meter.setProgress(0, total: model.downloadSize)
+            let monitor = downloadMonitors[model.id] ?? DownloadMonitor()
+            downloadMonitors[model.id] = monitor
+            monitor.start(meter)
+            return monitor
+        }
         states[model.id] = source == nil ? .downloading(completed: 0, total: model.downloadSize) : .verifying
         operations[model.id] = Task { [weak self, storage] in
             guard let self else { return }
@@ -125,11 +173,12 @@ final class LocalAIModelManager {
                 if let source {
                     installed = try await storage.importModel(model, from: source, beforeCommit: beforeCommit, progress: progress)
                 } else {
-                    installed = try await storage.install(model, policy: policy, beforeCommit: beforeCommit, progress: progress)
+                    installed = try await storage.install(model, policy: policy, meter: meter, beforeCommit: beforeCommit, progress: progress)
                 }
                 self.trackDownload(model.id, resume: false)
+                self.remember(nil, for: model.id)
                 self.installedModels[model.id] = installed
-                self.states[model.id] = .installed
+                self.states[model.id] = self.idleState(for: primary)
                 if self.preferences.selectedModelID == nil {
                     self.preferences.selectedModelID = model.id
                     try await storage.savePreferences(self.preferences)
@@ -137,7 +186,7 @@ final class LocalAIModelManager {
             } catch {
                 if Task.isCancelled {
                     self.states[model.id] = source == nil ? .paused
-                        : self.installedModels[model.id] == nil ? .notInstalled : .installed
+                        : self.idleState(for: primary)
                 }
                 else {
                     if source != nil || (error as? URLError).map(LocalAIStorage.isRetryable) != true {
@@ -146,6 +195,7 @@ final class LocalAIModelManager {
                     self.states[model.id] = .failed(error.localizedDescription)
                 }
             }
+            if let monitor, let meter { monitor.finish(meter) }
             self.operations[model.id] = nil
             self.storageUsage = (try? await storage.usage()) ?? self.storageUsage
         }
@@ -172,19 +222,20 @@ final class LocalAIModelManager {
 
     func resumeDownload(_ modelID: String) {
         guard let model = models.first(where: { $0.id == modelID }) else { return }
-        download(model)
+        download(target(for: model))
     }
 
     func cancelDownload(_ modelID: String) async {
-        guard !isRefreshing, !isRemoving else { return }
+        guard !isRefreshing, !isRemoving, let primary = models.first(where: { $0.id == modelID }) else { return }
+        isRemoving = true
+        defer { isRemoving = false }
+        let candidate = target(for: primary)
         trackDownload(modelID, resume: false)
         await stop(modelID)
-        guard let model = models.first(where: { $0.id == modelID }) else { return }
         do {
-            try await storage.removePartial(model)
-            states[modelID] = installedModels[modelID].map {
-                $0.manifest.containsSameArtifact(as: model) ? .installed : .updateAvailable
-            } ?? .notInstalled
+            try await storage.removePartial(candidate)
+            remember(nil, for: modelID)
+            states[modelID] = idleState(for: primary)
             storageUsage = try await storage.usage()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -198,7 +249,10 @@ final class LocalAIModelManager {
         await runtime?.unload()
         do {
             try await storage.delete(modelID)
-            if let model = models.first(where: { $0.id == modelID }) { try await storage.removePartial(model) }
+            if let model = models.first(where: { $0.id == modelID }) {
+                for candidate in variants(for: model) { try await storage.removePartial(candidate) }
+            }
+            remember(nil, for: modelID)
             installedModels[modelID] = nil
             states[modelID] = .notInstalled
             if preferences.selectedModelID == modelID { preferences.selectedModelID = nil }
@@ -234,11 +288,9 @@ final class LocalAIModelManager {
     }
 
     private func accepts(_ installed: InstalledAIModel, for manifest: LocalAIModelManifest) -> Bool {
-        if manifest.containsSameArtifact(as: LocalAIModelCatalog.miniCPM5) {
-            return LocalAIModelCatalog.isPinnedMiniCPM5(installed.manifest)
-        }
-        if manifest.id == LocalAIModelCatalog.miniCPM5.id || manifest.isLocalImport {
-            return installed.manifest.containsSameArtifact(as: manifest)
+        let variants = variants(for: manifest)
+        if variants.count > 1 || manifest.id == LocalAIModelCatalog.miniCPM5.id || manifest.isLocalImport {
+            return variants.contains { installed.manifest.containsSameArtifact(as: $0) }
         }
         return true
     }
@@ -262,7 +314,10 @@ final class LocalAIModelManager {
             storageUsage = try await storage.usage()
         } catch { errorMessage = error.localizedDescription }
         // Interrupted downloads no longer exist after clearing cache.
-        for model in models where installedModels[model.id] == nil { states[model.id] = .notInstalled }
+        for model in models {
+            remember(nil, for: model.id)
+            states[model.id] = idleState(for: model)
+        }
     }
 
     func removeAllModels() async {
@@ -277,7 +332,10 @@ final class LocalAIModelManager {
             installedModels.removeAll()
             preferences.selectedModelID = nil
             try await storage.savePreferences(preferences)
-            for model in models { states[model.id] = .notInstalled }
+            for model in models {
+                remember(nil, for: model.id)
+                states[model.id] = .notInstalled
+            }
             storageUsage = try await storage.usage()
         } catch { errorMessage = error.localizedDescription }
     }

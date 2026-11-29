@@ -9,14 +9,19 @@ final class MacUpdateDownloadBridge {
         let size: Int64
         let version: String
         let policy: LocalAIDownloadPolicy
+        let meter: DownloadMeter
     }
 
     private let storage: LocalAIStorage
+    let monitor = DownloadMonitor()
+    private(set) var routedMeter: DownloadMeter?
     private let queue = DispatchQueue(label: "Planora.UpdateArchive", qos: .utility)
     private var listener: NWListener?
     private var port: UInt16?
     private var routes: [String: Archive] = [:]
     private var connections: [UUID: (NWConnection, Task<Void, Never>)] = [:]
+    private var activeArchive: Archive?
+    private(set) var discardTask: Task<Void, Never>?
 
     init(storage: LocalAIStorage = LocalAIStorage(root: LocalAIStorage.defaultRoot.deletingLastPathComponent()
         .appendingPathComponent("Updates", isDirectory: true))) {
@@ -49,16 +54,40 @@ final class MacUpdateDownloadBridge {
     }
 
     func route(url: URL, length: UInt64, version: String) -> URL? {
-        guard let port, let size = Int64(exactly: length), LocalAIStorage.allowsSparkleArchive(url, size: size) else { return nil }
+        guard discardTask == nil, let port, let size = Int64(exactly: length),
+              LocalAIStorage.allowsSparkleArchive(url, size: size) else { return nil }
         let token = "/\(UUID().uuidString)/update.zip"
-        routes[token] = Archive(url: url, size: size, version: version, policy: .configured(.standard))
+        let policy = LocalAIDownloadPolicy.configured(.standard)
+        let meter = DownloadMeter()
+        meter.setProgress(0, total: size)
+        meter.setLimit(policy.connections)
+        routedMeter = meter
+        monitor.start(meter)
+        let archive = Archive(url: url, size: size, version: version, policy: policy, meter: meter)
+        routes[token] = archive
+        activeArchive = archive
         return URL(string: "http://127.0.0.1:\(port)\(token)")
     }
 
     func cancelSession() {
+        if let routedMeter { monitor.finish(routedMeter) }
+        routedMeter = nil
+        activeArchive = nil
         routes.removeAll()
         for (connection, task) in connections.values { task.cancel(); connection.cancel() }
         connections.removeAll()
+    }
+
+    func cancelDownloadAndDiscard() {
+        guard let archive = activeArchive else { return }
+        let tasks = connections.values.map { $0.1 }
+        cancelSession()
+        discardTask = Task { [weak self, storage] in
+            for task in tasks { await task.value }
+            do { try await storage.removePartialSparkleArchive(url: archive.url, size: archive.size, version: archive.version) }
+            catch { NSLog("Planora could not discard the canceled update: %@", error.localizedDescription) }
+            self?.discardTask = nil
+        }
     }
 
     func stop() {
@@ -81,7 +110,7 @@ final class MacUpdateDownloadBridge {
                     return
                 }
                 let file = try await self.storage.fetchSparkleArchive(url: archive.url, size: archive.size,
-                                                                    version: archive.version, policy: archive.policy)
+                    version: archive.version, policy: archive.policy, meter: archive.meter)
                 try await Task.detached(priority: .utility) {
                     try await Self.serve(file: file, size: archive.size, to: connection)
                 }.value

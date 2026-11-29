@@ -6,10 +6,26 @@ struct IntelligenceSettingsView: View {
     @Bindable var manager: LocalAIModelManager
     var showsPriorityMode = false
     @AppStorage(AIPriorityMode.storageKey) private var priorityMode = AIPriorityMode.automatic
-    @State private var pendingDeletion: LocalAIModelManifest?
     @State private var importError: String?
     @State private var importingModel: LocalAIModelManifest?
     @State private var showsImporter = false
+    @State private var activityModelID: String?
+    @State private var confirmation: Confirmation?
+    @State private var selectedVersions: [String: String] = [:]
+
+    private enum Confirmation {
+        case delete(LocalAIModelManifest)
+        case cancel(LocalAIModelManifest)
+        case replace(LocalAIModelManifest)
+
+        var title: String {
+            switch self {
+            case .delete: IntelligenceSettingsView.title("Delete AI Model?", "删除 AI 模型？")
+            case .cancel: IntelligenceSettingsView.title("Cancel the model download?", "取消模型下载？")
+            case .replace: IntelligenceSettingsView.title("Replace the installed model?", "更换已安装的模型？")
+            }
+        }
+    }
 
     nonisolated static func title(_ english: String, _ chinese: String) -> String {
         PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh" ? chinese : english
@@ -26,7 +42,26 @@ struct IntelligenceSettingsView: View {
                 }
             }
             Section(Self.title("Installed on This Mac", "此 Mac 上的模型")) {
-                ForEach(manager.models) { model in modelRow(model) }
+                ForEach(manager.models) { primary in
+                    let variants = manager.variants(for: primary)
+                    let state = manager.states[primary.id] ?? .notInstalled
+                    let locked = state.isBusy || state == .paused
+                    let selected = locked ? manager.downloadTargets[primary.id] ?? primary :
+                        variants.first { $0.version == selectedVersions[primary.id] } ?? primary
+                    if variants.count > 1 {
+                        Picker(Self.title("Model Version", "模型版本"), selection: Binding(
+                            get: { selected.version }, set: { selectedVersions[primary.id] = $0 }
+                        )) {
+                            ForEach(variants, id: \.version) { model in
+                                Text(model.displayName.replacingOccurrences(of: "Planora Mini (", with: "").replacingOccurrences(of: ")", with: ""))
+                                    .tag(model.version)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(locked || manager.isRemoving || manager.isRefreshing)
+                    }
+                    modelRow(selected, primary: primary)
+                }
             }
             Section(Self.title("Privacy", "隐私")) {
                 LabeledContent {
@@ -61,34 +96,47 @@ struct IntelligenceSettingsView: View {
                 if (error as NSError).code != NSUserCancelledError { importError = error.localizedDescription }
             }
         }
-        .confirmationDialog(Self.title("Delete AI Model?", "删除 AI 模型？"), isPresented: Binding(
-            get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
-        ), titleVisibility: .visible) {
-            if let model = pendingDeletion {
+        .confirmationDialog(confirmation?.title ?? "", isPresented: Binding(
+            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
+        ), titleVisibility: .visible, presenting: confirmation) { item in
+            switch item {
+            case .delete(let model):
                 Button(Self.title("Delete Model", "删除模型"), role: .destructive) {
-                    pendingDeletion = nil
                     Task { await manager.delete(model.id) }
                 }
+            case .cancel(let model):
+                Button(Self.title("Cancel Download", "取消下载"), role: .destructive) {
+                    Task { await manager.cancelDownload(model.id) }
+                }
+            case .replace(let model):
+                Button(Self.title("Download and Replace", "下载并更换")) { manager.download(model) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) { pendingDeletion = nil }
-        } message: {
-            if let model = pendingDeletion {
-                Text("\(model.displayName) · \(formatted(model.downloadSize))\n" + Self.title(
-                    "Only AI model files will be removed. Your tasks, profile and courses are not affected.",
-                    "只删除 AI 模型文件，不会影响任务、个人资料和课程。"))
+            Button(Self.title("Go Back", "返回"), role: .cancel) {}
+        } message: { item in
+            switch item {
+            case .delete(let model):
+                Text(model.displayName + "\n" + Self.title("Only model files will be removed.", "只删除模型文件，不影响任务和本机数据。"))
+            case .cancel:
+                Text(Self.title("The downloaded files for this transfer will be removed. Any installed model will stay available.",
+                                "将删除本次已下载的文件，不影响已经安装的模型。"))
+            case .replace(let model):
+                Text(model.displayName + " · " + formatted(model.downloadSize) + "\n" +
+                    Self.title("The current model stays available until the new one has been downloaded and verified.",
+                               "新模型下载并校验成功后才会替换旧模型。本机只保留一个版本。"))
             }
         }
     }
 
-    @ViewBuilder private func modelRow(_ model: LocalAIModelManifest) -> some View {
+    @ViewBuilder private func modelRow(_ model: LocalAIModelManifest, primary: LocalAIModelManifest) -> some View {
+        let installed = manager.installedModels[model.id]
+        let matches = installed?.manifest.containsSameArtifact(as: model) == true
         VStack(alignment: .leading, spacing: 10) {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(model.displayName).font(.headline)
                     Text("\(model.parameterCount) · \(model.quantization) · \(formatted(model.downloadSize))")
                         .font(.callout).foregroundStyle(.secondary)
-                    if let installed = manager.installedModels[model.id],
-                       !installed.manifest.containsSameArtifact(as: model) {
+                    if let installed, !matches {
                         Text(Self.title("In use: \(installed.manifest.displayName)", "当前使用：\(installed.manifest.displayName)"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -105,31 +153,36 @@ struct IntelligenceSettingsView: View {
                         Label(Self.title("Not Installed", "未安装"), systemImage: "arrow.down.circle")
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 8)
-                        installButton(model)
+                        installButton(model, primary: primary)
                     }
                 case .paused:
                     Button(Self.title("Resume", "继续"), systemImage: "play") { manager.resumeDownload(model.id) }
-                    Button(String(localized: "Cancel"), systemImage: "xmark") { Task { await manager.cancelDownload(model.id) } }
+                    Button(String(localized: "Cancel"), systemImage: "xmark") { confirmation = .cancel(model) }
                 case .installed, .updateAvailable:
-                    Label(Self.title("Ready", "可用"), systemImage: "checkmark.circle.fill")
-                        .symbolRenderingMode(.multicolor)
-                    Spacer(minLength: 8)
-                    if manager.states[model.id] == .updateAvailable {
-                        installButton(model)
+                    if matches {
+                        Label(Self.title("In Use", "当前使用"), systemImage: "checkmark.circle.fill")
+                            .symbolRenderingMode(.multicolor)
+                        Spacer(minLength: 8)
+                        Button(role: .destructive) { confirmation = .delete(model) } label: { Image(systemName: "trash") }
+                            .help(Self.title("Delete Model", "删除模型"))
+                            .accessibilityLabel(Self.title("Delete Model", "删除模型"))
+                    } else {
+                        installButton(model, primary: primary)
                     }
-                    Button(role: .destructive) { pendingDeletion = model } label: { Image(systemName: "trash") }
-                        .help(Self.title("Delete Model", "删除模型"))
-                        .accessibilityLabel(Self.title("Delete Model", "删除模型"))
                 case .downloading(let completed, let total):
                     Text("\(formatted(completed)) / \(formatted(total))").font(.caption).monospacedDigit()
                     Button(Self.title("Pause", "暂停"), systemImage: "pause") { Task { await manager.pauseDownload(model.id) } }
-                    Button(String(localized: "Cancel"), systemImage: "xmark") { Task { await manager.cancelDownload(model.id) } }
+                    Button(String(localized: "Cancel"), systemImage: "xmark") { confirmation = .cancel(model) }
                 case .verifying:
                     IntelligenceActivityRow(title: Self.title("Verifying model…", "正在校验模型…")) {
-                        Task { await manager.cancelDownload(model.id) }
+                        if manager.downloadMonitors[model.id]?.running == true { confirmation = .cancel(model) }
+                        else { Task { await manager.cancelDownload(model.id) } }
                     }
                 case .failed:
-                    installButton(model)
+                    if !matches { installButton(model, primary: primary) }
+                    if let target = manager.downloadTargets[model.id] {
+                        Button(String(localized: "Cancel"), systemImage: "xmark") { confirmation = .cancel(target) }
+                    }
                 }
             }
             if case .failed(let message) = manager.states[model.id] {
@@ -138,15 +191,35 @@ struct IntelligenceSettingsView: View {
             if case .downloading(let completed, let total) = manager.states[model.id] {
                 ProgressView(value: Double(completed), total: Double(total))
             }
+            if let monitor = manager.downloadMonitors[model.id], monitor.running || !monitor.samples.isEmpty {
+                HStack {
+                    DownloadRateLabel(monitor: monitor)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(Self.title("Download Activity", "下载活动"), systemImage: "chart.xyaxis.line") {
+                        activityModelID = model.id
+                    }
+                    .labelStyle(.iconOnly)
+                    .help(Self.title("Show Download Speed Chart", "查看下载速度曲线"))
+                    .popover(isPresented: Binding(get: { activityModelID == model.id },
+                        set: { if !$0 { activityModelID = nil } })) {
+                        DownloadActivityView(monitor: monitor)
+                    }
+                }
+            }
         }
         .disabled(manager.isRefreshing || manager.isRemoving)
     }
 
-    @ViewBuilder private func installButton(_ model: LocalAIModelManifest) -> some View {
+    @ViewBuilder private func installButton(_ model: LocalAIModelManifest, primary: LocalAIModelManifest) -> some View {
         if !model.isLocalImport {
             let update = manager.installedModels[model.id] != nil
-            Button(update ? Self.title("Update Model", "更新模型") : Self.title("Download", "下载"),
-                   systemImage: "arrow.down.circle") { manager.download(model) }
+            let title = update ? (model.version == primary.version ? Self.title("Update Model", "更新模型") :
+                Self.title("Replace Model", "更换模型")) : Self.title("Download", "下载")
+            Button(title, systemImage: "arrow.down.circle") {
+                if update { confirmation = .replace(model) }
+                else { manager.download(model) }
+            }
                 .buttonStyle(.borderedProminent)
         }
         Menu {

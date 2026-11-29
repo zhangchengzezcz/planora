@@ -43,6 +43,7 @@ struct IntelligenceChatView: View {
                     Button(action: onClose) { Image(systemName: "xmark").frame(width: 26, height: 30) }
                         .buttonStyle(.plain).help(t("Close", "关闭"))
                         .accessibilityLabel(t("Close", "关闭"))
+                        .keyboardShortcut(.cancelAction)
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 7)
@@ -96,7 +97,7 @@ struct IntelligenceChatView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-        .task { await session.load() }
+        .task { await session.load(); if onClose != nil { inputFocused = true } }
         .sheet(isPresented: $showsModels) { IntelligenceModelSheet() }
     }
 
@@ -121,8 +122,16 @@ struct IntelligenceChatView: View {
             .accessibilityLabel(replying ? t("Stop", "停止") : t("Send", "发送"))
         }
         .padding(.leading, 15).padding(.trailing, 7).padding(.vertical, 7)
-        .background { if reduceTransparency { RoundedRectangle(cornerRadius: 22).fill(.background) } }
+        .background {
+            RoundedRectangle(cornerRadius: 22)
+                .fill(reduceTransparency ? Color(nsColor: .controlBackgroundColor) : Color(nsColor: .systemGray).opacity(0.20))
+        }
         .glassEffect(reduceTransparency ? .identity : .regular, in: .rect(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .strokeBorder(Color.primary.opacity(inputFocused ? 0.30 : 0.18), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 
     private var canSend: Bool {

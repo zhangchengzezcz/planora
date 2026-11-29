@@ -327,6 +327,53 @@ final class LocalAIInfrastructureTests: XCTestCase {
         XCTAssertFalse(partial)
     }
 
+    func testSingleSlotAlternateCanBeCancelledAndReplaced() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "Planora-Alternate-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let currentData = Data("current v7".utf8)
+        let alternateData = Data(repeating: 5, count: 5 * 1_024 * 1_024)
+        let current = manifest(version: "7", data: currentData)
+        let alternate = manifest(version: "5", data: alternateData)
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+        try currentData.write(to: source.appendingPathComponent("model.safetensors"))
+        let recorder = AITransportRecorder(root: root, bytes: alternateData, delayFromCall: 1)
+        let storage = LocalAIStorage(root: root.appendingPathComponent("AI"), transport: await recorder.transport())
+        _ = try await storage.importModel(current, from: source) { _, _, _ in }
+        let manager = LocalAIModelManager(storage: storage, models: [current], alternatives: [alternate], downloadDefaults: defaults)
+        await manager.refreshModels()
+        XCTAssertEqual(manager.variants(for: current).map(\.version), ["7", "5"])
+        manager.download(alternate)
+        for _ in 0..<100 {
+            if await recorder.starts.count > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(manager.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.version, "7")
+        await manager.pauseDownload(current.id)
+        let restarted = LocalAIModelManager(storage: storage, models: [current], alternatives: [alternate], downloadDefaults: defaults)
+        await restarted.refreshModels()
+        XCTAssertEqual(restarted.states[current.id], .paused)
+        XCTAssertEqual(restarted.downloadTargets[current.id]?.version, "5")
+        await restarted.cancelDownload(current.id)
+        let remaining = try await storage.hasPartial(alternate)
+        XCTAssertFalse(remaining)
+        XCTAssertEqual(restarted.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.version, "7")
+
+        restarted.download(alternate)
+        for _ in 0..<350 {
+            if restarted.modelForRequest(needsEnhancedUnderstanding: false)?.manifest.version == "5" { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let final = try await storage.installed(current.id)
+        XCTAssertEqual(final?.manifest.version, "5")
+        let locations = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("AI/Models").path)
+        XCTAssertEqual(locations, [current.id])
+        XCTAssertEqual(restarted.variants(for: current).map(\.version), ["7", "5"])
+    }
+
     func testInsufficientStorageDoesNotStartNetwork() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

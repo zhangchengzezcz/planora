@@ -1,5 +1,12 @@
 # Changelog / 更新说明
 
+## 2.2 - 2026-11-29
+
+- 恢复 Mac 菜单栏常驻项并加入独立的「问问 AI」小窗。支持升级到端内 MiniCPM5 v7，并在模型和软件更新下载中显示实时速度。
+- Restore the persistent menu bar item with a separate Ask AI window. Upgrade to MiniCPM5 v7 and view live model and app download speed.
+
+[完整说明 / Full notes](updates/2.2.md)
+
 ## 2.1 - 2026-11-28
 
 - Mac 学习助手支持本地连续聊天、历史记录和自动上下文压缩。新增顶栏「问问 AI」、分步计划预览、科目与截止时间核对，以及「设置 → 账户」中的两份协议。

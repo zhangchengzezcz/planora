@@ -184,18 +184,18 @@ struct PlanoraPrivacyWelcome: View {
     private func introduction(headingGap: CGFloat, rowGap: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: headingGap) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Planora 2.1").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Planora 2.2").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("sparkles", t("Keep the conversation going", "连续对话"),
-                    t("Open Ask AI from the toolbar or return to a saved on-device chat.", "从顶栏打开「问问 AI」，或继续设备内保存的对话。"))
+                feature("sparkles", t("Ask AI from the menu bar", "从菜单栏问问 AI"),
+                    t("Open a separate chat window without opening the Planora workspace.", "无需打开 Planora 主窗口，即可在独立小窗继续对话。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
-                feature("calendar", t("Plan in steps", "分步安排学习计划"),
-                    t("Choose time, review the schedule, and apply only when you are ready.", "设置可用时间，预览安排，确认后再应用。"))
+                feature("cpu", t("A new on-device model", "新一代端内模型"),
+                    t("MiniCPM5 v7 supports named custom task types and more reliable follow-up conversations.", "MiniCPM5 v7 支持自定义任务类型名称和连续追问。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
-                feature("text.badge.checkmark", t("Review subjects and deadlines", "核对科目和截止时间"),
-                    t("Task drafts use your subject choices and keep the date wording available for review.", "草稿对应你的科目选项，并保留截止时间原文供核对。"))
+                feature("speedometer", t("Live download activity", "实时下载活动"),
+                    t("See speed and parallel requests for model and app downloads.", "下载模型或应用更新时，可以查看实时速度和并发请求。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }
@@ -291,7 +291,7 @@ struct PlanoraPrivacyAgreementView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(document.title(in: language))
                         .font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    Text(t("Planora 2.1 for Mac", "适用于 Mac 版 Planora 2.1"))
+                    Text(t("Planora for Mac", "适用于 Mac 版 Planora"))
                         .foregroundStyle(.secondary)
                     if document == .privacy {
                         privacySections

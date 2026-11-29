@@ -53,20 +53,38 @@ final class MacMenuBarTests: XCTestCase {
         XCTAssertTrue(opened)
     }
 
-    func testPopoverDismissalDoesNotHideMainWindow() {
-        let frame = NSRect(x: 0, y: 0, width: 200, height: 120)
-        let popover = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        let main = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
-        popover.isReleasedWhenClosed = false
-        main.isReleasedWhenClosed = false
-        defer { popover.close(); main.close() }
-        popover.orderFront(nil)
-        main.orderFront(nil)
-        let presentation = MacMenuBarPresentation()
-        presentation.window = popover
-        presentation.dismiss()
-        XCTAssertFalse(popover.isVisible)
-        XCTAssertTrue(main.isVisible)
+    func testMenuBarItemIsRetainedAndChatHasItsOwnReusablePanel() throws {
+        let controller = MacMenuBarController()
+        defer { controller.remove() }
+        let container = try ModelContainer(for: Schema(PlanoraPersistence.models),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let store = PlanoraStore(storage: .preview, loadSavedProfile: false)
+        controller.install(store: store, container: container) { XCTFail("Opening chat must not open the workspace") }
+        let item = try XCTUnwrap(controller.status)
+        XCTAssertTrue(item.isVisible)
+        controller.install(store: store, container: container) { XCTFail("Opening chat must not open the workspace") }
+        XCTAssertTrue(item === controller.status)
+        let parent = NSWindow(contentRect: NSRect(x: 100, y: 120, width: 220, height: 140),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+        let anchor = NSButton(title: "Menu", target: nil, action: nil)
+        anchor.frame = NSRect(x: 10, y: 10, width: 100, height: 28)
+        parent.contentView?.addSubview(anchor)
+        parent.orderFront(nil)
+        controller.toggleMenu(anchoredTo: anchor)
+        XCTAssertTrue(controller.menuIsOpen)
+        controller.showChat(userName: "Test", container: container)
+        XCTAssertFalse(controller.menuIsOpen)
+        let panel = try XCTUnwrap(controller.chat)
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        XCTAssertGreaterThanOrEqual(panel.frame.width, 350)
+        controller.showChat(userName: "Test", container: container)
+        XCTAssertTrue(panel === controller.chat)
+        panel.close()
+        XCTAssertFalse(panel.isVisible)
+        XCTAssertTrue(item.isVisible)
     }
 
     func testToolbarTaskQueryUsesPersistedDeletionField() throws {

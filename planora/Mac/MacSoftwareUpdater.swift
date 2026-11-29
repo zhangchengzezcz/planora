@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Combine
 import Sparkle
 import SwiftUI
@@ -12,13 +13,18 @@ final class MacSoftwareUpdater: ObservableObject {
     @Published private(set) var automaticallyDownloadsUpdates = false
     @Published private(set) var lastUpdateCheckDate: Date?
 
-    private let controller: SPUStandardUpdaterController
-    private let downloadDelegate = MacUpdateDownloadDelegate()
+    private let updater: SPUUpdater
+    private let driver: MacUpdateUserDriver
+    private let downloadDelegate: MacUpdateDownloadDelegate
     private var hasStarted = false
 
     private init() {
-        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: downloadDelegate, userDriverDelegate: nil)
-        let updater = controller.updater
+        let bridge = MacUpdateDownloadBridge()
+        let driver = MacUpdateUserDriver(bridge: bridge)
+        let downloadDelegate = MacUpdateDownloadDelegate(bridge: bridge)
+        self.driver = driver
+        self.downloadDelegate = downloadDelegate
+        updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: downloadDelegate)
         updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheckForUpdates)
         updater.publisher(for: \.automaticallyChecksForUpdates).assign(to: &$automaticallyChecksForUpdates)
         updater.publisher(for: \.automaticallyDownloadsUpdates).assign(to: &$automaticallyDownloadsUpdates)
@@ -29,26 +35,28 @@ final class MacSoftwareUpdater: ObservableObject {
         guard !hasStarted else { return }
         hasStarted = true
         downloadDelegate.bridge.start()
-        controller.startUpdater()
+        do { try updater.start() }
+        catch { NSLog("Planora could not start Sparkle: %@", error.localizedDescription) }
     }
 
     func checkForUpdates() {
         guard canCheckForUpdates else { return }
-        controller.checkForUpdates(nil)
+        updater.checkForUpdates()
     }
 
     func setAutomaticChecks(_ enabled: Bool) {
-        controller.updater.automaticallyChecksForUpdates = enabled
+        updater.automaticallyChecksForUpdates = enabled
     }
 
     func setAutomaticDownloads(_ enabled: Bool) {
-        controller.updater.automaticallyDownloadsUpdates = enabled
+        updater.automaticallyDownloadsUpdates = enabled
     }
 }
 
 @MainActor
 private final class MacUpdateDownloadDelegate: NSObject, SPUUpdaterDelegate {
-    let bridge = MacUpdateDownloadBridge()
+    let bridge: MacUpdateDownloadBridge
+    init(bridge: MacUpdateDownloadBridge) { self.bridge = bridge }
 
     func updater(_ updater: SPUUpdater, willDownloadUpdate item: SUAppcastItem, with request: NSMutableURLRequest) {
         guard let source = item.fileURL, request.url == source,
@@ -59,6 +67,122 @@ private final class MacUpdateDownloadDelegate: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         bridge.cancelSession()
+    }
+
+    func userDidCancelDownload(_ updater: SPUUpdater) {
+        bridge.cancelDownloadAndDiscard()
+    }
+}
+
+@MainActor
+private final class MacUpdateUserDriver: SPUStandardUserDriver {
+    private let bridge: MacUpdateDownloadBridge
+    private var panel: NSPanel?
+    private var directMeter: DownloadMeter?
+    private var cancellation: (() -> Void)?
+
+    init(bridge: MacUpdateDownloadBridge) {
+        self.bridge = bridge
+        super.init(hostBundle: .main, delegate: nil)
+    }
+
+    override func showDownloadInitiated(cancellation: @escaping () -> Void) {
+        closeTransfer()
+        self.cancellation = cancellation
+        if bridge.routedMeter == nil {
+            let meter = DownloadMeter()
+            meter.beginRequest()
+            bridge.monitor.start(meter)
+            directMeter = meter
+        }
+        let view = MacUpdateTransferView(monitor: bridge.monitor) { [weak self] in
+            let cancel = self?.cancellation
+            self?.closeTransfer()
+            cancel?()
+        }
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 410, height: 188),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = IntelligenceSettingsView.title("Software Update", "软件更新")
+        window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false
+        window.contentView = NSHostingView(rootView: view)
+        window.center()
+        panel = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    override func showDownloadDidReceiveExpectedContentLength(_ expectedContentLength: UInt64) {
+        if let directMeter {
+            directMeter.setProgress(directMeter.read().received, total: Int64(clamping: expectedContentLength))
+        }
+    }
+
+    override func showDownloadDidReceiveData(ofLength length: UInt64) {
+        // Sparkle's loopback copy is not network throughput.
+        guard bridge.routedMeter == nil, let directMeter else { return }
+        directMeter.receive(Int64(clamping: length))
+        let reading = directMeter.read()
+        directMeter.setProgress(reading.received, total: reading.total)
+    }
+
+    override func showDownloadDidStartExtractingUpdate() {
+        closeTransfer()
+        super.showDownloadDidStartExtractingUpdate()
+    }
+
+    override func showUpdateInFocus() {
+        if let panel { panel.makeKeyAndOrderFront(nil) }
+        else { super.showUpdateInFocus() }
+    }
+
+    override func dismissUpdateInstallation() {
+        closeTransfer()
+        super.dismissUpdateInstallation()
+    }
+
+    private func closeTransfer() {
+        if let directMeter { bridge.monitor.finish(directMeter) }
+        directMeter = nil
+        cancellation = nil
+        panel?.close()
+        panel = nil
+    }
+}
+
+private struct MacUpdateTransferView: View {
+    let monitor: DownloadMonitor
+    let cancel: () -> Void
+    @State private var confirmsCancellation = false
+    var body: some View {
+        let t = IntelligenceSettingsView.title
+        let value = monitor.reading
+        VStack(alignment: .leading, spacing: 12) {
+            Label(t("Downloading Planora", "正在下载 Planora"), systemImage: "arrow.down.circle")
+                .font(.headline)
+            if value.total > 0 {
+                ProgressView(value: Double(min(value.completed, value.total)), total: Double(value.total))
+                Text(ByteCountFormatter.string(fromByteCount: value.completed, countStyle: .file) + " / " +
+                    ByteCountFormatter.string(fromByteCount: value.total, countStyle: .file))
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+            DownloadRateLabel(monitor: monitor)
+            HStack {
+                Spacer()
+                Button(String(localized: "Cancel")) { confirmsCancellation = true }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 410)
+        .confirmationDialog(t("Cancel the update download?", "取消更新下载？"), isPresented: $confirmsCancellation, titleVisibility: .visible) {
+            Button(t("Cancel Download", "取消下载"), role: .destructive, action: cancel)
+            Button(t("Keep Downloading", "继续下载"), role: .cancel) {}
+        } message: {
+            Text(t("The downloaded update files will be removed. Your installed app and data will stay unchanged.",
+                   "将删除本次已下载的更新文件，不影响已安装的应用和本机数据。"))
+        }
     }
 }
 

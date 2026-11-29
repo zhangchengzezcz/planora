@@ -48,7 +48,6 @@ struct PlanoraApp: App {
 #if os(macOS)
     @StateObject private var softwareUpdater = MacSoftwareUpdater.shared
     @AppStorage(PlanoraPrivacyConsent.key) private var privacyRevision = 0
-    @State private var showsMenuBar = true
     @State private var acceptsAgreement = false
     private var accepted: Bool { PlanoraPrivacyConsent.permitsUse(acceptedRevision: privacyRevision) }
     private var isUpgrade: Bool { privacyRevision > 0 || PlanoraStorage.hasExistingProfile }
@@ -57,7 +56,11 @@ struct PlanoraApp: App {
         Window("Planora", id: "main") {
             Group {
                 if accepted {
-                    storedContent { ContentView(store: $0).background(MacMainWindowLifecycle()) }
+                    storedContent { store in
+                        ContentView(store: store)
+                            .background(MacMainWindowLifecycle())
+                            .background(MacMenuBarInstaller(store: store))
+                    }
                 } else {
                     PlanoraPrivacyPresentation(welcome: PlanoraPrivacyWelcome(hasAgreed: $acceptsAgreement, onContinue: {
                         guard isUpgrade || acceptsAgreement else { return }
@@ -106,13 +109,6 @@ struct PlanoraApp: App {
             .frame(width: 620, height: 520)
         }
 
-        MenuBarExtra(isInserted: Binding(get: { accepted && showsMenuBar }, set: { showsMenuBar = $0 })) {
-            if accepted { storedContent { MacMenuBarView(store: $0) } }
-        } label: {
-            Image(nsImage: PlanoraMenuBarIcon.image)
-                .accessibilityLabel("Planora")
-        }
-        .menuBarExtraStyle(.window)
     }
 #else
     var body: some Scene {
