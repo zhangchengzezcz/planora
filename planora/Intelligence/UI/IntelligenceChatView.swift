@@ -206,7 +206,7 @@ struct IntelligenceChatView: View {
                 IntelligenceFeedback(message: attachmentError, isError: true)
                     .padding(.horizontal, 16).padding(.bottom, 4)
             }
-            if combinedPayload.utf8.count > 4_000 {
+            if combinedPayload.utf8.count > backendStore.chatBudget.inputBytes {
                 Text(t("Shorten this message before sending.", "请缩短消息或附件文字后再发送。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -315,6 +315,7 @@ struct IntelligenceChatView: View {
         let outerRingStroke = Color.primary.opacity(isDark ? 0.14 : 0.085)
         let innerStroke = Color.primary.opacity(isEditorFocused ? (isDark ? 0.28 : 0.20) : (isDark ? 0.15 : 0.10))
         let shadowColor = Color.black.opacity(isDark ? 0.24 : 0.05)
+        let floating = onClose != nil
 
         return VStack(alignment: .leading, spacing: 8) {
             if isExtractingAttachment {
@@ -340,14 +341,14 @@ struct IntelligenceChatView: View {
                 .strokeBorder(innerStroke, lineWidth: 1)
                 .allowsHitTesting(false)
         )
-        .padding(4)
+        .padding(floating ? 0 : 4)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(reduceTransparency ? Color(nsColor: .windowBackgroundColor) : outerRingFill)
+                .fill(floating ? .clear : (reduceTransparency ? Color(nsColor: .windowBackgroundColor) : outerRingFill))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(outerRingStroke, lineWidth: 1)
+                .strokeBorder(floating ? .clear : outerRingStroke, lineWidth: 1)
                 .allowsHitTesting(false)
         )
         .shadow(color: shadowColor, radius: 10, x: 0, y: 3)
@@ -540,15 +541,6 @@ struct IntelligenceChatView: View {
                     systemImage: backendStore.activeBackend == .appleSiriLocal ? "checkmark" : "apple.intelligence"
                 )
             }
-            Button {
-                backendStore.refreshAppleAvailability()
-                backendStore.select(.appleChinaMainland)
-            } label: {
-                Label(
-                    AIBackendStore.chinaQwenTitle,
-                    systemImage: backendStore.activeBackend == .appleChinaMainland ? "checkmark" : "sparkles"
-                )
-            }
             if !backendStore.profiles.isEmpty {
                 Divider()
                 ForEach(backendStore.profiles) { profile in
@@ -556,7 +548,7 @@ struct IntelligenceChatView: View {
                         backendStore.select(.externalAPI(profile.id))
                     } label: {
                         Label(
-                            "\(profile.name) · \(profile.modelName)",
+                            "\(profile.name) · \(profile.preset.modelTitle(profile.requestModelID))",
                             systemImage: backendStore.activeBackend == .externalAPI(profile.id) ? "checkmark" : "cloud"
                         )
                     }
@@ -746,22 +738,24 @@ struct IntelligenceChatView: View {
 
     private var displayedContextTokens: Int {
         #if arch(arm64)
-        if liveTelemetry.contextTokens > 0 && (replying || !messages.isEmpty) {
+        if liveTelemetry.contextTokens > 0 && replying {
             return liveTelemetry.contextTokens
         }
         #endif
-        // Honest token estimate for loaded historical conversations (~2.2 bytes per token across ZH/EN).
-        let bytes = messages.reduce(0) { $0 + $1.text.utf8.count } + draft.utf8.count
+        let budget = backendStore.chatBudget
+        let retained = AIChatContext.compact(messages, maxTurns: budget.maxTurns,
+            maxBytes: max(0, budget.totalPromptBytes - draft.utf8.count - 500)).recent
+        let bytes = retained.reduce(0) { $0 + $1.text.utf8.count } + draft.utf8.count
         return bytes == 0 ? 0 : max(1, Int(Double(bytes) / 2.2))
     }
 
     private var displayedContextRatio: Double {
-        min(1.0, max(0.0, Double(displayedContextTokens) / 4_096.0))
+        min(1.0, max(0.0, Double(displayedContextTokens) / Double(backendStore.chatBudget.window)))
     }
 
     private var displayedSpeed: Double? {
         #if arch(arm64)
-        return liveTelemetry.tokensPerSecond
+        return replying ? liveTelemetry.tokensPerSecond : nil
         #else
         return nil
         #endif
@@ -834,7 +828,7 @@ struct IntelligenceChatView: View {
             }
         }
         .buttonStyle(.plain)
-        .help(t("Live MLX Context & Speed Details", "查看本机 MLX 上下文占用与实时速度"))
+        .help(t("Context and Generation Details", "查看上下文与生成详情"))
         .popover(isPresented: $showsTelemetryPopover, arrowEdge: .top) {
             telemetryPopover
         }
@@ -843,11 +837,11 @@ struct IntelligenceChatView: View {
     private var telemetryPopover: some View {
         let ratio = displayedContextRatio
         return VStack(alignment: .leading, spacing: 10) {
-            Text(t("On-Device Inference Telemetry", "本机推理实时状态"))
+            Text(t("Model Usage", "模型用量"))
                 .font(.headline)
             VStack(alignment: .leading, spacing: 6) {
                 LabeledContent(t("Context Window", "上下文占用")) {
-                    Text("\(displayedContextTokens) / 4,096 tok (\(Int((ratio * 100).rounded()))%)")
+                    Text("\(displayedContextTokens.formatted()) / \(backendStore.chatBudget.window.formatted()) tok")
                         .monospacedDigit()
                 }
                 ProgressView(value: ratio, total: 1.0)
@@ -859,17 +853,17 @@ struct IntelligenceChatView: View {
                     }
                 }
                 #if arch(arm64)
-                if let ttft = liveTelemetry.firstTokenSeconds {
+                if replying, let ttft = liveTelemetry.firstTokenSeconds {
                     LabeledContent(t("First Token Latency", "首字响应延迟")) {
                         Text(String(format: "%.2f s", ttft)).monospacedDigit()
                     }
                 }
-                if liveTelemetry.outputTokens > 0 {
+                if replying, liveTelemetry.outputTokens > 0 {
                     LabeledContent(t("Last Reply Tokens", "本轮输出")) {
                         Text("\(liveTelemetry.outputTokens) tokens").monospacedDigit()
                     }
                 }
-                if liveTelemetry.peakMemoryBytes > 0 {
+                if replying, backendStore.activeBackend == .localMLX, liveTelemetry.peakMemoryBytes > 0 {
                     LabeledContent(t("Peak MLX Memory", "MLX 峰值内存")) {
                         Text(ByteCountFormatter.string(fromByteCount: Int64(liveTelemetry.peakMemoryBytes), countStyle: .memory))
                             .monospacedDigit()
@@ -969,7 +963,7 @@ struct IntelligenceChatView: View {
     private func canSendPayload(for rawDraft: String) -> Bool {
         let text = payload(for: rawDraft)
         return session.ready && session.replyingTo == nil && !isExtractingAttachment
-            && text.utf8.count <= 4_000 && !text.isEmpty
+            && activeBackendReady && text.utf8.count <= backendStore.chatBudget.inputBytes && !text.isEmpty
     }
 
     private var canSend: Bool { canSendPayload(for: draft) }
@@ -993,17 +987,6 @@ struct IntelligenceChatView: View {
         editorFocusToken += 1
     }
 
-    private func formattedMessageText(_ message: AIChatMessage) -> Text {
-        if message.role == .assistant,
-           let parsed = try? AttributedString(
-               markdown: message.text,
-               options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-           ) {
-            return Text(parsed)
-        }
-        return Text(verbatim: message.text)
-    }
-
     private func bubble(_ message: AIChatMessage) -> some View {
         HStack(alignment: .top, spacing: 8) {
             if message.role == .user { Spacer(minLength: 28) }
@@ -1011,7 +994,7 @@ struct IntelligenceChatView: View {
                 Image(systemName: "sparkles").foregroundStyle(.tint).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 8) {
-                formattedMessageText(message)
+                AIReplyContent(message: message)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, message.role == .user ? 12 : 0)

@@ -74,6 +74,7 @@ struct ManageBacAutomaticSyncHost: View {
         isSyncing = true
         lastAttemptDate = Date()
         let newSession = ManageBacWebSession()
+        newSession.taskInstructionChecks = ManageBacTaskInstructions.cachedChecks(for: tasks, schoolHost: snapshot.schoolHost)
         newSession.onSnapshotReady = { incoming in
             guard snapshot.belongsToSameConnection(as: ManageBacConnectionStorage.load()) else { throw CancellationError() }
             return try importSnapshot(incoming)

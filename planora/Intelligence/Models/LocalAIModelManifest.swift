@@ -117,7 +117,9 @@ nonisolated enum LocalAIError: LocalizedError, Sendable {
         case .invalidResponse: "The model server returned an unexpected response. Please retry."
         case .modelNotInstalled: "Download and verify this model before selecting it."
         case .invalidRequest: "The Intelligence request is invalid."
-        case .runtimeUnavailable: "Local inference requires an Apple Silicon Mac. Your data was not changed."
+        case .runtimeUnavailable:
+            AILocalized.text("Local inference is unavailable on this device. Your data was not changed.",
+                             "此设备暂不支持本地模型。你的数据没有更改。")
         case .unsafeStorage: "The AI storage location contains an unexpected symbolic link."
         case .runtimeBusy: "Another local AI operation is running. Please wait or cancel it."
         case .contextTooLong: "This input is too long. Please select a smaller excerpt."

@@ -10,6 +10,7 @@ final class PlanoraMessage {
     var senderName: String
     var publishedDate: Date?
     var isUnread: Bool
+    var locallyReadAt: Date?
     var courseExternalIdentifier: String?
     var externalURLString: String?
     var lastSyncDate: Date

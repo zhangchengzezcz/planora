@@ -19,6 +19,7 @@ nonisolated struct AIRequest: Sendable {
     var expectedModelID: String? = nil
     var expectedModelVersion: String? = nil
     var sampling: AISamplingProfile = .greedy
+    var requiresJSONObject = false
     var history: [AIChatMessage] = []
     var onPartial: (@Sendable (String) -> Void)? = nil
 }

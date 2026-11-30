@@ -1,5 +1,16 @@
 # Changelog / 更新说明
 
+## 2.4.7 - 2026-11-30
+
+- Mac 菜单栏助手改用无描边玻璃：深色模式上方为近纯黑，底边逐渐透出背景。只显示优先级最高的两项待办，AI 对话仍在独立窗口打开。
+- ManageBac 同步补充读取老师原文；消息支持一键标记已读，后续同步不会重置本地已读状态。
+- 聊天按模型调整上下文，优化标题、代码及 JSON 显示。可选 DeepSeek V4.1 Flash、V4 Pro 与思考档位。Apple 端侧模式无需密钥，不转用云端。
+- 兼容的 iPhone 和 iPad 可下载现有 Planora Mini，查看速度及连接数，并暂停或续传。
+- The Mac menu bar assistant uses borderless glass that fades toward the bottom, a near-black upper surface in Dark Mode, and a top-two priority list. Ask AI still opens in its own window.
+- ManageBac sync fetches missing teacher instructions. Mark all messages as read locally without having later syncs reset that choice.
+- Chat adapts to model context and formats headings, code and JSON. Optional DeepSeek Flash and Pro profiles support thinking controls. Apple on-device mode never falls back to a cloud provider.
+- Compatible iPhones and iPads can download the existing Planora Mini model with speed, connection, pause and resume controls.
+
 ## 2.4.6 - 2026-11-29
 
 - iPhone 和 iPad 的任务详情与编辑页采用原生工具栏，去除重复的玻璃材质。聊天输入区与发送按钮共用一层玻璃。

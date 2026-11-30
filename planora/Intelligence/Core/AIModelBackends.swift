@@ -52,7 +52,7 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
 
     var defaultModel: String {
         switch self {
-        case .deepSeek: "deepseek-chat"
+        case .deepSeek: "deepseek-flash"
         case .openAI: "gpt-4o-mini"
         case .qwen: "qwen-plus"
         case .kimi: "moonshot-v1-8k"
@@ -64,7 +64,7 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
 
     var suggestedModels: [String] {
         switch self {
-        case .deepSeek: ["deepseek-chat", "deepseek-reasoner"]
+        case .deepSeek: ["deepseek-flash", "deepseek-v4-pro"]
         case .openAI: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"]
         case .qwen: ["qwen-plus", "qwen-turbo", "qwen-max"]
         case .kimi: ["moonshot-v1-8k", "kimi-k2-0711-preview"]
@@ -86,6 +86,27 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
     }
 
     var requiresAPIKey: Bool { self != .ollama }
+
+    func modelTitle(_ id: String) -> String {
+        if self == .deepSeek {
+            if id == "deepseek-flash" { return "DeepSeek V4.1 Flash" }
+            if id == "deepseek-v4-pro" { return "DeepSeek V4 Pro" }
+        }
+        return id
+    }
+}
+
+nonisolated enum AIExternalThinking: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off, low, high, max
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: AILocalized.text("Off", "关闭")
+        case .low: AILocalized.text("Low", "低")
+        case .high: AILocalized.text("High", "高")
+        case .max: AILocalized.text("Maximum", "最高")
+        }
+    }
 }
 
 nonisolated struct AIExternalAPIProfile: Codable, Identifiable, Equatable, Hashable, Sendable {
@@ -95,6 +116,29 @@ nonisolated struct AIExternalAPIProfile: Codable, Identifiable, Equatable, Hasha
     var baseURL: String
     var modelName: String
     var usesProxy: Bool = true
+    var thinking: AIExternalThinking? = nil
+    var contextWindow: Int? = nil
+
+    var isOfficialDeepSeek: Bool {
+        preset == .deepSeek && OpenAICompatibleClient.endpointURL(baseURL: baseURL)?.host?.lowercased() == "api.deepseek.com"
+    }
+
+    var requestModelID: String {
+        isOfficialDeepSeek && ["deepseek-chat", "deepseek-reasoner"].contains(modelName) ? "deepseek-flash" : modelName
+    }
+
+    var effectiveThinking: AIExternalThinking {
+        thinking ?? (modelName == "deepseek-reasoner" ? .high : .off)
+    }
+
+    var knownContextWindow: Int {
+        if let contextWindow { return min(1_048_576, max(2_048, contextWindow)) }
+        if isOfficialDeepSeek, ["deepseek-flash", "deepseek-v4-pro"].contains(requestModelID) { return 1_048_576 }
+        if preset == .openAI, ["gpt-4o-mini", "gpt-4o"].contains(modelName) { return 128_000 }
+        if preset == .openAI, modelName.hasPrefix("gpt-4.1") { return 1_047_576 }
+        if modelName == "moonshot-v1-8k" { return 8_192 }
+        return 16_384
+    }
 }
 
 nonisolated enum AIActiveBackend: Codable, Equatable, Hashable, Sendable {
@@ -120,6 +164,7 @@ nonisolated enum AIExternalBackendError: LocalizedError, Sendable {
     case appleUnavailable(String)
     case httpError(Int, String)
     case emptyReply
+    case incompleteReply
 
     var errorDescription: String? {
         switch self {
@@ -133,6 +178,9 @@ nonisolated enum AIExternalBackendError: LocalizedError, Sendable {
             "模型接口返回错误（HTTP \(code)）：\(detail)"
         case .emptyReply:
             "模型未返回有效文本内容。"
+        case .incompleteReply:
+            AILocalized.text("The model reached its output limit. Try a narrower request or a lower thinking setting.",
+                             "模型达到输出上限。请缩小问题范围，或降低思考档位。")
         }
     }
 }
@@ -241,7 +289,9 @@ nonisolated enum OpenAICompatibleClient {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func parseSSEDelta(from line: String) -> String? {
+    static func parseSSEDelta(from line: String) -> String? { parseSSEChoice(from: line)?.content }
+
+    private static func parseSSEChoice(from line: String) -> (content: String?, finish: String?)? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("data:") else { return nil }
         let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
@@ -252,24 +302,29 @@ nonisolated enum OpenAICompatibleClient {
                 struct Message: Decodable { let content: String? }
                 let delta: Delta?
                 let message: Message?
+                let finish_reason: String?
             }
             let choices: [Choice]?
         }
         guard let chunk = try? JSONDecoder().decode(Chunk.self, from: data),
               let choice = chunk.choices?.first else { return nil }
-        return choice.delta?.content ?? choice.message?.content
+        return (choice.delta?.content ?? choice.message?.content, choice.finish_reason)
     }
 
-    static func parseNonStreamReply(from data: Data) -> String? {
+    static func parseNonStreamReply(from data: Data) -> String? { parseNonStreamChoice(from: data)?.content }
+
+    private static func parseNonStreamChoice(from data: Data) -> (content: String?, finish: String?)? {
         struct Payload: Decodable {
             struct Choice: Decodable {
                 struct Message: Decodable { let content: String? }
                 let message: Message?
+                let finish_reason: String?
             }
             let choices: [Choice]?
         }
         guard let decoded = try? JSONDecoder().decode(Payload.self, from: data) else { return nil }
-        return decoded.choices?.first?.message?.content
+        guard let choice = decoded.choices?.first else { return nil }
+        return (choice.message?.content, choice.finish_reason)
     }
 
     static func parseErrorMessage(from data: Data) -> String {
@@ -294,6 +349,7 @@ nonisolated enum OpenAICompatibleClient {
         displayName: String,
         providerKind: AIProviderKind,
         usesProxy: Bool,
+        thinking: AIExternalThinking = .off,
         defaults: UserDefaults = .standard
     ) async throws -> AIResponse {
         guard let url = endpointURL(baseURL: baseURL) else {
@@ -304,9 +360,10 @@ nonisolated enum OpenAICompatibleClient {
             throw AIExternalBackendError.missingAPIKey(displayName)
         }
 
+        let deepSeek = providerKind == .deepSeek && url.host?.lowercased() == "api.deepseek.com"
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 45
-        config.timeoutIntervalForResource = 120
+        config.timeoutIntervalForRequest = deepSeek ? 90 : 45
+        config.timeoutIntervalForResource = deepSeek ? 180 : 120
         #if os(macOS)
         if shouldRouteThroughProxy(url: url, profileUsesProxy: usesProxy) {
             if let dict = DownloadProxyResolver.resolve(defaults: defaults).dictionary {
@@ -317,24 +374,8 @@ nonisolated enum OpenAICompatibleClient {
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
 
-        var messages: [[String: String]] = [["role": "system", "content": request.systemPrompt]]
-        for item in request.history {
-            messages.append(["role": item.role.rawValue, "content": item.text])
-        }
-        messages.append(["role": "user", "content": request.input])
-
         let stream = request.onPartial != nil
-        var body: [String: Any] = [
-            "model": modelName,
-            "messages": messages,
-            "max_tokens": max(64, min(2_048, request.maximumOutputTokens)),
-            "stream": stream
-        ]
-        if request.sampling == .greedy {
-            body["temperature"] = 0.0
-        } else {
-            body["temperature"] = 0.55
-        }
+        let body = requestBody(for: request, modelName: modelName, officialDeepSeek: deepSeek, thinking: thinking)
 
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
@@ -371,16 +412,21 @@ nonisolated enum OpenAICompatibleClient {
             var accumulated = ""
             var firstTokenTime: CFAbsoluteTime?
             var chunkCount = 0
+            var finishReason: String?
+            var lastPublishedSize = 0
             for try await line in bytes.lines {
                 try Task.checkCancellation()
-                guard let delta = parseSSEDelta(from: line), !delta.isEmpty else { continue }
+                guard let choice = parseSSEChoice(from: line) else { continue }
+                finishReason = choice.finish ?? finishReason
+                guard let delta = choice.content, !delta.isEmpty else { continue }
                 let now = CFAbsoluteTimeGetCurrent()
                 if firstTokenTime == nil { firstTokenTime = now }
                 accumulated += delta
                 chunkCount += 1
-                let visible = stripReasoningTags(accumulated)
-                if !visible.isEmpty {
-                    request.onPartial?(visible)
+                if chunkCount == 1 || accumulated.utf8.count - lastPublishedSize >= 48 {
+                    let visible = stripReasoningTags(accumulated)
+                    if !visible.isEmpty { request.onPartial?(visible) }
+                    lastPublishedSize = accumulated.utf8.count
                 }
                 #if os(macOS) && arch(arm64)
                 if chunkCount == 2 || chunkCount.isMultiple(of: 6) {
@@ -407,6 +453,9 @@ nonisolated enum OpenAICompatibleClient {
             )
             await MainActor.run { MLXLiveTelemetry.shared.finishChatGeneration(diag) }
             #endif
+            if finishReason == "length" {
+                return try limitedReply(cleaned, request: request, provider: providerKind, model: modelName)
+            }
             guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
             return AIResponse(text: cleaned, provider: providerKind, modelID: modelName)
         } else {
@@ -415,11 +464,43 @@ nonisolated enum OpenAICompatibleClient {
             guard (200...299).contains(http.statusCode) else {
                 throw AIExternalBackendError.httpError(http.statusCode, parseErrorMessage(from: data))
             }
-            guard let raw = parseNonStreamReply(from: data) else { throw AIExternalBackendError.emptyReply }
-            let cleaned = stripReasoningTags(raw)
+            guard let choice = parseNonStreamChoice(from: data) else { throw AIExternalBackendError.emptyReply }
+            let cleaned = stripReasoningTags(choice.content ?? "")
+            if choice.finish == "length" {
+                return try limitedReply(cleaned, request: request, provider: providerKind, model: modelName)
+            }
             guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
             return AIResponse(text: cleaned, provider: providerKind, modelID: modelName)
         }
+    }
+
+    static func requestBody(for request: AIRequest, modelName: String, officialDeepSeek: Bool,
+                            thinking: AIExternalThinking) -> [String: Any] {
+        let messages = [["role": "system", "content": request.systemPrompt]]
+            + request.history.map { ["role": $0.role.rawValue, "content": $0.text] }
+            + [["role": "user", "content": request.input]]
+        let effort = officialDeepSeek && request.sampling == .conversational && !request.requiresJSONObject ? thinking : .off
+        let reasoningReserve = effort == .max ? 8_192 : (effort == .high ? 4_096 : (effort == .low ? 1_024 : 0))
+        var body: [String: Any] = [
+            "model": modelName, "messages": messages, "stream": request.onPartial != nil,
+            "max_tokens": max(16, min(16_384, request.maximumOutputTokens + reasoningReserve))
+        ]
+        if officialDeepSeek {
+            body["thinking"] = ["type": effort == .off ? "disabled" : "enabled"]
+            if effort != .off { body["reasoning_effort"] = effort.rawValue }
+            if request.requiresJSONObject { body["response_format"] = ["type": "json_object"] }
+        }
+        if effort == .off { body["temperature"] = request.sampling == .greedy ? 0.0 : 0.55 }
+        return body
+    }
+
+    private static func limitedReply(_ text: String, request: AIRequest, provider: AIProviderKind,
+                                     model: String) throws -> AIResponse {
+        guard request.sampling == .conversational, !request.requiresJSONObject, !text.isEmpty else {
+            throw AIExternalBackendError.incompleteReply
+        }
+        let note = AILocalized.text("Response cut short by the output limit.", "回复达到输出上限，以下内容不完整。")
+        return AIResponse(text: "> " + note + "\n\n" + text, provider: provider, modelID: model)
     }
 
     static func testConnection(profile: AIExternalAPIProfile, apiKey: String?) async -> Result<String, Error> {
@@ -434,11 +515,12 @@ nonisolated enum OpenAICompatibleClient {
             _ = try await generate(
                 request: req,
                 baseURL: profile.baseURL,
-                modelName: profile.modelName,
+                modelName: profile.requestModelID,
                 apiKey: apiKey,
                 displayName: profile.name,
                 providerKind: profile.preset.providerKind,
-                usesProxy: profile.usesProxy
+                usesProxy: profile.usesProxy,
+                thinking: profile.effectiveThinking
             )
             let ms = Int((CFAbsoluteTimeGetCurrent() - start) * 1_000)
             return .success("\(ms) ms")
@@ -487,11 +569,10 @@ enum AppleFoundationModelEngine {
 
     static func contextWindowTokens() -> Int? {
         #if canImport(FoundationModels)
-        if #available(iOS 27.0, macOS 27.0, *) {
-            return SystemLanguageModel.default.contextSize
-        }
-        #endif
+        return SystemLanguageModel.default.isAvailable ? SystemLanguageModel.default.contextSize : nil
+        #else
         return nil
+        #endif
     }
 
     static func availabilityDescription(_ status: AppleFoundationAvailability) -> String {
@@ -536,7 +617,17 @@ enum AppleFoundationModelEngine {
                 entries.append(.response(.init(assetIDs: [], segments: [.text(.init(content: msg.text))])))
             }
         }
-        let session = LanguageModelSession(model: .default, transcript: Transcript(entries: entries))
+        let model = SystemLanguageModel.default
+        if #available(iOS 26.4, macOS 26.4, *) {
+            let prompt = Transcript.Entry.prompt(.init(segments: [.text(.init(content: request.input))]))
+            let reserve = min(2_048, request.maximumOutputTokens) + 96
+            while try await model.tokenCount(for: entries + [prompt]) + reserve > model.contextSize {
+                guard entries.count > 1 else { throw LocalAIError.contextTooLong }
+                entries.remove(at: 1)
+                if entries.count > 1, case .response = entries[1] { entries.remove(at: 1) }
+            }
+        }
+        let session = LanguageModelSession(model: model, transcript: Transcript(entries: entries))
         let samplingMode: GenerationOptions.SamplingMode = request.sampling == .greedy
             ? .greedy
             : .random(probabilityThreshold: 0.85)
@@ -655,8 +746,6 @@ final class AIBackendStore {
 
     private static let activeKey = "planora.ai.activeBackend.v1"
     private static let profilesKey = "planora.ai.externalProfiles.v1"
-    private static let chinaQwenModelKey = "planora.ai.chinaMainland.qwenModel"
-    static var chinaQwenTitle: String { AILocalized.text("Alibaba Qwen Cloud", "阿里云通义千问") }
     #if os(iOS)
     private static let defaultBackend: AIActiveBackend = .appleSiriLocal
     #else
@@ -667,28 +756,22 @@ final class AIBackendStore {
     private(set) var activeBackend = AIBackendStore.defaultBackend
     private(set) var profiles: [AIExternalAPIProfile] = []
     private(set) var appleAvailability: AppleFoundationAvailability = .unsupportedOS
-    var chinaQwenModel: String {
-        didSet { defaults.set(chinaQwenModel, forKey: Self.chinaQwenModelKey) }
-    }
-    private(set) var hasChinaQwenKey = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.chinaQwenModel = defaults.string(forKey: Self.chinaQwenModelKey) ?? "qwen-plus"
         load()
         refreshAppleAvailability()
     }
 
     func refreshAppleAvailability() {
         appleAvailability = AppleFoundationModelEngine.availability()
-        hasChinaQwenKey = AIAPIKeychain.load(account: AIAPIKeychain.chinaMainlandAccount) != nil
     }
 
     func select(_ backend: AIActiveBackend) {
         if case .externalAPI(let id) = backend, !profiles.contains(where: { $0.id == id }) {
             activeBackend = Self.defaultBackend
         } else {
-            activeBackend = backend
+            activeBackend = backend == .appleChinaMainland ? .appleSiriLocal : backend
         }
         save()
     }
@@ -718,15 +801,6 @@ final class AIBackendStore {
         AIAPIKeychain.load(account: profileID.uuidString)
     }
 
-    func saveChinaQwenKey(_ key: String) {
-        AIAPIKeychain.save(key: key, account: AIAPIKeychain.chinaMainlandAccount)
-        hasChinaQwenKey = AIAPIKeychain.load(account: AIAPIKeychain.chinaMainlandAccount) != nil
-    }
-
-    func chinaQwenKey() -> String? {
-        AIAPIKeychain.load(account: AIAPIKeychain.chinaMainlandAccount)
-    }
-
     var activeExternalProfile: AIExternalAPIProfile? {
         guard case .externalAPI(let id) = activeBackend else { return nil }
         return profiles.first { $0.id == id }
@@ -734,10 +808,8 @@ final class AIBackendStore {
 
     var isUsingCloudAPI: Bool {
         switch activeBackend {
-        case .localMLX, .appleSiriLocal:
+        case .localMLX, .appleSiriLocal, .appleChinaMainland:
             return false
-        case .appleChinaMainland:
-            return true
         case .externalAPI(let id):
             if let p = profiles.first(where: { $0.id == id }),
                let host = URL(string: p.baseURL)?.host?.lowercased(),
@@ -748,9 +820,14 @@ final class AIBackendStore {
         }
     }
 
-    /// Larger/stronger backends handle deeper multi-turn history without losing focus.
-    var supportsRichMultiTurnHistory: Bool {
-        activeBackend != .localMLX
+    var chatBudget: AIChatBudget {
+        switch activeBackend {
+        case .localMLX: .mini
+        case .appleSiriLocal, .appleChinaMainland:
+            .apple(window: AppleFoundationModelEngine.contextWindowTokens() ?? 4_096)
+        case .externalAPI:
+            .external(window: activeExternalProfile?.knownContextWindow ?? 16_384)
+        }
     }
 
     func activeTitleParts(installedLocal: InstalledAIModel? = nil) -> (name: String, tag: String, isReady: Bool) {
@@ -760,9 +837,6 @@ final class AIBackendStore {
             appleAvailability.isAvailable)
         switch activeBackend {
         case .localMLX:
-            #if os(iOS)
-            return apple
-            #else
             guard let manifest = installedLocal?.manifest else {
                 return (t("Planora Mini", "Planora Mini"), t("Not Installed", "未安装"), false)
             }
@@ -773,17 +847,11 @@ final class AIBackendStore {
                 return (base, detail, true)
             }
             return (manifest.displayName, manifest.parameterCount, true)
-            #endif
-        case .appleSiriLocal:
+        case .appleSiriLocal, .appleChinaMainland:
             return apple
-        case .appleChinaMainland:
-            if hasChinaQwenKey {
-                return (Self.chinaQwenTitle, chinaQwenModel, true)
-            }
-            return (Self.chinaQwenTitle, t("No API Key", "未配置密钥"), false)
         case .externalAPI(let id):
             if let profile = profiles.first(where: { $0.id == id }) {
-                return (profile.name, profile.modelName, true)
+                return (profile.name, profile.preset.modelTitle(profile.requestModelID), true)
             }
             return (t("External API", "外部模型"), t("Not Found", "未配置"), false)
         }
@@ -797,10 +865,7 @@ final class AIBackendStore {
         if let data = defaults.data(forKey: Self.activeKey),
            let decoded = try? JSONDecoder().decode(AIActiveBackend.self, from: data) {
             if case .externalAPI(let id) = decoded, !profiles.contains(where: { $0.id == id }) { return }
-            #if os(iOS)
-            if decoded == .localMLX { return }
-            #endif
-            activeBackend = decoded
+            activeBackend = decoded == .appleChinaMainland ? .appleSiriLocal : decoded
         }
     }
 

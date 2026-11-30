@@ -109,6 +109,8 @@ struct ManageBacTaskRecord: Codable, Equatable, Sendable {
     var statusIsAuthoritative: Bool? = nil
     var assessmentIsAuthoritative: Bool? = nil
     var instructions: String? = nil
+    var instructionsFromDetail: Bool? = nil
+    var instructionsCheckedAt: Date? = nil
 
     init(
         remoteIdentifier: String,

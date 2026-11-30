@@ -150,6 +150,7 @@ enum ImportRecovery {
         var senderName: String
         var publishedDate: Date?
         var isUnread: Bool
+        var locallyReadAt: Date?
         var courseExternalIdentifier: String?
         var externalURLString: String?
         var lastSyncDate: Date
@@ -161,12 +162,15 @@ enum ImportRecovery {
             senderName = model.senderName
             publishedDate = model.publishedDate
             isUnread = model.isUnread
+            locallyReadAt = model.locallyReadAt
             courseExternalIdentifier = model.courseExternalIdentifier
             externalURLString = model.externalURLString
             lastSyncDate = model.lastSyncDate
         }
         var model: PlanoraMessage {
-            PlanoraMessage(id: id, externalIdentifier: externalIdentifier, title: title, bodyPreview: bodyPreview, senderName: senderName, publishedDate: publishedDate, isUnread: isUnread, courseExternalIdentifier: courseExternalIdentifier, externalURLString: externalURLString, lastSyncDate: lastSyncDate)
+            let message = PlanoraMessage(id: id, externalIdentifier: externalIdentifier, title: title, bodyPreview: bodyPreview, senderName: senderName, publishedDate: publishedDate, isUnread: isUnread, courseExternalIdentifier: courseExternalIdentifier, externalURLString: externalURLString, lastSyncDate: lastSyncDate)
+            message.locallyReadAt = locallyReadAt
+            return message
         }
     }
 

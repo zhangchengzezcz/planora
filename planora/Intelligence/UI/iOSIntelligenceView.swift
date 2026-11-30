@@ -7,6 +7,7 @@ struct iOSIntelligenceView: View {
     @Query private var tasks: [PlanoraTask]
     @State private var session = AIChatSession.shared
     @State private var backendStore = AIBackendStore.shared
+    @State private var modelManager = LocalAIModelManager.shared
     @State private var draft = ""
     @State private var showsHistory = false
     @State private var showsSettings = false
@@ -22,6 +23,11 @@ struct iOSIntelligenceView: View {
     private var messages: [AIChatMessage] { session.current?.messages ?? [] }
     private var replying: Bool { session.replyingTo != nil && session.replyingTo == session.currentID }
     private var contextMode: AIChatContextMode { AIChatContextMode(rawValue: contextModeRaw) ?? .automatic }
+    private var activeLocal: InstalledAIModel? {
+        guard let model = modelManager.modelForRequest(needsEnhancedUnderstanding: true),
+              LocalAIRuntimeFactory.supports(model.manifest) else { return nil }
+        return model
+    }
 
     private var allIncompleteTasks: [AIPlanningTask] {
         AIPlanningSnapshot.tasks(tasks, includeNotes: true)
@@ -30,7 +36,9 @@ struct iOSIntelligenceView: View {
 
     private var canSend: Bool {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return session.ready && session.replyingTo == nil && !trimmed.isEmpty && trimmed.utf8.count <= 4_000
+        return session.ready && session.replyingTo == nil && !trimmed.isEmpty
+            && backendStore.activeTitleParts(installedLocal: activeLocal).isReady
+            && trimmed.utf8.count <= backendStore.chatBudget.inputBytes
     }
 
     var body: some View {
@@ -65,6 +73,11 @@ struct iOSIntelligenceView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 6)
             }
+            if draft.utf8.count > backendStore.chatBudget.inputBytes {
+                Text(t("Shorten this message before sending.", "请缩短消息后再发送。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             composerBar
         }
         .background(PlanoraBackground())
@@ -75,6 +88,9 @@ struct iOSIntelligenceView: View {
         .task {
             backendStore.refreshAppleAvailability()
             await session.load()
+            if LocalAIRuntimeFactory.supports(LocalAIModelCatalog.miniCPM5) {
+                await modelManager.restoreDownloads()
+            }
             acceptPendingResearch()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -124,7 +140,7 @@ struct iOSIntelligenceView: View {
     // MARK: - Top Header
 
     private var headerBar: some View {
-        let info = backendStore.activeTitleParts()
+        let info = backendStore.activeTitleParts(installedLocal: activeLocal)
         let modelTitle = backendStore.activeBackend == .appleSiriLocal
             ? t("Apple Local", "Apple 端侧模型") : info.name
         return HStack(spacing: 10) {
@@ -150,14 +166,13 @@ struct iOSIntelligenceView: View {
                         systemImage: backendStore.activeBackend == .appleSiriLocal ? "checkmark" : "apple.intelligence"
                     )
                 }
-                Button {
-                    backendStore.refreshAppleAvailability()
-                    backendStore.select(.appleChinaMainland)
-                } label: {
-                    Label(
-                        AIBackendStore.chinaQwenTitle,
-                        systemImage: backendStore.activeBackend == .appleChinaMainland ? "checkmark" : "sparkles"
-                    )
+                if let activeLocal {
+                    Button {
+                        backendStore.select(.localMLX)
+                    } label: {
+                        Label(activeLocal.manifest.displayName,
+                              systemImage: backendStore.activeBackend == .localMLX ? "checkmark" : "cpu")
+                    }
                 }
                 if !backendStore.profiles.isEmpty {
                     Divider()
@@ -166,7 +181,7 @@ struct iOSIntelligenceView: View {
                             backendStore.select(.externalAPI(profile.id))
                         } label: {
                             Label(
-                                "\(profile.name) · \(profile.modelName)",
+                                "\(profile.name) · \(profile.preset.modelTitle(profile.requestModelID))",
                                 systemImage: backendStore.activeBackend == .externalAPI(profile.id) ? "checkmark" : "cloud"
                             )
                         }
@@ -251,7 +266,7 @@ struct iOSIntelligenceView: View {
                         .font(.title2.weight(.bold))
                         .foregroundStyle(Color.planoraInk)
 
-                    let info = backendStore.activeTitleParts()
+                    let info = backendStore.activeTitleParts(installedLocal: activeLocal)
                     if !info.isReady {
                         if backendStore.activeBackend == .appleSiriLocal {
                             Text(AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability))
@@ -355,17 +370,6 @@ struct iOSIntelligenceView: View {
         }
     }
 
-    private func formattedText(_ message: AIChatMessage) -> Text {
-        if message.role == .assistant,
-           let parsed = try? AttributedString(
-               markdown: message.text,
-               options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-           ) {
-            return Text(parsed)
-        }
-        return Text(verbatim: message.text)
-    }
-
     private func messageBubble(_ message: AIChatMessage) -> some View {
         HStack(alignment: .top, spacing: 8) {
             if message.role == .user { Spacer(minLength: 36) }
@@ -376,7 +380,7 @@ struct iOSIntelligenceView: View {
                     .padding(.top, 2)
             }
             VStack(alignment: .leading, spacing: 8) {
-                formattedText(message)
+                AIReplyContent(message: message)
                     .font(.body)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -744,18 +748,24 @@ private struct iOSOpenTasksQuickSheet: View {
 
 struct iOSIntelligenceSettingsView: View {
     @State private var backendStore = AIBackendStore.shared
+    @State private var modelManager = LocalAIModelManager.shared
+    @State private var modelConfirmation: ModelConfirmation?
+    @State private var targetVersion = LocalAIModelCatalog.miniCPM5.version
+    @State private var showsDownloadActivity = false
     @AppStorage(AIWebSearchSettings.googleAPIKey) private var googleAPIKey = ""
     @AppStorage(AIWebSearchSettings.googleCX) private var googleCX = ""
     @AppStorage(AIWebSearchSettings.tavilyAPIKey) private var tavilyAPIKey = ""
     @AppStorage(AIWebSearchSettings.braveAPIKey) private var braveAPIKey = ""
-    @State private var chinaQwenKeyDraft = ""
-    @State private var chinaQwenSaved = false
-    @State private var chinaTesting = false
-    @State private var chinaTestStatus: String?
     @State private var editingProfile: EditorState?
     @State private var testingProfileID: UUID?
     @State private var testResults: [UUID: String] = [:]
     private let t = AILocalized.text
+    private let model = LocalAIModelCatalog.miniCPM5
+
+    private enum ModelConfirmation: String, Identifiable {
+        case discard, delete, replace
+        var id: Self { self }
+    }
 
     private struct EditorState: Identifiable {
         let id = UUID()
@@ -775,71 +785,16 @@ struct iOSIntelligenceSettingsView: View {
                     backendStore.select(.appleSiriLocal)
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    backendStatusRow(
-                        title: AIBackendStore.chinaQwenTitle,
-                        subtitle: backendStore.hasChinaQwenKey
-                            ? t("API key saved · Direct domestic connection (\(backendStore.chinaQwenModel)).",
-                                "已保存阿里云百炼密钥 · 国内直连（\(backendStore.chinaQwenModel)）。")
-                            : t("Not configured. Enter an Alibaba DashScope API key below.",
-                                "未配置密钥。在下方填入阿里云百炼通义千问 API Key 后可国内直连使用。"),
-                        symbol: "sparkles.rectangle.stack",
-                        isReady: backendStore.hasChinaQwenKey,
-                        isActive: backendStore.activeBackend == .appleChinaMainland
-                    ) {
-                        backendStore.select(.appleChinaMainland)
-                    }
-
-                    SecureField(
-                        t("Alibaba Qwen (DashScope) API Key", "阿里云百炼通义千问 API Key（存钥匙串）"),
-                        text: $chinaQwenKeyDraft
-                    )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                    HStack(spacing: 10) {
-                        Picker(t("Model", "模型"), selection: $backendStore.chinaQwenModel) {
-                            Text("qwen-plus").tag("qwen-plus")
-                            Text("qwen-turbo").tag("qwen-turbo")
-                            Text("qwen-max").tag("qwen-max")
-                        }
-                        .pickerStyle(.menu)
-                        Spacer()
-                        Button(chinaQwenSaved ? t("Saved", "已保存") : t("Save", "保存")) {
-                            backendStore.saveChinaQwenKey(chinaQwenKeyDraft)
-                            chinaQwenSaved = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(1.5))
-                                chinaQwenSaved = false
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button {
-                            testChinaQwen()
-                        } label: {
-                            if chinaTesting { ProgressView().controlSize(.mini) }
-                            else { Text(t("Test", "测试")) }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(chinaTesting || chinaQwenKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    if let chinaTestStatus {
-                        Text(chinaTestStatus)
-                            .font(.caption)
-                            .foregroundStyle(chinaTestStatus.hasPrefix("✓") ? Color.green : Color.red)
-                    }
-                }
             } header: {
-                Text(t("Apple Intelligence & Qwen", "Apple 智能与通义千问"))
+                Text(t("Apple Intelligence", "Apple 智能"))
             } footer: {
                 Text(t(
-                    "The Apple model runs on this device and needs no key. Availability is managed by iOS. Selecting Qwen Cloud sends requests to Alibaba; this is separate from Apple Intelligence.",
-                    "Apple 端侧模型在本机运行，无需密钥，可用性由 iOS 决定。选择阿里云通义千问会将请求发送给阿里云，与 Apple 智能无关。"
+                    "The Apple model runs on this device and needs no key. Availability is managed by iOS.",
+                    "Apple 端侧模型在本机运行，无需密钥，可用性由 iOS 决定。"
                 ))
             }
+
+            localModelSection
 
             Section {
                 if backendStore.profiles.isEmpty {
@@ -859,6 +814,9 @@ struct iOSIntelligenceSettingsView: View {
                 }
             } header: {
                 Text(t("External Model APIs", "外部模型 API 导入（DeepSeek · GPT 等）"))
+            } footer: {
+                Text(t("When an external model is selected, your messages and included task context are sent to that provider.",
+                       "选择外部模型后，消息及随附的任务上下文将发送给该服务商。"))
             }
 
             Section {
@@ -890,7 +848,46 @@ struct iOSIntelligenceSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             backendStore.refreshAppleAvailability()
-            chinaQwenKeyDraft = backendStore.chinaQwenKey() ?? ""
+            if LocalAIRuntimeFactory.supports(model) { await modelManager.restoreDownloads() }
+        }
+        .alert(item: $modelConfirmation) { request in
+            let title: String
+            let detail: String
+            let action: String
+            switch request {
+            case .discard:
+                title = t("Cancel download?", "取消下载？")
+                detail = t("Downloaded parts will be deleted.", "已下载的部分将被删除。")
+                action = t("Delete Download", "删除下载")
+            case .delete:
+                title = t("Delete local model?", "删除本地模型？")
+                detail = t("The model can be downloaded again. Your chats and tasks will stay.", "以后可以重新下载模型，对话和任务不受影响。")
+                action = t("Delete Model", "删除模型")
+            case .replace:
+                title = t("Switch model versions?", "更换模型版本？")
+                detail = t("The installed version is replaced only after the new download is verified.", "新版下载并验证后才会替换已安装的版本。")
+                action = t("Download and Replace", "下载并替换")
+            }
+            return Alert(title: Text(title), message: Text(detail), primaryButton: .destructive(Text(action)) {
+                switch request {
+                case .discard: Task { await modelManager.cancelDownload(model.id) }
+                case .delete: Task { await modelManager.delete(model.id) }
+                case .replace: modelManager.download(downloadTarget)
+                }
+            }, secondaryButton: .cancel())
+        }
+        .sheet(isPresented: $showsDownloadActivity) {
+            NavigationStack {
+                if let monitor = modelManager.downloadMonitors[model.id] {
+                    DownloadActivityView(monitor: monitor)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button(String(localized: "Done")) { showsDownloadActivity = false }
+                            }
+                        }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(item: $editingProfile) { state in
             iOSExternalAPIEditorSheet(
@@ -903,6 +900,91 @@ struct iOSIntelligenceSettingsView: View {
             } onCancel: {
                 editingProfile = nil
             }
+        }
+    }
+
+    private var downloadTarget: LocalAIModelManifest {
+        modelManager.variants(for: model).first { $0.version == targetVersion } ?? model
+    }
+
+    private var localModelSection: some View {
+        let supported = LocalAIRuntimeFactory.supports(model)
+        let installed = modelManager.installedModels[model.id]
+        let state = modelManager.states[model.id] ?? .notInstalled
+        return Section {
+            backendStatusRow(
+                title: installed?.manifest.displayName ?? "Planora Mini",
+                subtitle: supported
+                    ? (installed == nil ? t("Not installed", "未安装") : t("On device · No key required", "设备端运行 · 无需密钥"))
+                    : t("Requires a supported iPhone or iPad with 8 GB of memory.", "需要配备 8 GB 内存的兼容 iPhone 或 iPad。"),
+                symbol: "cpu",
+                isReady: supported && installed != nil,
+                isActive: backendStore.activeBackend == .localMLX
+            ) { backendStore.select(.localMLX) }
+            if supported {
+                switch state {
+                case .downloading(let completed, let total):
+                    ProgressView(value: Double(completed), total: Double(max(1, total))) {
+                        Text(t("Downloading model", "正在下载模型"))
+                    }
+                    Button(t("Pause", "暂停"), systemImage: "pause.circle") {
+                        Task { await modelManager.pauseDownload(model.id) }
+                    }
+                    modelDiscardButton
+                case .verifying:
+                    ProgressView(t("Verifying download…", "正在验证下载…"))
+                case .paused:
+                    Button(t("Resume Download", "继续下载"), systemImage: "arrow.down.circle") {
+                        modelManager.resumeDownload(model.id)
+                    }
+                    modelDiscardButton
+                case .notInstalled, .installed, .updateAvailable, .failed:
+                    if case .failed(let error) = state {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                        Button(t("Retry Download", "重试下载"), systemImage: "arrow.clockwise") {
+                            modelManager.resumeDownload(model.id)
+                        }
+                        modelDiscardButton
+                    } else {
+                        Picker(t("Version to Download", "下载版本"), selection: $targetVersion) {
+                            ForEach(modelManager.variants(for: model), id: \.version) { candidate in
+                                Text(candidate.displayName).tag(candidate.version)
+                            }
+                        }
+                        if installed?.manifest.version != downloadTarget.version {
+                            let size = ByteCountFormatter.string(fromByteCount: downloadTarget.downloadSize, countStyle: .file)
+                            Button(t("Download Model (\(size))", "下载模型（\(size)）"), systemImage: "arrow.down.circle") {
+                                if installed == nil { modelManager.download(downloadTarget) }
+                                else { modelConfirmation = .replace }
+                            }
+                        }
+                    }
+                    if installed != nil {
+                        Button(t("Delete Local Model", "删除本地模型"), systemImage: "trash", role: .destructive) {
+                            modelConfirmation = .delete
+                        }
+                    }
+                }
+                if let error = modelManager.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
+                if let monitor = modelManager.downloadMonitors[model.id],
+                   monitor.running || !monitor.samples.isEmpty {
+                    DownloadRateLabel(monitor: monitor).foregroundStyle(.secondary)
+                    Button(t("Download Activity", "下载活动"), systemImage: "chart.xyaxis.line") {
+                        showsDownloadActivity = true
+                    }
+                }
+            }
+        } header: {
+            Text(t("Planora On-device Model", "Planora 端侧模型"))
+        }
+        .disabled(modelManager.isRemoving || modelManager.isRefreshing)
+    }
+
+    private var modelDiscardButton: some View {
+        Button(t("Cancel Download…", "取消下载…"), systemImage: "xmark.circle", role: .destructive) {
+            modelConfirmation = .discard
         }
     }
 
@@ -930,6 +1012,7 @@ struct iOSIntelligenceSettingsView: View {
                 Button(t("Use", "使用"), action: action)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(!isReady)
             }
         }
     }
@@ -941,7 +1024,7 @@ struct iOSIntelligenceSettingsView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(profile.name).font(.subheadline.weight(.semibold))
-                    Text("\(profile.modelName) · \(profile.baseURL)")
+                    Text("\(profile.preset.modelTitle(profile.requestModelID)) · \(profile.baseURL)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -999,28 +1082,6 @@ struct iOSIntelligenceSettingsView: View {
         .padding(.vertical, 2)
     }
 
-    private func testChinaQwen() {
-        chinaTesting = true
-        chinaTestStatus = nil
-        let key = chinaQwenKeyDraft
-        let profile = AIExternalAPIProfile(
-            preset: .qwen,
-            name: t("China AI (Qwen)", "中国大陆 AI（通义千问）"),
-            baseURL: AIExternalAPIPreset.qwen.defaultBaseURL,
-            modelName: backendStore.chinaQwenModel,
-            usesProxy: false
-        )
-        Task {
-            let res = await OpenAICompatibleClient.testConnection(profile: profile, apiKey: key)
-            await MainActor.run {
-                chinaTesting = false
-                switch res {
-                case .success(let ms): chinaTestStatus = "✓ \(t("Connected", "连接成功")) (\(ms))"
-                case .failure(let err): chinaTestStatus = "✕ \(err.localizedDescription)"
-                }
-            }
-        }
-    }
 }
 
 private struct iOSExternalAPIEditorSheet: View {
@@ -1032,6 +1093,8 @@ private struct iOSExternalAPIEditorSheet: View {
     @State private var name: String
     @State private var baseURL: String
     @State private var modelName: String
+    @State private var thinking: AIExternalThinking
+    @State private var contextWindow: Int?
     @State private var apiKey: String
     @State private var activateOnSave = true
     @State private var testing = false
@@ -1048,7 +1111,9 @@ private struct iOSExternalAPIEditorSheet: View {
         _preset = State(initialValue: p)
         _name = State(initialValue: existing?.name ?? p.displayName)
         _baseURL = State(initialValue: existing?.baseURL ?? p.defaultBaseURL)
-        _modelName = State(initialValue: existing?.modelName ?? p.defaultModel)
+        _modelName = State(initialValue: existing?.requestModelID ?? p.defaultModel)
+        _thinking = State(initialValue: existing?.effectiveThinking ?? .off)
+        _contextWindow = State(initialValue: existing?.contextWindow)
         _apiKey = State(initialValue: initialKey)
     }
 
@@ -1059,7 +1124,9 @@ private struct iOSExternalAPIEditorSheet: View {
             name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? preset.displayName : name.trimmingCharacters(in: .whitespacesAndNewlines),
             baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
             modelName: modelName.trimmingCharacters(in: .whitespacesAndNewlines),
-            usesProxy: false
+            usesProxy: false,
+            thinking: thinking,
+            contextWindow: contextWindow
         )
     }
 
@@ -1083,6 +1150,8 @@ private struct iOSExternalAPIEditorSheet: View {
                             name = newValue.displayName
                             baseURL = newValue.defaultBaseURL
                             modelName = newValue.defaultModel
+                            thinking = .off
+                            contextWindow = nil
                         }
                     }
                 }
@@ -1092,20 +1161,11 @@ private struct iOSExternalAPIEditorSheet: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    AIExternalModelOptions(profile: draftProfile, modelName: $modelName,
+                                           thinking: $thinking, contextWindow: $contextWindow)
                     TextField(t("Model ID", "模型名称 (Model ID)"), text: $modelName)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    if !preset.suggestedModels.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(preset.suggestedModels, id: \.self) { candidate in
-                                    Button(candidate) { modelName = candidate }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.mini)
-                                }
-                            }
-                        }
-                    }
                     SecureField(t("API Key (stored in Keychain)", "API Key（安全保存至钥匙串）"), text: $apiKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()

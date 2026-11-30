@@ -21,8 +21,6 @@ struct IntelligenceSettingsView: View {
     @State private var editingProfile: ExternalAPIEditorState?
     @State private var testingProfileID: UUID?
     @State private var testResults: [UUID: String] = [:]
-    @State private var chinaQwenKeyDraft = ""
-    @State private var chinaQwenSaved = false
 
     private struct ExternalAPIEditorState: Identifiable {
         let id = UUID()
@@ -68,50 +66,12 @@ struct IntelligenceSettingsView: View {
                     backendStore.select(.appleSiriLocal)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    appleBackendRow(
-                        title: AIBackendStore.chinaQwenTitle,
-                        subtitle: backendStore.hasChinaQwenKey
-                            ? Self.title("API key saved · Direct domestic connection (\(backendStore.chinaQwenModel), no proxy needed).",
-                                         "已配置阿里云百炼密钥 · 国内直连（\(backendStore.chinaQwenModel)，无需代理）。")
-                            : Self.title("Not configured. Enter an Alibaba DashScope API key below for direct China mainland access.",
-                                         "未配置密钥。在下方填入阿里云百炼通义千问 API Key 后可国内直连使用。"),
-                        symbol: "sparkles.rectangle.stack",
-                        isReady: backendStore.hasChinaQwenKey,
-                        isActive: backendStore.activeBackend == .appleChinaMainland
-                    ) {
-                        backendStore.select(.appleChinaMainland)
-                    }
-
-                    HStack(spacing: 8) {
-                        SecureField(
-                            Self.title("Alibaba Qwen (DashScope) API Key", "阿里云百炼通义千问 API Key（存钥匙串）"),
-                            text: $chinaQwenKeyDraft
-                        )
-                        Picker("", selection: $backendStore.chinaQwenModel) {
-                            Text("qwen-plus").tag("qwen-plus")
-                            Text("qwen-turbo").tag("qwen-turbo")
-                            Text("qwen-max").tag("qwen-max")
-                        }
-                        .labelsHidden()
-                        .frame(width: 112)
-                        Button(chinaQwenSaved ? Self.title("Saved", "已保存") : Self.title("Save", "保存")) {
-                            backendStore.saveChinaQwenKey(chinaQwenKeyDraft)
-                            chinaQwenSaved = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(1.5))
-                                chinaQwenSaved = false
-                            }
-                        }
-                        .controlSize(.small)
-                    }
-                }
             } header: {
-                Text(Self.title("Apple Intelligence & Qwen", "Apple 智能与通义千问"))
+                Text(Self.title("Apple Intelligence", "Apple 智能"))
             } footer: {
                 Text(Self.title(
-                    "The Apple model runs on this device and needs no key. Availability is managed by macOS. Selecting Qwen Cloud sends requests to Alibaba; this is separate from Apple Intelligence.",
-                    "Apple 端侧模型在本机运行，无需密钥，可用性由 macOS 决定。选择阿里云通义千问会将请求发送给阿里云，与 Apple 智能无关。"
+                    "The Apple model runs on this device and needs no key. Availability is managed by macOS.",
+                    "Apple 端侧模型在本机运行，无需密钥，可用性由 macOS 决定。"
                 ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -135,6 +95,9 @@ struct IntelligenceSettingsView: View {
                 }
             } header: {
                 Text(Self.title("External & Custom Model APIs", "外部模型 API 导入（DeepSeek · GPT 等）"))
+            } footer: {
+                Text(Self.title("When an external model is selected, your messages and included task context are sent to that provider.",
+                                "选择外部模型后，消息及随附的任务上下文将发送给该服务商。"))
             }
 
             Section {
@@ -237,7 +200,6 @@ struct IntelligenceSettingsView: View {
         .formStyle(.grouped)
         .task {
             backendStore.refreshAppleAvailability()
-            chinaQwenKeyDraft = backendStore.chinaQwenKey() ?? ""
             await manager.refreshModels()
             resolvedProxySummary = await Task.detached(priority: .utility) { DownloadProxyResolver.resolve().summary }.value
             await manager.checkForModelUpdates()
@@ -458,7 +420,7 @@ struct IntelligenceSettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(profile.name).font(.headline)
-                        Text(profile.modelName)
+                        Text(profile.preset.modelTitle(profile.requestModelID))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6)
@@ -538,6 +500,8 @@ private struct ExternalAPIProfileEditorSheet: View {
     @State private var name: String
     @State private var baseURL: String
     @State private var modelName: String
+    @State private var thinking: AIExternalThinking
+    @State private var contextWindow: Int?
     @State private var apiKey: String
     @State private var usesProxy: Bool
     @State private var activateOnSave = true
@@ -555,7 +519,9 @@ private struct ExternalAPIProfileEditorSheet: View {
         _preset = State(initialValue: p)
         _name = State(initialValue: existing?.name ?? p.displayName)
         _baseURL = State(initialValue: existing?.baseURL ?? p.defaultBaseURL)
-        _modelName = State(initialValue: existing?.modelName ?? p.defaultModel)
+        _modelName = State(initialValue: existing?.requestModelID ?? p.defaultModel)
+        _thinking = State(initialValue: existing?.effectiveThinking ?? .off)
+        _contextWindow = State(initialValue: existing?.contextWindow)
         _apiKey = State(initialValue: initialKey)
         _usesProxy = State(initialValue: existing?.usesProxy ?? true)
     }
@@ -567,7 +533,9 @@ private struct ExternalAPIProfileEditorSheet: View {
             name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? preset.displayName : name.trimmingCharacters(in: .whitespacesAndNewlines),
             baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
             modelName: modelName.trimmingCharacters(in: .whitespacesAndNewlines),
-            usesProxy: usesProxy
+            usesProxy: usesProxy,
+            thinking: thinking,
+            contextWindow: contextWindow
         )
     }
 
@@ -591,23 +559,17 @@ private struct ExternalAPIProfileEditorSheet: View {
                             name = newValue.displayName
                             baseURL = newValue.defaultBaseURL
                             modelName = newValue.defaultModel
+                            thinking = .off
+                            contextWindow = nil
                         }
                     }
                 }
                 Section(t("Connection", "接口配置")) {
                     TextField(t("Display Name", "显示名称"), text: $name)
                     TextField(t("Base URL (OpenAI-compatible)", "接口 Base URL"), text: $baseURL)
+                    AIExternalModelOptions(profile: draftProfile, modelName: $modelName,
+                                           thinking: $thinking, contextWindow: $contextWindow)
                     TextField(t("Model ID", "模型名称 (Model ID)"), text: $modelName)
-                    if !preset.suggestedModels.isEmpty {
-                        HStack(spacing: 6) {
-                            Text(t("Quick pick:", "常用:")).font(.caption).foregroundStyle(.secondary)
-                            ForEach(preset.suggestedModels, id: \.self) { candidate in
-                                Button(candidate) { modelName = candidate }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.mini)
-                            }
-                        }
-                    }
                     SecureField(
                         preset.requiresAPIKey ? t("API Key (stored in Keychain)", "API Key（安全保存至钥匙串）") : t("API Key (Optional for Ollama)", "API Key（本机 Ollama 可留空）"),
                         text: $apiKey

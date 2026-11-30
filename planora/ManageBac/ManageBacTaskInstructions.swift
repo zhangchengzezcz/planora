@@ -3,6 +3,54 @@ import WebKit
 
 @MainActor
 final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
+    struct BatchResult: Decodable {
+        let url: String
+        let instructions: String?
+    }
+
+    static func cachedChecks(for tasks: [PlanoraTask], schoolHost: String) -> [URL: Date] {
+        var checks: [URL: Date] = [:]
+        for task in tasks where task.externalSource == .manageBac && !task.isDeleted {
+            guard let checked = task.remoteInstructionsCheckedAt,
+                  let url = destination(task.externalURLString, schoolHost: schoolHost) else { continue }
+            checks[url] = max(checks[url] ?? .distantPast, checked)
+        }
+        return checks
+    }
+
+    static func syncURLs(for records: [ManageBacTaskRecord], schoolHost: String, mode: ManageBacSyncMode,
+                         checked: [URL: Date], now: Date = Date()) -> [URL] {
+        let maximum = mode == .quick ? 6 : 24
+        let cooldown: TimeInterval = mode == .quick ? 6 * 3_600 : 24 * 3_600
+        var ranked: [(url: URL, status: Int, date: Date, index: Int)] = []
+        var inline = Set<URL>()
+        for (index, record) in records.enumerated() {
+            guard let url = destination(record.detailURL, schoolHost: schoolHost) else { continue }
+            if normalized(record.instructions) != nil { inline.insert(url) }
+            if let last = checked[url], now.timeIntervalSince(last) < cooldown { continue }
+            switch record.remoteStatus {
+            case .past, .completed:
+                guard mode == .full else { continue }
+                ranked.append((url, 2, record.deadline ?? .distantFuture, index))
+            case .overdue:
+                ranked.append((url, 1, record.deadline ?? .distantFuture, index))
+            default:
+                ranked.append((url, 0, record.deadline ?? .distantFuture, index))
+            }
+        }
+        var seen = Set<URL>()
+        let ordered = ranked.sorted {
+            ($0.status, inline.contains($0.url) ? 1 : 0, $0.date, $0.index)
+                < ($1.status, inline.contains($1.url) ? 1 : 0, $1.date, $1.index)
+        }
+        var urls: [URL] = []
+        for candidate in ordered where seen.insert(candidate.url).inserted {
+            urls.append(candidate.url)
+            if urls.count == maximum { break }
+        }
+        return urls
+    }
+
     private var webView: WKWebView?
     private var target: URL?
     private var result: CheckedContinuation<String?, any Error>?
@@ -23,6 +71,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
                                              options: .regularExpression) != nil else { return nil }
         parts.query = nil
         parts.fragment = nil
+        if parts.percentEncodedPath.hasSuffix("/") { parts.percentEncodedPath.removeLast() }
         return parts.url
     }
 
@@ -40,7 +89,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
                 #if os(macOS)
                 configuration.preferences.inactiveSchedulingPolicy = .none
                 #endif
-                let view = WKWebView(frame: .zero, configuration: configuration)
+                let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: configuration)
                 webView = view
                 view.navigationDelegate = self
                 timeout = Task { [weak self] in
@@ -56,7 +105,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard action.targetFrame?.isMainFrame == true else { return .cancel }
-        guard action.request.url == target, action.request.httpMethod == "GET" else {
+        guard matchesTarget(action.request.url), action.request.httpMethod == "GET" else {
             finish(.failure(ManageBacConnectionError.invalidResponse))
             return .cancel
         }
@@ -64,7 +113,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        guard let http = response.response as? HTTPURLResponse, http.url == target,
+        guard let http = response.response as? HTTPURLResponse, matchesTarget(http.url),
               response.isForMainFrame, response.canShowMIMEType, (200..<300).contains(http.statusCode) else {
             finish(.failure(ManageBacConnectionError.invalidResponse))
             return .cancel
@@ -89,6 +138,11 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
         finish(.failure(error))
     }
 
+    private func matchesTarget(_ url: URL?) -> Bool {
+        guard let target, let url, url.query == nil else { return false }
+        return Self.destination(url.absoluteString, schoolHost: target.host) == target
+    }
+
     private func finish(_ value: Result<String?, any Error>) {
         let continuation = result
         result = nil
@@ -101,20 +155,104 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
         continuation?.resume(with: value)
     }
 
-    static let script = #"""
-    const main = document.querySelector('main, #main-content, [role="main"]');
-    if (!main || document.querySelector('input[type="password"]')) return null;
-    const marked = main.querySelectorAll('[data-task-description], [data-task-instructions], .task-description, .task-instructions, .assignment-description, .f-task-description, .f-task-instructions');
-    const labels = /^(description|instructions|task description|task instructions|assignment description|任务说明|作业说明|任务描述|任務說明|作業說明|任務描述)\s*[:：]?$/i;
-    const adjacent = Array.from(main.querySelectorAll('h2,h3,h4,h5,dt,[role="heading"]'))
-      .filter(node => labels.test(node.innerText.trim()))
-      .map(node => node.nextElementSibling).filter(node => node && node.matches('p,div,dd,article,section,ul,ol'));
-    for (const node of [...marked, ...adjacent]) {
-      if (node.closest('form, nav, aside, footer, [hidden], [aria-hidden="true"]') ||
-          node.querySelector('form,nav,aside,footer,h1,h2,h3,h4,h5,[role="heading"],input')) continue;
-      const text = node.innerText?.trim();
-      if (text && text.length <= 12000 && !labels.test(text)) return text;
+    private static let extractor = #"""
+    const instructionMarkers = '[data-task-description],[data-task-instructions],.task-description,.task-instructions,.assignment-description,.f-task-description,.f-task-instructions,[data-testid="task-description"],[data-testid="task-instructions"]';
+    const readInstructions = doc => {
+      if (doc.querySelector('input[type="password"]')) return null;
+      const main = doc.querySelector('main,#main-content,[role="main"]') || doc.body || doc;
+      if (!main) return null;
+      const ignore = 'nav,aside,footer,form,script,style,template,button,input,[hidden],[aria-hidden="true"],.comments,.submission';
+      const headings = 'h1,h2,h3,h4,h5,h6,dt,legend,[role="heading"]';
+      const labels = /^(description|instructions|task description|task instructions|assignment description|任务说明|作业说明|任务描述|任務說明|作業說明|任務描述)\s*[:：]?$/i;
+      const line = 'p,div,article,section,blockquote,dd,li,h1,h2,h3,h4,h5,h6';
+      const readText = node => {
+        if (node.nodeType === 3) return (node.nodeValue || '').replace(/\s+/g, ' ');
+        if (node.nodeType !== 1 || node.matches(ignore)) return '';
+        if (node.matches('br')) return '\n';
+        const value = Array.from(node.childNodes, readText).join('');
+        if (node.matches(headings) && labels.test(value.trim())) return '';
+        return node.matches(line) ? '\n' + value + '\n' : value;
+      };
+      const text = nodes => nodes.map(readText).join('\n').split('\n')
+        .map(value => value.trim()).filter(Boolean).join('\n').trim();
+      const usable = value => value.length > 0 && value.length <= 12000 && !labels.test(value);
+      for (const heading of main.querySelectorAll('.core-task-details > .h4')) {
+        if (heading.closest(ignore) || !labels.test(heading.textContent.trim())) continue;
+        const richText = heading.nextElementSibling?.querySelector('[data-controller~="rte-preview"]');
+        if (!richText || richText.closest(ignore)) continue;
+        const value = text([richText]);
+        if (usable(value)) return value;
+      }
+      for (const node of main.querySelectorAll(instructionMarkers)) {
+        if (node.closest(ignore)) continue;
+        const value = text([node]);
+        if (usable(value)) return value;
+      }
+      for (const heading of main.querySelectorAll(headings + ',.field-label,.control-label')) {
+        if (heading.closest(ignore) || !labels.test(heading.textContent.trim())) continue;
+        const blocks = [];
+        for (let node = heading.nextElementSibling; node && blocks.length < 12; node = node.nextElementSibling) {
+          if (!node.matches('p,div,dd,article,section,ul,ol,blockquote') ||
+              node.matches(ignore) || node.querySelector(headings + ',form')) break;
+          blocks.push(node);
+          // A container is the complete labeled field; don't consume adjacent sections.
+          if (!node.matches('p,blockquote')) break;
+        }
+        const value = text(blocks);
+        if (usable(value)) return value;
+      }
+      return null;
+    };
+    """#
+
+    static let script = extractor + "\nreturn readInstructions(document);"
+
+    static let batchScript = extractor + #"""
+
+    const tasks = Array.isArray(taskURLs) ? taskURLs.slice(0, 24) : [];
+    const results = [];
+    const controller = new AbortController();
+    const limit = setTimeout(() => controller.abort(), budgetMilliseconds);
+    let index = 0;
+    const worker = async () => {
+      while (index < tasks.length && !controller.signal.aborted) {
+        const url = new URL(tasks[index++]);
+        if (url.origin !== location.origin ||
+            !/^\/student\/(?:classes\/[0-9]+\/core_tasks|tasks)\/[0-9]+$/.test(url.pathname) ||
+            url.search || url.hash || url.username || url.password) continue;
+        let instructions = null;
+        const request = new AbortController();
+        const stopRequest = () => request.abort();
+        controller.signal.addEventListener('abort', stopRequest, { once: true });
+        const timeout = setTimeout(stopRequest, 4000);
+        try {
+          const options = { credentials: 'same-origin', redirect: 'manual',
+                            signal: request.signal, headers: { Accept: 'text/html' } };
+          let response = await fetch(url, options);
+          if (response.type === 'opaqueredirect') response = await fetch(url.href + '/', options);
+          if (response.ok && /text\/html/i.test(response.headers.get('content-type') || '') &&
+              Number(response.headers.get('content-length') || 0) <= 1500000) {
+            const html = await response.text();
+            if (html.length <= 1500000) {
+              const source = document.createElement('template');
+              source.innerHTML = html;
+              instructions = readInstructions(source.content);
+            }
+          }
+        } catch (_) {
+          // An unavailable detail cannot fail the task-list sync.
+        } finally {
+          clearTimeout(timeout);
+          controller.signal.removeEventListener('abort', stopRequest);
+          results.push({ url: url.href, instructions });
+        }
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: 4 }, worker));
+      return JSON.stringify(results);
+    } finally {
+      clearTimeout(limit);
     }
-    return null;
     """#
 }

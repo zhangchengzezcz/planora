@@ -128,6 +128,7 @@ struct TaskTeacherInstructions: View {
                     return
                 }
                 task.remoteInstructions = text
+                task.remoteInstructionsCheckedAt = Date()
                 if PlanoraTaskPersistence.save(modelContext) { preview = nil }
                 else { message = String(localized: "Instructions are shown but could not be saved.") }
             } catch {

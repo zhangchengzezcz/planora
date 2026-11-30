@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-#if os(macOS) && arch(arm64)
+#if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
 import MLX
 import MLXLLM
 import MLXLMCommon
@@ -109,7 +109,7 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
         guard !unloading, loading == nil, generating == nil else { throw LocalAIError.runtimeBusy }
         if loadedModel == model, container != nil { return }
         try model.manifest.validate()
-        guard ProcessInfo.processInfo.physicalMemory >= UInt64(model.manifest.minimumMemoryGB) * 1_073_741_824 else {
+        guard LocalAIRuntimeFactory.supports(model.manifest) else {
             throw LocalAIError.runtimeUnavailable
         }
         // Reverify before loading; the factory receives a local directory, never a Hub model ID.
@@ -342,10 +342,21 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
 
 nonisolated enum LocalAIRuntimeFactory {
     static var shared: (any LocalAIRuntime)? {
-        #if os(macOS) && arch(arm64)
+        #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
         MLXLocalAIRuntime.shared
         #else
         nil
         #endif
+    }
+
+    static func supports(_ model: LocalAIModelManifest) -> Bool {
+        guard shared != nil else { return false }
+        #if os(iOS)
+        // Allow for system-reserved memory on nominal 8 GB iPhones and iPads.
+        let minimum = max(1, model.minimumMemoryGB - 1)
+        #else
+        let minimum = model.minimumMemoryGB
+        #endif
+        return ProcessInfo.processInfo.physicalMemory >= UInt64(minimum) * 1_073_741_824
     }
 }

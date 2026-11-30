@@ -258,14 +258,14 @@ struct PlanoraPrivacyWelcome: View {
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("sparkles", t("Unified 3-layer Planora AI & local OCR", "统一三层 Planora AI 工作区与本地 OCR"),
-                    t("Access Study Assistant chats and Smart Schedule together inside Planora AI, with auto-titled threads and local Vision OCR.", "在 Planora AI 内统一管理学习助手对话与智能规划，支持可折叠对话栏、自动主题命名与本机 Vision OCR 识图提字。"))
+                feature("menubar.rectangle", t("A clearer menu bar assistant", "更清透的菜单栏助手"),
+                    t("See your two highest-priority unfinished tasks at a glance. Open Ask AI in a separate window from the same menu.", "一眼看到优先级最高的两项未完成任务。点击 AI，即可在独立窗口继续对话。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
-                feature("bolt.horizontal.circle", t("Faster downloads with ETA & proxy auto-adapt", "多路加速下载、剩余时间与代理自动适配"),
-                    t("Multi-lane TCP downloads show live speed and remaining time, automatically adapting to system, Clash, and Stash proxies.", "8 路独立 TCP 分段加速并显示预计剩余时间，自动识别系统与 Clash / Stash 等本地代理，且准确检查新旧模型版本。"))
+                feature("sparkles", t("Better conversations, more model choices", "对话更清晰，模型选择更多"),
+                    t("Chat history adapts to your model's context. Replies display headings, code and JSON clearly. Optional DeepSeek models offer adjustable thinking.", "聊天上下文随模型调整，回复中的标题、代码和 JSON 更易阅读。可选接入 DeepSeek，并调整思考档位。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
-                feature("menubar.rectangle", t("Reliable menu bar & upgrade welcome", "菜单栏留驻与升级提示修复"),
-                    t("Reopen Planora or Ask AI reliably from the menu bar, and review What's New in a fixed 1120 × 760 window on upgrades.", "修复后台留驻菜单栏后重开主窗口与小窗焦点问题，老用户升级时将在 1120 × 760 固定横窗中展示新功能。"))
+                feature("arrow.trianglehead.clockwise.rotate.90", t("More useful ManageBac sync", "更完整的 ManageBac 同步"),
+                    t("Sync can bring in teacher instructions alongside tasks. Mark all messages as read in Planora without waiting for another sync.", "同步任务时可一并读取老师原文。在 Planora 一键标记消息已读，无需等待再次同步。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }
@@ -274,8 +274,8 @@ struct PlanoraPrivacyWelcome: View {
     private func consentControls(spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(t("Your learning content stays on this Mac. Planora never uploads it to Planora servers or cloud AI services.",
-                       "学习内容保留在此 Mac。Planora 不会将这些内容上传到 Planora 服务器或云端 AI 服务。"))
+                Text(t("Learning content is stored on this Mac. On-device AI does not send it to the cloud. If you choose an external model, Planora sends the request directly to that provider.",
+                       "学习内容保存在此 Mac。端侧 AI 不会将内容发送到云端。只有选择外部模型时，Planora 才会把相应请求直接发给该服务商。"))
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
@@ -385,11 +385,11 @@ struct PlanoraPrivacyAgreementView: View {
     private var privacySections: some View {
         Group {
             section(t("What stays on your Mac", "保留在 Mac 上的信息"),
-                        t("Tasks, notes, courses, attendance, profile information, imported notices, and local settings are stored on this Mac. Planora does not upload this content to Planora servers, cloud AI providers, analytics, or model-training services.",
-                          "任务、笔记、课程、出勤、个人资料、导入的通知和本地设置保存在此 Mac。Planora 不会将这些内容上传到 Planora 服务器、云端 AI、分析服务或模型训练服务。"))
+                        t("Tasks, notes, courses, attendance, profile information, notices, and settings are stored on this Mac. Planora does not upload this content to Planora servers, analytics, or model-training services. Optional external connections are described below.",
+                          "任务、笔记、课程、出勤、个人资料、通知和设置保存在此 Mac。Planora 不会将这些内容上传到 Planora 服务器、分析或模型训练服务。可选的外部连接见下文。"))
                     section(t("How Planora AI uses your data", "Planora AI 如何使用数据"),
-                        t("Planora Mini (local MLX), Apple On-Device Foundation Models, OCR text extraction, and automatic priority scans run on this Mac. If you explicitly import and select an external model API (such as DeepSeek, OpenAI, or Alibaba Qwen), your API key stays in macOS Keychain and only the active conversation prompt is sent directly to the provider you configured.",
-                          "Planora Mini（本机 MLX）、Apple 本地 Foundation 模型、图片 OCR 识字与后台自动优先级扫描均在此 Mac 上运行。仅当你主动导入并切换到外部模型 API（如 DeepSeek、OpenAI、通义千问等）时，API 密钥保存在 macOS 钥匙串中，且仅将当前对话请求直发给你配置的模型服务商。"))
+                        t("Planora Mini, Apple On-Device Foundation Models, OCR, and automatic priority scans run on this Mac. If you select an external model, Planora sends the active request directly to that provider. It can include recent chat turns, relevant task context, or text you submitted for processing. API keys are stored in macOS Keychain and used to authenticate requests to the chosen provider.",
+                          "Planora Mini、Apple 端侧模型、图片文字识别和自动优先级判断均在此 Mac 上运行。选择外部模型时，Planora 会将当前请求直接发给该服务商，其中可能含有近期对话、相关任务上下文或你主动提交的文字。API 密钥保存在 macOS 钥匙串中，用于向所选服务商验证请求。"))
                     section(t("Conversation history", "聊天记录"),
                         t("Study Assistant conversations are saved on this Mac. When a conversation gets long, Planora sends recent turns and short excerpts from earlier messages to the on-device model. This does not replace the saved transcript. You can delete individual conversations from the history menu.",
                           "学习助手的聊天记录保存在此 Mac。对话较长时，Planora 仅将近期对话和较早消息的部分摘录交给设备内模型，不会改写已保存的记录。你可以在聊天记录菜单中逐条删除对话。"))

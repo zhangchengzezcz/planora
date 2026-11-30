@@ -407,6 +407,7 @@ struct ManageBacConnectionFlowView: View {
         case .identifyingCurriculum: String(localized: "Identifying Curriculum")
         case .loadingUnits: String(localized: "Reading Teachers and Units")
         case .loadingTasks: String(localized: "Reading Tasks and Deadlines")
+        case .loadingTaskInstructions: String(localized: "Reading Teacher Instructions")
         case .loadingWorkspace: String(localized: "Reading Messages and Timetable")
         case .comparing: String(localized: "Prepare Local Update")
         case .importing: String(localized: "Updating Planora")
@@ -445,12 +446,14 @@ struct ManageBacConnectionFlowView: View {
 
     private func start() {
         session.onSnapshotReady = importSnapshot
+        session.taskInstructionChecks = [:]
         switch flow {
         case .connect:
             session.startInteractiveConnection()
         case .sync(let snapshot, let syncMode):
             if let current = ManageBacConnectionStorage.load(),
                snapshot.belongsToSameConnection(as: current) {
+                session.taskInstructionChecks = ManageBacTaskInstructions.cachedChecks(for: tasks, schoolHost: current.schoolHost)
                 session.startSilentSync(snapshot: current, syncMode: syncMode)
             } else {
                 session.startInteractiveConnection()

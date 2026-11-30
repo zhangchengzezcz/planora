@@ -18,6 +18,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         case identifyingCurriculum
         case loadingUnits
         case loadingTasks
+        case loadingTaskInstructions
         case loadingWorkspace
         case comparing
         case importing
@@ -35,7 +36,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             // scheduling active only for the bounded, in-progress scan.
             switch phase {
             case .authenticating, .verifying, .loadingCourses, .identifyingCurriculum,
-                 .loadingUnits, .loadingTasks, .loadingWorkspace:
+                 .loadingUnits, .loadingTasks, .loadingTaskInstructions, .loadingWorkspace:
                 webView.configuration.preferences.inactiveSchedulingPolicy = .none
             default:
                 webView.configuration.preferences.inactiveSchedulingPolicy = .suspend
@@ -112,6 +113,8 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     @ObservationIgnored var onSnapshotReady: ((ManageBacSyncSnapshot) throws -> ManageBacImportSummary)?
+    @ObservationIgnored var taskInstructionChecks: [URL: Date] = [:]
+    @ObservationIgnored private var taskInstructionTask: Task<Void, Never>?
     @ObservationIgnored private(set) lazy var webView: WKWebView = makeWebView()
     @ObservationIgnored private var mode: Mode = .interactive
     private(set) var syncMode: ManageBacSyncMode = .full
@@ -234,6 +237,8 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         switch phase {
+        case .loadingTaskInstructions:
+            handlePageLoadTimeout()
         case .loadingCourses, .loadingUnits, .loadingTasks, .loadingWorkspace, .verifying:
             pause(.invalidResponse)
         default: break
@@ -349,6 +354,8 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         pageCheckIdentifier = nil
         needsAnotherPageCheck = false
         isHandlingPage = false
+        taskInstructionTask?.cancel()
+        taskInstructionTask = nil
     }
 
     private func scheduleAuthenticationProbesIfNeeded() {
@@ -479,16 +486,53 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         if currentTaskViewIndex < taskPaths.count {
             loadStudentPath(taskPaths[currentTaskViewIndex])
         } else {
-            completedStepCount = 5
-            currentWorkspacePathIndex = 0
-            guard let firstPath = workspacePaths.first else {
-                completedStepCount = 6
-                finishImport()
-                return
-            }
-            phase = .loadingWorkspace
-            loadStudentPath(firstPath)
+            readTaskInstructions()
         }
+    }
+
+    private func readTaskInstructions() {
+        guard let schoolHost else { advanceToWorkspace(); return }
+        let urls = ManageBacTaskInstructions.syncURLs(for: records, schoolHost: schoolHost, mode: syncMode,
+                                                       checked: taskInstructionChecks)
+        guard !urls.isEmpty else { advanceToWorkspace(); return }
+        phase = .loadingTaskInstructions
+        let generation = pageLoadGeneration
+        let budget = syncMode == .quick ? 6_000 : 13_000
+        taskInstructionTask = Task { [weak self] in
+            guard let self else { return }
+            let results: [ManageBacTaskInstructions.BatchResult]? = try? await self.decodeJavaScript(
+                ManageBacTaskInstructions.batchScript,
+                arguments: ["taskURLs": urls.map(\.absoluteString), "budgetMilliseconds": budget],
+                contentWorld: .defaultClient, watchdogSeconds: budget / 1_000 + 3
+            )
+            guard !Task.isCancelled, self.pageLoadGeneration == generation,
+                  self.phase == .loadingTaskInstructions else { return }
+            let received = Dictionary((results ?? []).map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+            let now = Date()
+            for index in self.records.indices {
+                guard let url = ManageBacTaskInstructions.destination(self.records[index].detailURL, schoolHost: schoolHost),
+                      let result = received[url.absoluteString] else { continue }
+                self.records[index].instructionsCheckedAt = now
+                if let text = ManageBacTaskInstructions.normalized(result.instructions) {
+                    self.records[index].instructions = text
+                    self.records[index].instructionsFromDetail = true
+                }
+            }
+            self.taskInstructionTask = nil
+            self.advanceToWorkspace()
+        }
+    }
+
+    private func advanceToWorkspace() {
+        completedStepCount = 5
+        currentWorkspacePathIndex = 0
+        guard let firstPath = workspacePaths.first else {
+            completedStepCount = 6
+            finishImport()
+            return
+        }
+        phase = .loadingWorkspace
+        loadStudentPath(firstPath)
     }
 
     private func continueCourseDetails() async {
@@ -628,6 +672,12 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func handlePageLoadTimeout() {
         pageLoadWatchdogTask = nil
+        if phase == .loadingTaskInstructions {
+            pageLoadGeneration += 1
+            cancelPageCheck()
+            advanceToWorkspace()
+            return
+        }
         pause(.invalidResponse)
     }
 
@@ -650,12 +700,14 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func decodeJavaScript<T: Decodable>(
         _ script: String,
-        arguments: [String: Any] = [:]
+        arguments: [String: Any] = [:],
+        contentWorld: WKContentWorld = .page,
+        watchdogSeconds: Int? = nil
     ) async throws -> T {
         let generation = pageLoadGeneration
         pageLoadWatchdogTask?.cancel()
         pageLoadWatchdogTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(script == Self.notificationHistoryScript ? 135 : 30)) }
+            do { try await Task.sleep(for: .seconds(watchdogSeconds ?? (script == Self.notificationHistoryScript ? 135 : 30))) }
             catch { return }
             guard let self, self.pageLoadGeneration == generation else { return }
             self.handlePageLoadTimeout()
@@ -667,7 +719,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             script,
             arguments: arguments,
             in: nil,
-            contentWorld: .page
+            contentWorld: contentWorld
         )
         guard let json = result as? String, let data = json.data(using: .utf8) else {
             throw ManageBacConnectionError.invalidResponse

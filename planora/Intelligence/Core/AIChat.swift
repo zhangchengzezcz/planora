@@ -1,6 +1,30 @@
 import Foundation
 import Observation
 
+nonisolated struct AIChatBudget: Equatable, Sendable {
+    let window: Int
+    let inputBytes: Int
+    let totalPromptBytes: Int
+    let maxTurns: Int
+    let outputTokens: Int
+
+    static let mini = Self(window: 4_096, inputBytes: 4_000, totalPromptBytes: 11_000, maxTurns: 8, outputTokens: 448)
+
+    static func apple(window: Int) -> Self {
+        let context = min(131_072, max(2_048, window))
+        return Self(window: context, inputBytes: min(24_000, context * 2),
+                    totalPromptBytes: context * 3, maxTurns: 42,
+                    outputTokens: min(2_048, context / 5))
+    }
+
+    static func external(window: Int) -> Self {
+        let context = min(1_048_576, max(2_048, window))
+        let output = min(4_096, context / 5)
+        return Self(window: context, inputBytes: min(128_000, context - output),
+                    totalPromptBytes: min(512_000, (context - output) * 2), maxTurns: 128, outputTokens: output)
+    }
+}
+
 nonisolated enum AIChatContextMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case pureChat
     case automatic
@@ -253,7 +277,10 @@ final class AIChatSession {
 
     func send(_ question: String, tasks: String, webSearch: Bool = false, explicitSearchQuery: String? = nil) {
         let input = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ready, operation == nil, !input.isEmpty, input.utf8.count <= 4_000 else { return }
+        let selected = AIBackendStore.shared.activeBackend
+        let selectedProfile = AIBackendStore.shared.activeExternalProfile
+        guard ready, operation == nil, !input.isEmpty,
+              input.utf8.count <= AIBackendStore.shared.chatBudget.inputBytes else { return }
         let shouldSearchWeb = webSearch || AIWebSearchQueryBuilder.hasExplicitWebTrigger(input)
         let modelQuestion = shouldSearchWeb ? AIWebSearchQueryBuilder.stripExplicitWebTrigger(input) : input
         let effectiveQuestion = modelQuestion.isEmpty ? input : modelQuestion
@@ -302,6 +329,8 @@ final class AIChatSession {
                         }
                     }
                 }
+                guard AIBackendStore.shared.activeBackend == selected,
+                      AIBackendStore.shared.activeExternalProfile == selectedProfile else { throw CancellationError() }
                 let result = try await PlanoraIntelligence.shared.answer(
                     question: effectiveQuestion,
                     context: tasks,
@@ -319,7 +348,8 @@ final class AIChatSession {
             }
         }
         watchdog = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(55)) } catch { return }
+            let seconds = selectedProfile == nil ? 75 : 180
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             guard self?.requestID == id else { return }
             self?.stop()
             self?.error = AILocalized.text("The model did not finish in time. Try a shorter question.", "模型响应超时，可以试试更短的问题。")

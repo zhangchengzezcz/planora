@@ -32,6 +32,8 @@ enum CoursesWorkspaceSection: String, CaseIterable, Identifiable {
 
 struct ManageBacMessageList: View {
     let messages: [PlanoraMessage]
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.openURL) private var openURL
 
     private var orderedMessages: [PlanoraMessage] {
         ManageBacMessageOrdering.sorted(messages)
@@ -46,10 +48,23 @@ struct ManageBacMessageList: View {
             )
             .frame(maxWidth: .infinity, minHeight: 280)
         } else {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(orderedMessages.enumerated()), id: \.element.id) { index, message in
-                    messageRow(message)
-                    if index < orderedMessages.count - 1 { Divider().padding(.leading, 52) }
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button("Mark All as Read", systemImage: "envelope.open") {
+                        ManageBacLocalMessageRead.mark(messages, in: modelContext)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!messages.contains(where: \.isUnread))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                Divider()
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(orderedMessages.enumerated()), id: \.element.id) { index, message in
+                        messageRow(message)
+                        if index < orderedMessages.count - 1 { Divider().padding(.leading, 52) }
+                    }
                 }
             }
         }
@@ -80,11 +95,34 @@ struct ManageBacMessageList: View {
         .padding(.vertical, 12)
         .contentShape(Rectangle())
 
-        if let value = message.externalURLString, let url = URL(string: value) {
-            Link(destination: url) { content }.buttonStyle(.plain)
+        if let value = message.externalURLString, let url = URL(string: value), url.scheme == "https" {
+            Button {
+                ManageBacLocalMessageRead.mark([message], in: modelContext)
+                openURL(url)
+            } label: { content }
+            .buttonStyle(.plain)
         } else {
             content
+                .contextMenu {
+                    Button("Mark as Read", systemImage: "envelope.open") {
+                        ManageBacLocalMessageRead.mark([message], in: modelContext)
+                    }
+                    .disabled(!message.isUnread)
+                }
         }
+    }
+}
+
+@MainActor
+enum ManageBacLocalMessageRead {
+    static func mark(_ messages: [PlanoraMessage], in context: ModelContext, now: Date = Date()) {
+        let changed = messages.filter { $0.locallyReadAt == nil || $0.isUnread }
+        guard !changed.isEmpty else { return }
+        for message in changed {
+            message.locallyReadAt = message.locallyReadAt ?? now
+            message.isUnread = false
+        }
+        PlanoraTaskPersistence.save(context)
     }
 }
 

@@ -138,7 +138,7 @@ enum ManageBacTaskImporter {
                 message.bodyPreview = record.bodyPreview
                 message.senderName = record.senderName
                 message.publishedDate = record.publishedDateText.flatMap { ManageBacDateParser.date(from: $0) }
-                message.isUnread = record.isUnread
+                message.isUnread = message.locallyReadAt == nil && record.isUnread
                 message.courseExternalIdentifier = record.courseIdentifier
                 message.externalURLString = record.detailURL
                 message.lastSyncDate = Date()
@@ -372,8 +372,13 @@ enum ManageBacTaskImporter {
             task.setDeadline(deadline, enabled: true)
         }
         if let detailURL = record.detailURL { task.externalURLString = detailURL }
-        if let instructions = ManageBacTaskInstructions.normalized(record.instructions) {
+        if let instructions = ManageBacTaskInstructions.normalized(record.instructions),
+           record.instructionsFromDetail == true || task.remoteInstructions == nil {
             task.remoteInstructions = instructions
+        }
+        if let checkedAt = record.instructionsCheckedAt,
+           checkedAt > (task.remoteInstructionsCheckedAt ?? .distantPast) {
+            task.remoteInstructionsCheckedAt = checkedAt
         }
         task.externalUpdatedAt = Date()
         if record.statusIsAuthoritative == true || record.remoteStatus == .completed ||
@@ -421,8 +426,15 @@ enum ManageBacTaskImporter {
                 }
                 if result[index].detailURL == nil { result[index].detailURL = record.detailURL }
                 if let instructions = ManageBacTaskInstructions.normalized(record.instructions),
-                   result[index].instructions == nil || record.sourceView == "course" {
+                   record.instructionsFromDetail == true ||
+                    (result[index].instructionsFromDetail != true &&
+                        (result[index].instructions == nil || record.sourceView == "course")) {
                     result[index].instructions = instructions
+                    result[index].instructionsFromDetail = record.instructionsFromDetail
+                }
+                if let checkedAt = record.instructionsCheckedAt,
+                   checkedAt > (result[index].instructionsCheckedAt ?? .distantPast) {
+                    result[index].instructionsCheckedAt = checkedAt
                 }
                 if result[index].assessmentIsAuthoritative != true,
                    let grade = ManageBacAssessment.grade(record.remoteGradeText),
