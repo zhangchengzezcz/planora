@@ -9,6 +9,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.7</title>
+            <pubDate>Mon, 30 Nov 2026 20:08:41 +0800</pubDate>
+            <sparkle:version>60</sparkle:version>
+            <sparkle:shortVersionString>2.4.7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.7
+
+- 菜单栏助手改用无描边玻璃：深色模式上方为近纯黑，底边逐渐透出背景。只显示优先级最高的两项待办。
+- 聊天按模型调整上下文，并优化标题、代码和 JSON 显示。可选 DeepSeek Flash、Pro 与思考档位。
+- ManageBac 同步可一并读取老师原文，消息可在 Planora 一键标记已读。
+- The menu bar assistant fades into the backdrop along the bottom, with a near-black upper surface in Dark Mode and no border. It shows your two highest-priority open tasks.
+- Chat adapts to the selected model and displays headings, code, and JSON clearly. Optional DeepSeek Flash and Pro profiles include thinking controls.
+- ManageBac sync can fetch teacher instructions, and you can mark all messages as read locally.
+
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.7/Planora-2.4.7-macOS.zip" length="21918542" type="application/octet-stream" sparkle:edSignature="+HmUlmzoVYBEB51U58FIzK4rTVo1dvMuffPpk0B1cy5xFFyxU+x+f982mN+1o/6qWbcrzW10zEkrT6e6cNkGBg=="/>
+        </item>
+        <item>
             <title>2.4.6</title>
             <pubDate>Sun, 29 Nov 2026 23:03:21 +0800</pubDate>
             <sparkle:version>59</sparkle:version>
@@ -191,6 +210,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: aTweo+PdT8w7QbAq7RlMNM9zwDIugJlq0d3xvAn6bn55ce3XvhZCg4Fg/uy1tsUP2WHM2ahETWDibMHfKxHcDA==
-length: 17936
+edSignature: fuEX7fhN/gXZZ9+n2HiU/CGrVaqBffntBsNsSTl3rMfWB6MStH6YG+S1mLresU4eNhfVgcDRi9wmE3Q4LM49DQ==
+length: 19504
 -->
