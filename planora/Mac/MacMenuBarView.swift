@@ -158,9 +158,9 @@ struct MacMenuBarView: View {
                 RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous).fill(tint)
             } else {
                 LinearGradient(stops: dark ? [
-                    .init(color: .black.opacity(0.98), location: 0),
-                    .init(color: .black.opacity(0.97), location: 0.57),
-                    .init(color: .black.opacity(0.91), location: 0.73),
+                    .init(color: .black.opacity(0.999), location: 0),
+                    .init(color: .black.opacity(0.996), location: 0.57),
+                    .init(color: .black.opacity(0.92), location: 0.73),
                     .init(color: .black.opacity(0.58), location: 0.88),
                     .init(color: .black.opacity(0.18), location: 1)
                 ] : [
