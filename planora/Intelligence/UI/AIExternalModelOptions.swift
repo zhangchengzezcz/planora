@@ -16,7 +16,7 @@ struct AIExternalModelOptions: View {
                 Text(t("Custom Model ID", "自定义模型 ID")).tag("")
             }
         }
-        if profile.isOfficialDeepSeek {
+        if profile.supportsThinking {
             Picker(t("Thinking", "思考"), selection: $thinking) {
                 ForEach(AIExternalThinking.allCases) { effort in
                     Text(effort.title).tag(effort)

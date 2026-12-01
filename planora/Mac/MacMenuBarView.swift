@@ -3,30 +3,6 @@ import AppKit
 import SwiftData
 import SwiftUI
 
-@MainActor
-private enum MacMenuGlass {
-    static let radius: CGFloat = 27
-    static let blurMask = makeMask(opacity: 0.86)
-    static let tintMask = makeMask(opacity: 1)
-
-    private static func makeMask(opacity: CGFloat) -> NSImage {
-        let edge = radius * 2 + 2
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { bounds in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.saveGState()
-            defer { context.restoreGState() }
-            context.setBlendMode(.copy)
-            context.setFillColor(gray: 0, alpha: opacity)
-            context.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            context.fillPath()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }
-}
-
 enum PlanoraMenuBarIcon {
     static let size = NSSize(width: 22, height: 18)
     static let image: NSImage = {
@@ -62,11 +38,10 @@ enum PlanoraMenuBarIcon {
 }
 
 struct MacMenuBarView: View {
-    static let cornerRadius = MacMenuGlass.radius
+    static let cornerRadius = PlanoraSiriGlassMetrics.floatingCornerRadius
     let onOpenMain: () -> Void
     let onAskAI: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \PlanoraTask.createdDate) private var tasks: [PlanoraTask]
     @State private var connection = ManageBacConnectionStorage.load()
 
@@ -87,26 +62,27 @@ struct MacMenuBarView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("Planora").font(.headline)
+                    .foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 headerControls
             }
 
-            Divider()
+            Divider().overlay(Color.white.opacity(0.10))
             HStack {
                 Text("Open Tasks").accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text(pending.count, format: .number).monospacedDigit()
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.white.opacity(0.62))
 
             if pending.isEmpty {
                 Label("No Upcoming Tasks", systemImage: "checkmark.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.white.opacity(0.68))
                     .padding(.vertical, 12)
             } else {
-                VStack(spacing: 0) {
+                VStack(spacing: 2) {
                     ForEach(pending.prefix(2)) { task in
                         MacMenuTaskRow(task: task) {
                             MacTaskRoute.request(task.id)
@@ -116,66 +92,62 @@ struct MacMenuBarView: View {
                 }
                 .padding(.horizontal, -8)
             }
-            Divider()
-            if let connection {
-                HStack(spacing: 6) {
-                    ForEach(ManageBacSyncMode.allCases) { mode in
-                        Button(mode.title, systemImage: mode.symbol) {
-                            MacSyncRoute.request(.sync(connection, mode))
-                            onOpenMain()
+            Divider().overlay(Color.white.opacity(0.10))
+            GlassEffectContainer(spacing: 6) {
+                if let connection {
+                    HStack(spacing: 6) {
+                        ForEach(ManageBacSyncMode.allCases) { mode in
+                            Button {
+                                MacSyncRoute.request(.sync(connection, mode))
+                                onOpenMain()
+                            } label: {
+                                Label(mode.title, systemImage: mode.symbol)
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .glassEffect(.regular.interactive(), in: Capsule())
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                } else {
+                    Button(action: onOpenMain) {
+                        Label("Connect Account", systemImage: "link")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: Capsule())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            } else {
-                Button("Connect Account", systemImage: "link", action: onOpenMain)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
             }
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 if let date = connection?.lastSyncDate {
                     HStack(spacing: 4) {
                         Text("Last Sync")
                         Text(date, format: .dateTime.month().day().hour().minute())
                     }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.black)
                 }
                 Spacer()
                 Button("Quit Planora") { NSApp.terminate(nil) }
                     .buttonStyle(.plain)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black)
                     .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
         .padding(18)
         .frame(width: 342)
         .background {
-            let dark = colorScheme == .dark
-            let tint = dark ? Color.black : Color.white
-            if reduceTransparency {
-                RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous).fill(tint)
-            } else {
-                LinearGradient(stops: dark ? [
-                    .init(color: .black.opacity(0.999), location: 0),
-                    .init(color: .black.opacity(0.996), location: 0.57),
-                    .init(color: .black.opacity(0.92), location: 0.73),
-                    .init(color: .black.opacity(0.58), location: 0.88),
-                    .init(color: .black.opacity(0.18), location: 1)
-                ] : [
-                    .init(color: .white.opacity(0.72), location: 0),
-                    .init(color: .white.opacity(0.64), location: 0.57),
-                    .init(color: .white.opacity(0.43), location: 0.78),
-                    .init(color: .white.opacity(0.12), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-                .mask {
-                    let r = Self.cornerRadius
-                    Image(nsImage: MacMenuGlass.tintMask)
-                        .resizable(capInsets: EdgeInsets(top: r, leading: r, bottom: r, trailing: r))
-                }
-            }
+            PlanoraSiriObsidianVeil()
         }
+        .preferredColorScheme(.dark)
         .onReceive(NotificationCenter.default.publisher(for: .manageBacConnectionDidChange)) { _ in
             connection = ManageBacConnectionStorage.load()
         }
@@ -184,47 +156,37 @@ struct MacMenuBarView: View {
     private var headerControls: some View {
         let askAI = AILocalized.text("Ask AI", "问问 AI")
         let openPlanora = String(localized: "Open Planora")
-        return HStack(spacing: 0) {
-            Button(action: onAskAI) {
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles").accessibilityHidden(true)
-                    Text(verbatim: "AI")
+        return GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Button(action: onAskAI) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sparkles").accessibilityHidden(true)
+                        Text(verbatim: "AI")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 11)
+                    .frame(height: 30)
+                    .contentShape(Capsule())
                 }
-                .font(.subheadline.weight(.semibold))
-                .frame(width: 52, height: 28)
-            }
-            .buttonStyle(MacMenuHeaderControlStyle())
-            .help(askAI)
-            .accessibilityLabel(askAI)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .help(askAI)
+                .accessibilityLabel(askAI)
 
-            Rectangle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: 1, height: 12)
-                .accessibilityHidden(true)
-
-            Button(action: onOpenMain) {
-                Image(systemName: "macwindow")
-                    .font(.subheadline.weight(.medium))
-                    .frame(width: 34, height: 28)
+                Button(action: onOpenMain) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .help(openPlanora)
+                .accessibilityLabel(openPlanora)
             }
-            .buttonStyle(MacMenuHeaderControlStyle())
-            .help(openPlanora)
-            .accessibilityLabel(openPlanora)
         }
-        .padding(2)
-        .background(Color.primary.opacity(reduceTransparency ? 0.12 : 0.055), in: Capsule())
-    }
-}
-
-private struct MacMenuHeaderControlStyle: ButtonStyle {
-    @State private var hovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(.primary)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.16 : (hovered ? 0.08 : 0)), in: Capsule())
-            .contentShape(Capsule())
-            .onHover { hovered = $0 }
     }
 }
 
@@ -237,9 +199,9 @@ private struct MacMenuTaskRow: View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(task.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(task.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
                     Text(PlanoraFormat.subjectDisplayName(task.subject))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption).foregroundStyle(Color.white.opacity(0.62)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 3) {
@@ -252,17 +214,17 @@ private struct MacMenuTaskRow: View {
                     }
                     if task.hasDeadline, let deadline = task.deadline {
                         Text(deadline, format: .dateTime.month(.defaultDigits).day().hour().minute())
-                            .foregroundStyle(deadline < Date() ? Color.planoraAmber : Color.secondary)
+                            .foregroundStyle(deadline < Date() ? Color.planoraAmber : Color.white.opacity(0.62))
                             .monospacedDigit()
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.62))
                 .multilineTextAlignment(.trailing)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
-            .background(Color.primary.opacity(hovered ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7))
+            .background(Color.white.opacity(hovered ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -287,6 +249,7 @@ final class MacMenuBarController: NSObject {
     private var globalMouseMonitor: Any?
     private(set) var status: NSStatusItem?
     private(set) var chat: NSPanel?
+    private var compactChatFrame: NSRect?
     private var openMainAction: (() -> Void)?
     var menuIsOpen: Bool { menu?.isVisible == true }
 
@@ -340,24 +303,17 @@ final class MacMenuBarController: NSObject {
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = false
+        panel.hasShadow = true
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.level = .popUpMenu
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.dismiss = { [weak self] in self?.closeMenu() }
-        let glass = NSVisualEffectView()
-        glass.blendingMode = .behindWindow
-        glass.material = .popover
-        glass.state = .active
-        glass.wantsLayer = true
-        glass.maskImage = MacMenuGlass.blurMask
-        glass.layer?.cornerRadius = MacMenuBarView.cornerRadius
-        glass.layer?.cornerCurve = .continuous
-        glass.layer?.masksToBounds = true
+        let glass = PlanoraSiriGlassMetrics.makeGlassView(cornerRadius: MacMenuBarView.cornerRadius)
         content.frame = glass.bounds
         content.autoresizingMask = [.width, .height]
-        glass.addSubview(content)
+        glass.contentView = content
         panel.contentView = glass
         menu = panel
         menuAnchor = anchor
@@ -421,32 +377,91 @@ final class MacMenuBarController: NSObject {
         }
         let left = min(max((buttonFrame?.midX ?? available.maxX) - width / 2, available.minX + 16),
                        available.maxX - width - 16)
-        let window = NSPanel(contentRect: NSRect(x: left, y: available.maxY - height - 12,
-                                                width: width, height: height),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+        let window = MacMenuGlassPanel(contentRect: NSRect(x: left, y: available.maxY - height - 12,
+                                                          width: width, height: height),
+            styleMask: [.borderless, .resizable, .nonactivatingPanel],
             backing: .buffered, defer: false)
         window.title = IntelligenceSettingsView.title("Ask AI", "问问 AI")
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
         window.isFloatingPanel = true
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        window.standardWindowButton(.closeButton)?.isHidden = true
-        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        window.standardWindowButton(.zoomButton)?.isHidden = true
+        window.dismiss = { [weak window] in window?.close() }
         let frame = window.frame
-        let host = NSHostingView(rootView: IntelligenceChatView(userName: userName, onClose: { [weak window] in
-            window?.close()
-        }).padding(.top, 14).modelContainer(container))
+        compactChatFrame = frame
+        let expandState = FloatingChatWindowState()
+        let host = NSHostingView(rootView: FloatingChatRootView(
+            userName: userName,
+            expandState: expandState,
+            onToggleExpand: { [weak self, weak window] in
+                self?.toggleExpandChatWindow(window: window, state: expandState)
+            },
+            onOpenMain: { [weak self, weak window] in
+                window?.close()
+                self?.reopenMainWindow()
+            },
+            onClose: { [weak window] in
+                window?.close()
+            }
+        ).modelContainer(container))
         host.sizingOptions = []
-        window.contentView = host
+        let glass = PlanoraSiriGlassMetrics.makeGlassView(cornerRadius: PlanoraSiriGlassMetrics.floatingCornerRadius)
+        host.frame = glass.bounds
+        host.autoresizingMask = [.width, .height]
+        glass.contentView = host
+        window.contentView = glass
         window.contentMinSize = NSSize(width: min(width, 350), height: min(height, 410))
         window.setFrame(frame, display: false)
         chat = window
         NSRunningApplication.current.activate(options: [.activateAllWindows])
         window.makeKeyAndOrderFront(nil)
+    }
+
+    private func toggleExpandChatWindow(window: NSPanel?, state: FloatingChatWindowState) {
+        guard let window else { return }
+        let screen = window.screen ?? NSScreen.main ?? NSScreen.screens.first
+        let available = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        if state.isExpanded {
+            let fallback = NSRect(x: available.midX - 228, y: available.midY - 300, width: 456, height: 600)
+            let saved = compactChatFrame ?? fallback
+            let clamped = NSRect(
+                x: min(max(saved.minX, available.minX + 12), max(available.minX + 12, available.maxX - saved.width - 12)),
+                y: min(max(saved.minY, available.minY + 12), max(available.minY + 12, available.maxY - saved.height - 12)),
+                width: min(saved.width, available.width - 24),
+                height: min(saved.height, available.height - 24)
+            )
+            window.setFrame(clamped, display: true, animate: true)
+            state.isExpanded = false
+        } else {
+            guard available.width > 80, available.height > 80 else { return }
+            compactChatFrame = window.frame
+            let expanded = available.insetBy(dx: 16, dy: 16)
+            window.setFrame(expanded, display: true, animate: true)
+            state.isExpanded = true
+        }
+    }
+
+    private struct FloatingChatRootView: View {
+        let userName: String
+        var expandState: FloatingChatWindowState
+        let onToggleExpand: () -> Void
+        let onOpenMain: () -> Void
+        let onClose: () -> Void
+
+        var body: some View {
+            IntelligenceChatView(
+                userName: userName,
+                isFloatingExpanded: expandState.isExpanded,
+                onToggleExpand: onToggleExpand,
+                onOpenMain: onOpenMain,
+                onClose: onClose
+            )
+        }
     }
 
     func remove() {
@@ -470,6 +485,11 @@ struct MacMenuBarInstaller: View {
                 MacMenuBarController.shared.install(store: store, container: context.container) { openWindow(id: "main") }
             }
     }
+}
+
+@MainActor @Observable
+fileprivate final class FloatingChatWindowState {
+    var isExpanded = false
 }
 
 @MainActor

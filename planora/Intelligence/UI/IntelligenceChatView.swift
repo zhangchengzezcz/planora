@@ -24,7 +24,10 @@ struct IntelligenceChatView: View {
     var userName: String
     var workspaceDrawerToggle: (() -> Void)?
     var isDrawerExpanded = false
+    var isFloatingExpanded = false
     var onSwitchToPlanning: (() -> Void)?
+    var onToggleExpand: (() -> Void)?
+    var onOpenMain: (() -> Void)?
     var onClose: (() -> Void)?
     @Query private var tasks: [PlanoraTask]
     @State private var session: AIChatSession
@@ -32,12 +35,21 @@ struct IntelligenceChatView: View {
     @State private var backendStore = AIBackendStore.shared
     @State private var draft = ""
     @State private var showsHistory = false
+    @State private var showsFloatingSidebar = false
+    @State private var showsAccountPopover = false
+    @State private var drawerSearch = ""
+    @State private var showsDrawerSearch = false
+    @State private var hoveredDrawerThreadID: UUID?
+    @State private var hoveredAvatar = false
     @State private var renamingThread: AIChatThread?
     @State private var renameDraft = ""
     @State private var showsModels = false
+    @State private var showsWebSearchPopover = false
+    @State private var showsModelPickerPopover = false
+    @State private var showsConversationActionsPopover = false
     @State private var showsContextModePopover = false
     @AppStorage(AIChatContextMode.storageKey) private var contextModeRaw = AIChatContextMode.automatic.rawValue
-    @AppStorage(AIWebSearchSettings.enabledKey) private var webSearchEnabled = false
+    @AppStorage(AIWebSearchMode.storageKey) private var webSearchModeRaw = AIWebSearchMode.automatic.rawValue
     @State private var importKind: ImportKind?
     @State private var isExtractingAttachment = false
     @State private var attachment: ExtractedAttachment?
@@ -57,7 +69,7 @@ struct IntelligenceChatView: View {
     private var replying: Bool { session.replyingTo != nil && session.replyingTo == session.currentID }
     private var activeModel: InstalledAIModel? { manager.modelForRequest(needsEnhancedUnderstanding: true) }
     private var allIncompleteTasks: [AIPlanningTask] {
-        AIPlanningSnapshot.tasks(tasks)
+        AIPlanningSnapshot.tasks(tasks, includeNotes: true)
             .sorted { ($0.deadline ?? $0.plannedDate ?? .distantFuture) < ($1.deadline ?? $1.plannedDate ?? .distantFuture) }
     }
     private var researchCandidateTasks: [AIPlanningTask] {
@@ -67,24 +79,43 @@ struct IntelligenceChatView: View {
 
     init(
         userName: String = "",
-        session: AIChatSession = .shared,
+        session: AIChatSession? = nil,
         workspaceDrawerToggle: (() -> Void)? = nil,
         isDrawerExpanded: Bool = false,
+        isFloatingExpanded: Bool = false,
         onSwitchToPlanning: (() -> Void)? = nil,
+        onToggleExpand: (() -> Void)? = nil,
+        onOpenMain: (() -> Void)? = nil,
         onClose: (() -> Void)? = nil
     ) {
         self.userName = userName
         self.workspaceDrawerToggle = workspaceDrawerToggle
         self.isDrawerExpanded = isDrawerExpanded
+        self.isFloatingExpanded = isFloatingExpanded
         self.onSwitchToPlanning = onSwitchToPlanning
+        self.onToggleExpand = onToggleExpand
+        self.onOpenMain = onOpenMain
         self.onClose = onClose
-        _session = State(initialValue: session)
+        _session = State(initialValue: session ?? .shared)
     }
 
     var body: some View {
         chatMainPane
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay {
+            if onClose != nil, showsFloatingSidebar {
+                floatingSidebarOverlay
+            }
+        }
+        .animation(.snappy(duration: 0.24), value: showsFloatingSidebar)
+        .background {
+            if onClose != nil {
+                PlanoraSiriObsidianVeil().ignoresSafeArea()
+            } else {
+                Color.clear
+            }
+        }
+        .preferredColorScheme(.dark)
         .task {
             await session.load()
             if manager.installedModels.isEmpty { await manager.refreshModels() }
@@ -118,7 +149,7 @@ struct IntelligenceChatView: View {
     private var chatMainPane: some View {
         VStack(spacing: 0) {
             chatHeader
-            Divider().opacity(0.45)
+            Divider().overlay(Color.white.opacity(0.10))
 
             Group {
                 if messages.isEmpty && !replying {
@@ -135,7 +166,7 @@ struct IntelligenceChatView: View {
                                 HStack(spacing: 8) {
                                     ForEach(researchCandidateTasks.prefix(3)) { item in
                                         Button {
-                                            session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+                                            session.researchTask(researchRequest(for: item))
                                         } label: {
                                             HStack(spacing: 5) {
                                                 Image(systemName: "globe")
@@ -147,10 +178,9 @@ struct IntelligenceChatView: View {
                                             }
                                             .padding(.horizontal, 11)
                                             .padding(.vertical, 6)
-                                            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045),
-                                                        in: Capsule())
                                         }
                                         .buttonStyle(.plain)
+                                        .glassEffect(.regular.interactive(), in: Capsule())
                                         .disabled(!session.ready || replying)
                                         .help(t("Search public study resources for this task", "为该任务检索公开学习资料（不发送私密备注）"))
                                     }
@@ -167,16 +197,18 @@ struct IntelligenceChatView: View {
                             LazyVStack(alignment: .leading, spacing: 18) {
                                 ForEach(messages) { message in bubble(message) }
                                 if replying {
-                                    if session.partial.isEmpty {
+                                    if session.partial.isEmpty && session.partialReasoning.isEmpty {
                                         HStack(spacing: 8) {
                                             ProgressView().controlSize(.small)
-                                            Text(session.searchingWeb
-                                                 ? t("Searching public study sources…", "正在联网检索公开资料…")
-                                                 : t("Preparing reply…", "正在准备回复…"))
+                                            Text(streamingStatusLabel)
                                                 .foregroundStyle(.secondary)
                                         }
                                     } else {
-                                        bubble(.init(role: .assistant, text: session.partial))
+                                        bubble(.init(
+                                            role: .assistant,
+                                            text: session.partial,
+                                            reasoning: session.partialReasoning.isEmpty ? nil : session.partialReasoning
+                                        ))
                                     }
                                 }
                                 Color.clear.frame(height: 1).id("chat-bottom")
@@ -186,6 +218,7 @@ struct IntelligenceChatView: View {
                         .defaultScrollAnchor(.bottom, for: .initialOffset)
                         .onChange(of: messages.count) { scroll.scrollTo("chat-bottom", anchor: .bottom) }
                         .onChange(of: session.partial) { if replying { scroll.scrollTo("chat-bottom", anchor: .bottom) } }
+                        .onChange(of: session.partialReasoning) { if replying { scroll.scrollTo("chat-bottom", anchor: .bottom) } }
                         .onChange(of: session.currentID) { scroll.scrollTo("chat-bottom", anchor: .bottom) }
                     }
                 }
@@ -223,78 +256,121 @@ struct IntelligenceChatView: View {
             if let workspaceDrawerToggle {
                 Button(action: workspaceDrawerToggle) {
                     Image(systemName: "sidebar.left")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
                 .help(isDrawerExpanded ? t("Hide AI Sidebar", "隐藏 AI 侧栏") : t("Show AI Sidebar", "显示 AI 侧栏"))
                 .accessibilityLabel(isDrawerExpanded ? t("Hide AI Sidebar", "隐藏 AI 侧栏") : t("Show AI Sidebar", "显示 AI 侧栏"))
             } else {
-                Button { showsHistory.toggle() } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Capsule().frame(width: 17, height: 2)
-                        Capsule().frame(width: 11, height: 2)
-                    }.frame(width: 30, height: 30).contentShape(Rectangle())
+                Button {
+                    if onClose != nil {
+                        withAnimation(.snappy(duration: 0.24)) {
+                            showsFloatingSidebar.toggle()
+                        }
+                    } else {
+                        showsHistory.toggle()
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 3.5) {
+                        Capsule().frame(width: 14, height: 1.8)
+                        Capsule().frame(width: 9, height: 1.8)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
                 .help(t("Conversations", "聊天记录"))
                 .accessibilityLabel(t("Conversations", "聊天记录"))
                 .popover(isPresented: $showsHistory, arrowEdge: .bottom) { history }
             }
 
-            Text(session.current?.title ?? (workspaceDrawerToggle != nil ? t("New Chat", "新聊天") : t("Study Assistant", "学习助手")))
-                .font(.headline)
-                .lineLimit(1)
-            Spacer()
+            Group {
+                HStack(spacing: 0) {
+                    Text(session.current?.title ?? (workspaceDrawerToggle != nil ? t("New Chat", "新聊天") : t("Study Assistant", "学习助手")))
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+            }
 
             if workspaceDrawerToggle != nil, !isDrawerExpanded, let onSwitchToPlanning {
                 Button(action: onSwitchToPlanning) {
                     Label(t("Smart Schedule", "智能规划"), systemImage: "calendar.badge.clock")
                         .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Capsule())
             }
 
-            if let current = session.current {
-                Menu {
-                    Button(t("Rename…", "重命名…"), systemImage: "pencil") {
-                        renameDraft = current.title ?? ""
-                        renamingThread = current
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    if let current = session.current {
+                        Button {
+                            showsConversationActionsPopover.toggle()
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .help(t("Conversation Actions", "对话操作"))
+                        .accessibilityLabel(t("Conversation Actions", "对话操作"))
+                        .popover(isPresented: $showsConversationActionsPopover, arrowEdge: .bottom) {
+                            conversationActionsPopover(for: current)
+                        }
                     }
-                    Button(t("New Chat", "新聊天"), systemImage: "square.and.pencil") {
-                        session.select(nil)
-                        editorFocusToken += 1
-                    }
-                    Divider()
-                    Button(t("Delete Conversation", "删除当前对话"), systemImage: "trash", role: .destructive) {
-                        session.delete(current.id)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(t("Conversation Actions", "对话操作"))
-                .accessibilityLabel(t("Conversation Actions", "对话操作"))
-            }
 
-            if let onClose {
-                ProfileAvatarView(name: userName, size: 24).accessibilityHidden(true)
-                Button(action: onClose) { Image(systemName: "xmark").frame(width: 26, height: 30) }
-                    .buttonStyle(.plain).help(t("Close", "关闭"))
-                    .accessibilityLabel(t("Close", "关闭"))
-                    .keyboardShortcut(.cancelAction)
+                    if let onClose {
+                        Button {
+                            showsAccountPopover.toggle()
+                        } label: {
+                            ProfileAvatarView(name: userName, size: 28)
+                                .frame(width: 30, height: 30)
+                                .contentShape(Circle())
+                                .scaleEffect(hoveredAvatar ? 1.06 : 1.0)
+                                .animation(.snappy(duration: 0.16), value: hoveredAvatar)
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .onHover { hoveredAvatar = $0 }
+                        .help(t("Account & Settings", "账号与设置"))
+                        .accessibilityLabel(t("Account", "账号"))
+                        .popover(isPresented: $showsAccountPopover, arrowEdge: .bottom) {
+                            accountPopover
+                        }
+
+                        Button(action: onClose) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .help(t("Close", "关闭"))
+                        .accessibilityLabel(t("Close", "关闭"))
+                        .keyboardShortcut(.cancelAction)
+                    }
+                }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     // MARK: - Composer (with Vision OCR / File Text Extraction `+` Button)
@@ -421,11 +497,128 @@ struct IntelligenceChatView: View {
         .padding(.bottom, 6)
     }
 
+    private var accountPopover: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 11) {
+                ProfileAvatarView(name: userName, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(userName.isEmpty ? "Planora" : userName)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(activeBackendReady ? Color.green : Color.orange)
+                            .frame(width: 6, height: 6)
+                        Text("\(modelTitleParts.name) · \(modelTitleParts.tag)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Divider()
+
+            VStack(spacing: 4) {
+                accountPopoverButton(
+                    title: t("New Chat", "新聊天"),
+                    systemImage: "square.and.pencil"
+                ) {
+                    showsAccountPopover = false
+                    session.select(nil)
+                    attachment = nil
+                    editorFocusToken += 1
+                }
+
+                accountPopoverButton(
+                    title: t("Models & API Settings…", "模型与 API 设置…"),
+                    systemImage: "slider.horizontal.3"
+                ) {
+                    showsAccountPopover = false
+                    showsModels = true
+                }
+
+                if let onOpenMain {
+                    accountPopoverButton(
+                        title: t("Open Main Window", "打开 Planora 主窗口"),
+                        systemImage: "macwindow"
+                    ) {
+                        showsAccountPopover = false
+                        onOpenMain()
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 248)
+    }
+
+    private func accountPopoverButton(title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func conversationActionsPopover(for current: AIChatThread) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            accountPopoverButton(title: t("Rename…", "重命名…"), systemImage: "pencil") {
+                showsConversationActionsPopover = false
+                renameDraft = current.title ?? ""
+                renamingThread = current
+            }
+            accountPopoverButton(title: t("New Chat", "新聊天"), systemImage: "square.and.pencil") {
+                showsConversationActionsPopover = false
+                session.select(nil)
+                editorFocusToken += 1
+            }
+            Divider().padding(.vertical, 2)
+            Button {
+                showsConversationActionsPopover = false
+                session.delete(current.id)
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 18)
+                    Text(t("Delete Conversation", "删除当前对话"))
+                        .font(.system(size: 13, weight: .medium))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.red)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(10)
+        .frame(width: 196)
+    }
+
     private var composerBottomBar: some View {
         HStack(spacing: 8) {
             attachOCRButton
-            webSearchToggleButton
-            modelPickerButton
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    webSearchToggleButton
+                    modelPickerButton
+                }
+            }
             Spacer(minLength: 4)
             if composerWidth >= 560 {
                 telemetryPill
@@ -440,39 +633,126 @@ struct IntelligenceChatView: View {
         .padding(.bottom, 10)
     }
 
+    private var webSearchMode: AIWebSearchMode {
+        AIWebSearchMode(rawValue: webSearchModeRaw) ?? .automatic
+    }
+
+    private var streamingStatusLabel: String {
+        if session.searchingWeb {
+            if let q = session.activeSearchQuery, !q.isEmpty {
+                return t("Searching \"\(q)\"…", "正在联网搜索「\(q)」…")
+            }
+            return t("Searching public study sources…", "正在联网检索公开资料…")
+        }
+        return t("Preparing reply…", "正在准备回复…")
+    }
+
+    private func researchRequest(for item: AIPlanningTask) -> AIResearchRequest {
+        let contextJSON = AIContextBuilder.fullTasksJSON(
+            tasks: [item],
+            now: Date(),
+            calendar: .current,
+            maxBytes: backendStore.activeExternalProfile != nil ? 12_000 : 2_000
+        )
+        return .init(title: item.title, subject: item.subject, type: item.type, taskContext: contextJSON)
+    }
+
     private var webSearchToggleButton: some View {
-        let isDark = colorScheme == .dark
+        let active = webSearchMode != .off
         return Button {
-            webSearchEnabled.toggle()
+            showsWebSearchPopover.toggle()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "globe")
-                    .font(.system(size: 12.5, weight: .medium))
+                Image(systemName: webSearchMode == .automatic ? "sparkle.magnifyingglass" : "globe")
+                    .font(.system(size: 12))
                 if composerWidth >= 360 {
-                    Text(t("Web", "联网"))
+                    Text(webSearchMode.title)
                         .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
                 }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.75)
             }
-            .foregroundStyle(webSearchEnabled ? Color.accentColor : Color.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                Capsule().fill(webSearchEnabled ? Color.accentColor.opacity(isDark ? 0.22 : 0.13) : Color.clear)
-            )
-            .overlay {
-                Capsule()
-                    .strokeBorder(webSearchEnabled ? Color.accentColor.opacity(0.35) : Color.primary.opacity(isDark ? 0.14 : 0.09), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .foregroundStyle(active ? Color.accentColor : Color.primary.opacity(0.84))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5.5)
+            .frame(minHeight: 28)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(webSearchEnabled
-              ? t("Web search enabled: sends sanitized keywords to public reference sources (or use /web).",
-                  "已开启联网搜索：仅发送脱敏查询词检索公开资料（也可输入 /web 单次触发）。")
-              : t("Enable web search (off by default). Sends only sanitized keywords via your configured proxy.",
-                  "开启联网搜索（默认关闭）：仅发送脱敏查询词，自动适配系统与 Clash/Stash 代理。"))
-        .accessibilityLabel(t("Web Search", "联网搜索"))
-        .accessibilityValue(webSearchEnabled ? t("On", "已开启") : t("Off", "已关闭"))
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .help(webSearchMode.subtitle)
+        .accessibilityLabel(t("Web Search Mode", "联网搜索模式"))
+        .accessibilityValue(webSearchMode.title)
+        .popover(isPresented: $showsWebSearchPopover, arrowEdge: .top) {
+            webSearchPopover
+        }
+    }
+
+    private var webSearchPopover: some View {
+        let isDark = colorScheme == .dark
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(t("Web Search", "联网搜索"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+
+            ForEach(AIWebSearchMode.allCases) { mode in
+                let selected = webSearchMode == mode
+                Button {
+                    webSearchModeRaw = mode.rawValue
+                    showsWebSearchPopover = false
+                } label: {
+                    HStack(alignment: .center, spacing: 11) {
+                        Image(systemName: mode == .automatic ? "sparkle.magnifyingglass" : (mode == .always ? "globe" : "nosign"))
+                            .font(.system(size: 15, weight: .regular))
+                            .foregroundStyle(selected ? .primary : .secondary)
+                            .frame(width: 22, alignment: .center)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(mode.title)
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                if mode == .automatic {
+                                    Text(t("Default", "默认"))
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.primary.opacity(isDark ? 0.12 : 0.07), in: Capsule())
+                                }
+                            }
+                            Text(mode.subtitle)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 6)
+                        if selected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(selected ? Color.primary.opacity(isDark ? 0.10 : 0.055) : .clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .frame(width: 300)
     }
 
     private var attachOCRButton: some View {
@@ -492,7 +772,7 @@ struct IntelligenceChatView: View {
                 Menu(t("Research a Task", "根据任务查找资料"), systemImage: "globe") {
                     ForEach(researchCandidateTasks.prefix(8)) { item in
                         Button(item.subject.isEmpty ? item.title : "\(item.subject) · \(item.title)") {
-                            session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+                            session.researchTask(researchRequest(for: item))
                         }
                     }
                 }
@@ -522,66 +802,211 @@ struct IntelligenceChatView: View {
 
     private var modelPickerButton: some View {
         let parts = modelTitleParts
-        return Menu {
-            Button {
-                backendStore.select(.localMLX)
-            } label: {
-                Label(
-                    activeModel?.manifest.displayName ?? t("Planora Mini (Local MLX)", "Planora Mini（本机 MLX）"),
-                    systemImage: backendStore.activeBackend == .localMLX ? "checkmark" : "cpu"
-                )
-            }
-            Divider()
-            Button {
-                backendStore.refreshAppleAvailability()
-                backendStore.select(.appleSiriLocal)
-            } label: {
-                Label(
-                    AppleFoundationModelEngine.displayName,
-                    systemImage: backendStore.activeBackend == .appleSiriLocal ? "checkmark" : "apple.intelligence"
-                )
-            }
-            if !backendStore.profiles.isEmpty {
-                Divider()
-                ForEach(backendStore.profiles) { profile in
-                    Button {
-                        backendStore.select(.externalAPI(profile.id))
-                    } label: {
-                        Label(
-                            "\(profile.name) · \(profile.preset.modelTitle(profile.requestModelID))",
-                            systemImage: backendStore.activeBackend == .externalAPI(profile.id) ? "checkmark" : "cloud"
-                        )
-                    }
-                }
-            }
-            Divider()
-            Button(t("Import & Manage Models…", "导入与管理模型…"), systemImage: "slider.horizontal.3") {
-                showsModels = true
-            }
+        return Button {
+            showsModelPickerPopover.toggle()
         } label: {
             HStack(spacing: 5) {
                 Text(parts.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.primary.opacity(0.92))
                     .lineLimit(1)
                 if composerWidth >= 360 {
                     Text(parts.tag)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.75)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(Color.primary.opacity(0.84))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5.5)
+            .frame(minHeight: 28)
+            .contentShape(Capsule())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
         .help(t("Switch AI Model or Import API", "切换 AI 模型或导入外部 API"))
+        .popover(isPresented: $showsModelPickerPopover, arrowEdge: .top) {
+            modelPickerPopover
+        }
+    }
+
+    private var modelPickerPopover: some View {
+        let isDark = colorScheme == .dark
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(t("Models & Thinking", "模型与思考模式"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(t("Manage…", "管理…")) {
+                    showsModelPickerPopover = false
+                    showsModels = true
+                }
+                .font(.system(size: 12, weight: .medium))
+                .buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 6) {
+                    modelOptionRow(
+                        title: activeModel?.manifest.displayName ?? t("Planora Mini (Local MLX)", "Planora Mini（本机 MLX）"),
+                        subtitle: activeModel != nil ? t("On-Device MLX", "本机 MLX 推理") : t("Not Installed", "未安装"),
+                        icon: "cpu",
+                        selected: backendStore.activeBackend == .localMLX
+                    ) {
+                        backendStore.select(.localMLX)
+                        showsModelPickerPopover = false
+                    }
+
+                    modelOptionRow(
+                        title: AppleFoundationModelEngine.displayName,
+                        subtitle: AppleFoundationModelEngine.availabilityDescription(backendStore.appleAvailability),
+                        icon: "apple.intelligence",
+                        selected: backendStore.activeBackend == .appleSiriLocal
+                    ) {
+                        backendStore.refreshAppleAvailability()
+                        backendStore.select(.appleSiriLocal)
+                        showsModelPickerPopover = false
+                    }
+
+                    if !backendStore.profiles.isEmpty {
+                        Divider().padding(.vertical, 2)
+                        ForEach(backendStore.profiles) { profile in
+                            let isSelected = backendStore.activeBackend == .externalAPI(profile.id)
+                            let models = profile.preset.suggestedModels
+                            VStack(alignment: .leading, spacing: 8) {
+                                Button {
+                                    backendStore.select(.externalAPI(profile.id))
+                                    if models.isEmpty && !profile.supportsThinking {
+                                        showsModelPickerPopover = false
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "cloud")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(profile.name)
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(.primary)
+                                            Text(profile.preset.modelTitle(profile.requestModelID))
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .foregroundStyle(Color.accentColor)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if !models.isEmpty {
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 6) {
+                                            ForEach(models, id: \.self) { modelID in
+                                                let activeModelChip = isSelected && profile.requestModelID == modelID
+                                                Button {
+                                                    backendStore.updateProfileModel(id: profile.id, modelName: modelID)
+                                                } label: {
+                                                    Text(profile.preset.modelTitle(modelID))
+                                                        .font(.system(size: 11, weight: .medium))
+                                                        .foregroundStyle(activeModelChip ? .white : .primary.opacity(0.85))
+                                                        .padding(.horizontal, 9)
+                                                        .padding(.vertical, 4)
+                                                        .background(
+                                                            Capsule().fill(activeModelChip ? Color.accentColor : Color.primary.opacity(isDark ? 0.12 : 0.08))
+                                                        )
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if profile.supportsThinking {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "brain.head.profile")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                        ForEach(AIExternalThinking.allCases) { effort in
+                                            let activeThinking = isSelected && profile.effectiveThinking == effort
+                                            Button {
+                                                backendStore.updateProfileThinking(id: profile.id, thinking: effort)
+                                            } label: {
+                                                Text(effort.title)
+                                                    .font(.system(size: 11, weight: .medium))
+                                                    .foregroundStyle(activeThinking ? .white : .secondary)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 3.5)
+                                                    .background(
+                                                        Capsule().fill(activeThinking ? Color.accentColor.opacity(0.9) : Color.primary.opacity(isDark ? 0.10 : 0.06))
+                                                    )
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                            }
+                            .padding(10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.primary.opacity(isSelected ? (isDark ? 0.10 : 0.07) : (isDark ? 0.05 : 0.03)))
+                            )
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 320)
+        }
+        .padding(10)
+        .frame(width: 318)
+    }
+
+    private func modelOptionRow(title: String, subtitle: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        let isDark = colorScheme == .dark
+        return Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14))
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(selected ? Color.primary.opacity(isDark ? 0.10 : 0.055) : .clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var contextMode: AIChatContextMode {
@@ -626,12 +1051,14 @@ struct IntelligenceChatView: View {
                     .font(.system(size: 9, weight: .semibold))
                     .opacity(0.75)
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(Color.primary.opacity(0.84))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5.5)
+            .frame(minHeight: 28)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
         .help(t("Task Context & On-Device Mode", "本机对话上下文模式"))
         .popover(isPresented: $showsContextModePopover, arrowEdge: .top) {
             contextModePopover
@@ -979,8 +1406,19 @@ struct IntelligenceChatView: View {
             subjects: snapshot.map(\.subject),
             titles: snapshot.map(\.title)
         )
-        let context = includeTasks ? AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current) : ""
-        session.send(message, tasks: context, webSearch: webSearchEnabled)
+        let budget = backendStore.chatBudget
+        let context: String
+        if includeTasks {
+            if budget.window >= 16_384 || backendStore.activeExternalProfile != nil {
+                let maxContextBytes = min(32_000, max(8_000, budget.totalPromptBytes / 3))
+                context = AIContextBuilder.fullTasksJSON(tasks: snapshot, now: Date(), calendar: .current, maxBytes: maxContextBytes)
+            } else {
+                context = AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current)
+            }
+        } else {
+            context = ""
+        }
+        session.send(message, tasks: context, webSearchMode: webSearchMode)
         draft = ""
         attachment = nil
         attachmentError = nil
@@ -988,7 +1426,8 @@ struct IntelligenceChatView: View {
     }
 
     private func bubble(_ message: AIChatMessage) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        let userBubbleShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return HStack(alignment: .top, spacing: 8) {
             if message.role == .user { Spacer(minLength: 28) }
             if message.role == .assistant {
                 Image(systemName: "sparkles").foregroundStyle(.tint).accessibilityHidden(true)
@@ -997,9 +1436,12 @@ struct IntelligenceChatView: View {
                 AIReplyContent(message: message)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, message.role == .user ? 12 : 0)
+                    .padding(.horizontal, message.role == .user ? 13 : 0)
                     .padding(.vertical, message.role == .user ? 8 : 0)
-                    .background(message.role == .user ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                    .background(
+                        message.role == .user ? Color.white.opacity(0.12) : .clear,
+                        in: userBubbleShape
+                    )
                 if message.role == .assistant, let sources = message.sources, !sources.isEmpty {
                     webSourcesStrip(sources)
                 }
@@ -1085,6 +1527,340 @@ struct IntelligenceChatView: View {
                 }.frame(maxHeight: 300)
             }
         }.padding(12).frame(width: 260)
+    }
+
+    // MARK: - Floating Slide-Over Codex-Style Obsidian Glass Sidebar
+
+    private var drawerQuery: String {
+        drawerSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredDrawerThreads: [AIChatThread] {
+        guard !drawerQuery.isEmpty else { return session.threads }
+        return session.threads.filter { thread in
+            if (thread.title ?? "").lowercased().contains(drawerQuery) { return true }
+            return thread.messages.contains { $0.text.lowercased().contains(drawerQuery) }
+        }
+    }
+
+    private var groupedDrawerSubjects: [(subject: String, items: [AIPlanningTask])] {
+        var order: [String] = []
+        var map: [String: [AIPlanningTask]] = [:]
+        for task in allIncompleteTasks {
+            let label = PlanoraFormat.subjectDisplayName(task.subject)
+            let subjectKey = label.isEmpty ? t("General", "通用任务") : label
+            if !drawerQuery.isEmpty {
+                let matchesSubject = subjectKey.lowercased().contains(drawerQuery)
+                let matchesTitle = task.title.lowercased().contains(drawerQuery)
+                if !matchesSubject && !matchesTitle { continue }
+            }
+            if map[subjectKey] == nil { order.append(subjectKey) }
+            map[subjectKey, default: []].append(task)
+        }
+        return order.prefix(4).compactMap { key in
+            guard let items = map[key], !items.isEmpty else { return nil }
+            return (subject: key, items: Array(items.prefix(4)))
+        }
+    }
+
+    private func dismissFloatingSidebar() {
+        withAnimation(.snappy(duration: 0.24)) {
+            showsFloatingSidebar = false
+        }
+    }
+
+    private var floatingSidebarOverlay: some View {
+        let drawerShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+        return ZStack(alignment: .leading) {
+            Color.black.opacity(0.42)
+                .contentShape(Rectangle())
+                .onTapGesture { dismissFloatingSidebar() }
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    ProfileAvatarView(name: userName, size: 24)
+                    Text(userName.isEmpty ? "Planora" : userName)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            showsDrawerSearch.toggle()
+                            if !showsDrawerSearch { drawerSearch = "" }
+                        }
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(showsDrawerSearch ? .white : Color.white.opacity(0.72))
+                            .frame(width: 26, height: 26)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(t("Search", "搜索"))
+
+                    Button {
+                        dismissFloatingSidebar()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.72))
+                            .frame(width: 26, height: 26)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(t("Close Sidebar", "关闭侧栏"))
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+                if showsDrawerSearch {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                        TextField(t("Search subjects or chats…", "搜索学科或对话…"), text: $drawerSearch)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.white)
+                        if !drawerSearch.isEmpty {
+                            Button { drawerSearch = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.white.opacity(0.55))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                }
+
+                Button {
+                    session.select(nil)
+                    attachment = nil
+                    editorFocusToken += 1
+                    dismissFloatingSidebar()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 13.5, weight: .medium))
+                        Text(t("New Chat", "新聊天"))
+                            .font(.system(size: 13.5, weight: .medium))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(session.currentID == nil ? Color.white.opacity(0.11) : .clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        let subjects = groupedDrawerSubjects
+                        if !subjects.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(t("Projects", "项目"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color.white.opacity(0.52))
+                                    .padding(.horizontal, 12)
+
+                                ForEach(subjects, id: \.subject) { group in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 7) {
+                                            Image(systemName: "folder")
+                                                .font(.system(size: 12.5, weight: .medium))
+                                                .foregroundStyle(Color.white.opacity(0.74))
+                                            Text(group.subject)
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(.white)
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 3)
+
+                                        ForEach(group.items) { task in
+                                            Button {
+                                                session.researchTask(researchRequest(for: task))
+                                                dismissFloatingSidebar()
+                                            } label: {
+                                                Text(task.title)
+                                                    .font(.system(size: 12.5))
+                                                    .foregroundStyle(Color.white.opacity(0.84))
+                                                    .lineLimit(1)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                    .padding(.leading, 32)
+                                                    .padding(.trailing, 10)
+                                                    .padding(.vertical, 4)
+                                                    .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t("Recent", "最近"))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.white.opacity(0.52))
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 2)
+
+                            if filteredDrawerThreads.isEmpty {
+                                Text(drawerQuery.isEmpty ? t("No conversations yet", "暂无历史对话") : t("No matching chats", "未找到相关对话"))
+                                    .font(.caption)
+                                    .foregroundStyle(Color.white.opacity(0.48))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                            } else {
+                                ForEach(filteredDrawerThreads) { thread in
+                                    drawerThreadItem(thread)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+
+                Divider().overlay(Color.white.opacity(0.10))
+
+                HStack(spacing: 8) {
+                    Button {
+                        dismissFloatingSidebar()
+                        showsModels = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(activeBackendReady ? Color.green : Color.orange)
+                                .frame(width: 7, height: 7)
+                            Text(modelTitleParts.name)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+
+                    Spacer(minLength: 4)
+
+                    if let onToggleExpand {
+                        Button {
+                            onToggleExpand()
+                        } label: {
+                            Image(systemName: isFloatingExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .help(isFloatingExpanded ? t("Restore Window Size", "恢复浮窗大小") : t("Expand Floating Window", "全屏展开浮窗"))
+                        .accessibilityLabel(isFloatingExpanded ? t("Restore Window Size", "恢复浮窗大小") : t("Expand Floating Window", "全屏展开浮窗"))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            }
+            .frame(width: 274)
+            .frame(maxHeight: .infinity)
+            .background {
+                ZStack {
+                    if !reduceTransparency {
+                        PlanoraSiriGlassBackdrop(cornerRadius: 22)
+                    }
+                    PlanoraSiriObsidianVeil()
+                }
+            }
+            .clipShape(drawerShape)
+            .padding(8)
+            .transition(.move(edge: .leading).combined(with: .opacity))
+        }
+    }
+
+    private func drawerThreadItem(_ thread: AIChatThread) -> some View {
+        let isSelected = session.currentID == thread.id
+        let isHovered = hoveredDrawerThreadID == thread.id
+        let isGenerating = session.replyingTo == thread.id
+
+        return HStack(spacing: 6) {
+            Button {
+                session.select(thread.id)
+                dismissFloatingSidebar()
+            } label: {
+                Text(thread.title ?? t("New Chat", "新聊天"))
+                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? .white : Color.white.opacity(0.84))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isGenerating {
+                ProgressView()
+                    .controlSize(.mini)
+            } else if isHovered {
+                Menu {
+                    Button(t("Rename…", "重命名…"), systemImage: "pencil") {
+                        renameDraft = thread.title ?? ""
+                        renamingThread = thread
+                    }
+                    Divider()
+                    Button(t("Delete Conversation", "删除对话"), systemImage: "trash", role: .destructive) {
+                        session.delete(thread.id)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6.5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isSelected ? Color.white.opacity(0.11) : (isHovered ? Color.white.opacity(0.06) : .clear))
+        )
+        .padding(.horizontal, 6)
+        .onHover { hovering in
+            if hovering { hoveredDrawerThreadID = thread.id }
+            else if hoveredDrawerThreadID == thread.id { hoveredDrawerThreadID = nil }
+        }
+        .contextMenu {
+            Button(t("Rename…", "重命名…"), systemImage: "pencil") {
+                renameDraft = thread.title ?? ""
+                renamingThread = thread
+            }
+            Divider()
+            Button(t("Delete Conversation", "删除对话"), systemImage: "trash", role: .destructive) {
+                session.delete(thread.id)
+            }
+        }
     }
 }
 

@@ -8,8 +8,34 @@ nonisolated struct AIWebSource: Codable, Identifiable, Equatable, Hashable, Send
     let provider: String
 }
 
+nonisolated enum AIWebSearchMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case off
+    case automatic
+    case always
+
+    var id: String { rawValue }
+    static let storageKey = "planora.aiChat.webSearchMode"
+
+    var title: String {
+        switch self {
+        case .off: AILocalized.text("Off", "关闭联网")
+        case .automatic: AILocalized.text("Auto Search", "智能联网")
+        case .always: AILocalized.text("Always Search", "始终联网")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .off: AILocalized.text("Only use /web to trigger search manually.", "默认不联网，仅输入 /web 时单次检索。")
+        case .automatic: AILocalized.text("Model decides if live web info is needed and picks keywords.", "由模型自主判断是否需要联网，并自动提炼搜索关键词。")
+        case .always: AILocalized.text("Search public study sources on every message.", "每次提问都检索公开参考资料。")
+        }
+    }
+}
+
 nonisolated enum AIWebSearchSettings {
     static let enabledKey = "planora.aiChat.webSearchEnabled"
+    static let modeKey = AIWebSearchMode.storageKey
     static let tavilyAPIKey = "planora.aiWebSearch.tavilyAPIKey"
     static let braveAPIKey = "planora.aiWebSearch.braveAPIKey"
     static let googleAPIKey = "planora.aiWebSearch.googleAPIKey"
@@ -18,6 +44,13 @@ nonisolated enum AIWebSearchSettings {
     static func trimmedKey(_ key: String, defaults: UserDefaults = .standard) -> String? {
         let value = (defaults.string(forKey: key) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
+    }
+
+    static func resolvedMode(defaults: UserDefaults = .standard) -> AIWebSearchMode {
+        if let raw = defaults.string(forKey: modeKey), let mode = AIWebSearchMode(rawValue: raw) {
+            return mode
+        }
+        return defaults.bool(forKey: enabledKey) ? .always : .automatic
     }
 }
 
@@ -84,6 +117,70 @@ nonisolated enum AIWebSearchQueryBuilder {
         return sanitize(combined)
     }
 
+    /// Removes conversational filler phrases so search engines receive crisp topic keywords.
+    static func cleanConversationalQuery(_ raw: String) -> String {
+        var text = sanitize(raw)
+        let chineseFillers = [
+            "请帮我查一下", "请帮我搜一下", "请帮我查", "请帮我", "帮我查一下", "帮我搜一下", "帮我找一下",
+            "我想了解一下", "我想知道", "请你告诉我", "能不能告诉我", "能告诉我", "请问一下", "请问",
+            "什么是", "介绍一下", "解释一下", "总结一下", "分析一下", "比较一下",
+            "联网搜索", "上网查一下", "上网查", "网上查一下", "网上查", "搜一下", "查一下",
+            "是什么", "是什么意思", "有什么区别", "怎么理解", "有哪些", "吗？", "吗?", "呢？", "呢?"
+        ]
+        for phrase in chineseFillers {
+            text = text.replacingOccurrences(of: phrase, with: " ")
+        }
+        let englishPattern = #"(?i)\b(please|can you|could you|would you|tell me about|explain|search for|look up|find out|what is|what are|who is|how does|how to|why does|why is)\b"#
+        text = text.replacingOccurrences(of: englishPattern, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"[？?！!。，“”"'\(\)（）【】]+"#, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? sanitize(raw) : cleaned
+    }
+
+    /// Tokenizes Latin words and CJK unigrams/bigrams for web-result relevance scoring.
+    static func queryTokens(for query: String) -> [String] {
+        let lower = query.lowercased()
+        let stopWords: Set<String> = [
+            "the", "and", "for", "with", "from", "into", "that", "this", "what", "when", "where",
+            "which", "about", "how", "why", "are", "was", "were", "have", "has", "will", "can", "you"
+        ]
+        var tokens: [String] = []
+        var latin = ""
+        var cjkChars: [Character] = []
+
+        func flushLatin() {
+            if latin.count >= 2, !stopWords.contains(latin) { tokens.append(latin) }
+            latin = ""
+        }
+        func flushCJK() {
+            if cjkChars.count >= 2 {
+                for i in 0..<(cjkChars.count - 1) {
+                    tokens.append(String([cjkChars[i], cjkChars[i + 1]]))
+                }
+            } else if cjkChars.count == 1 {
+                tokens.append(String(cjkChars[0]))
+            }
+            cjkChars.removeAll()
+        }
+
+        for ch in lower {
+            if ch.isASCII && (ch.isLetter || ch.isNumber) {
+                flushCJK()
+                latin.append(ch)
+            } else if ch.unicodeScalars.allSatisfy({ (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }) {
+                flushLatin()
+                cjkChars.append(ch)
+            } else {
+                flushLatin()
+                flushCJK()
+            }
+        }
+        flushLatin()
+        flushCJK()
+        return Array(Set(tokens))
+    }
+
     static func promptForTaskResearch(title: String, subject: String, type: String = "") -> String {
         let isChinese = containsCJK(title) || containsCJK(subject)
             || PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh"
@@ -110,7 +207,7 @@ actor AIWebSearchService {
     static let shared = AIWebSearchService()
 
     func search(query rawQuery: String, defaults: UserDefaults = .standard) async -> AIWebSearchOutcome {
-        let query = AIWebSearchQueryBuilder.sanitize(rawQuery)
+        let query = AIWebSearchQueryBuilder.cleanConversationalQuery(rawQuery)
         guard !query.isEmpty else {
             return AIWebSearchOutcome(query: "", sources: [], failedNetwork: false)
         }
@@ -166,7 +263,7 @@ actor AIWebSearchService {
             return (collected, ok)
         }
 
-        let ranked = Self.deduplicateAndRank(sources, preferChinese: isCJK, limit: 4)
+        let ranked = Self.deduplicateAndRank(sources, preferChinese: isCJK, limit: 4, query: query)
         return AIWebSearchOutcome(query: query, sources: ranked, failedNetwork: !anySucceeded && ranked.isEmpty)
     }
 
@@ -600,38 +697,87 @@ actor AIWebSearchService {
         return positioned.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " ")
     }
 
-    nonisolated static func deduplicateAndRank(_ sources: [AIWebSource], preferChinese: Bool, limit: Int) -> [AIWebSource] {
+    nonisolated static func deduplicateAndRank(
+        _ sources: [AIWebSource],
+        preferChinese: Bool,
+        limit: Int,
+        query: String = ""
+    ) -> [AIWebSource] {
         var seen = Set<String>()
+        var seenTitles = Set<String>()
         var unique: [AIWebSource] = []
         for item in sources {
+            let trimmedSnippet = item.snippet.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmedSnippet.count >= 8, !isNoisyResult(item) else { continue }
             let key = item.url.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if seen.insert(key).inserted {
+            let titleKey = item.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            if seen.insert(key).inserted && seenTitles.insert(titleKey).inserted {
                 unique.append(item)
             }
         }
-        let sorted = unique.sorted { lhs, rhs in
-            score(lhs, preferChinese: preferChinese) > score(rhs, preferChinese: preferChinese)
+        let tokens = AIWebSearchQueryBuilder.queryTokens(for: query)
+        let scored = unique.map { source -> (source: AIWebSource, points: Int, matchCount: Int) in
+            let matchCount = overlapCount(source: source, tokens: tokens)
+            let pts = score(source, preferChinese: preferChinese, matchCount: matchCount)
+            return (source, pts, matchCount)
         }
-        return Array(sorted.prefix(limit))
+        let hasRelevantMatch = !tokens.isEmpty && scored.contains { $0.matchCount > 0 }
+        let filtered = hasRelevantMatch ? scored.filter { $0.matchCount > 0 } : scored
+        let sorted = filtered.sorted { $0.points > $1.points }
+        return Array(sorted.prefix(limit).map(\.source))
     }
 
-    private nonisolated static func score(_ source: AIWebSource, preferChinese: Bool) -> Int {
-        var points = min(200, source.snippet.count)
+    private nonisolated static func overlapCount(source: AIWebSource, tokens: [String]) -> Int {
+        guard !tokens.isEmpty else { return 0 }
+        let haystack = (source.title + " " + source.snippet).lowercased()
+        var matches = 0
+        for token in tokens where haystack.contains(token) {
+            matches += 1
+        }
+        return matches
+    }
+
+    private nonisolated static func isNoisyResult(_ source: AIWebSource) -> Bool {
+        let lowerTitle = source.title.lowercased()
+        let lowerSnippet = source.snippet.lowercased()
+        let lowerURL = source.url.lowercased()
+        let spamSignals = ["sign in", "log in", "enable javascript", "403 forbidden", "404 not found", "access denied", "captcha", "请开启javascript", "登录后查看"]
+        if spamSignals.contains(where: { lowerSnippet.contains($0) || lowerTitle.contains($0) }) {
+            return true
+        }
+        if lowerURL.contains("/login") || lowerURL.contains("/signup") || lowerURL.contains("/tag/") {
+            return true
+        }
+        return false
+    }
+
+    private nonisolated static func score(_ source: AIWebSource, preferChinese: Bool, matchCount: Int = 0) -> Int {
+        var points = min(140, source.snippet.count / 2)
+        points += matchCount * 220
+
+        let lowerURL = source.url.lowercased()
+        let trustedHosts = [
+            "wikipedia.org", "baike.baidu.com", "britannica.com", "arxiv.org",
+            "openalex.org", "doi.org", "scholar.google", ".edu", ".gov",
+            "developer.apple.com", "docs.python.org", "ibo.org", "nature.com", "science.org"
+        ]
+        if trustedHosts.contains(where: { lowerURL.contains($0) }) {
+            points += 110
+        }
+
         if preferChinese {
             switch source.provider {
-            case "必应": points += 180
-            case "百度百科": points += 175
-            case "维基百科": points += 160
-            case "Google": points += 130
+            case "Tavily", "Brave", "Google": points += 150
+            case "百度百科", "维基百科": points += 140
+            case "必应": points += 120
             default:
-                if AIWebSearchQueryBuilder.containsCJK(source.title) { points += 90 }
+                if AIWebSearchQueryBuilder.containsCJK(source.title) { points += 80 }
             }
         } else {
             switch source.provider {
-            case "Google": points += 165
-            case "Bing": points += 155
-            case "Wikipedia": points += 140
-            case "OpenAlex": points += 90
+            case "Tavily", "Brave", "Google": points += 150
+            case "Wikipedia", "OpenAlex": points += 130
+            case "Bing": points += 115
             default: break
             }
         }
@@ -662,6 +808,7 @@ nonisolated struct AIResearchRequest: Equatable, Sendable {
     let title: String
     let subject: String
     let type: String
+    var taskContext: String = ""
 }
 
 @MainActor

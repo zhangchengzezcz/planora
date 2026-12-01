@@ -16,6 +16,9 @@ struct MacTaskWorkspaceView: View {
     @State private var isShowingImport = false
     @State private var detailTaskID: PlanoraTask.ID?
     @State private var taskPendingCompletion: PlanoraTask?
+    @State private var isExportingJSON = false
+    @State private var exportDocument = TaskBackupDocument()
+    @State private var exportError: String?
 
     private var subjects: [String] {
         Array(Set(tasks.map(\.subject).filter { !$0.isEmpty })).sorted()
@@ -168,6 +171,12 @@ struct MacTaskWorkspaceView: View {
                         }
                         }
                     }
+                    if !ids.isEmpty {
+                        Divider()
+                        Button(AILocalized.text("Export Selected JSON", "导出选中任务 JSON"), systemImage: "square.and.arrow.up") {
+                            exportSelectedJSON(ids: ids)
+                        }
+                    }
                 } primaryAction: { ids in
                     if ids.count == 1, let id = ids.first {
                         detailTaskID = id
@@ -213,6 +222,35 @@ struct MacTaskWorkspaceView: View {
                 }
             )
             .frame(minWidth: 520, idealWidth: 600, minHeight: 500, idealHeight: 620)
+        }
+        .fileExporter(
+            isPresented: $isExportingJSON,
+            document: exportDocument,
+            contentType: TaskBackupDocument.backupType,
+            defaultFilename: "planora-selected-tasks"
+        ) { result in
+            if case .failure(let error) = result {
+                exportError = error.localizedDescription
+            }
+        }
+        .alert(AILocalized.text("Export Failed", "导出失败"), isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button(String(localized: "OK"), role: .cancel) { exportError = nil }
+        } message: {
+            Text(exportError ?? "")
+        }
+    }
+
+    private func exportSelectedJSON(ids: Set<PlanoraTask.ID>) {
+        let selected = tasks.filter { ids.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        do {
+            exportDocument = TaskBackupDocument(text: try TaskBackupCodec.json(for: selected))
+            isExportingJSON = true
+        } catch {
+            exportError = error.localizedDescription
         }
     }
 
@@ -264,6 +302,12 @@ struct MacTaskWorkspaceView: View {
                 isShowingImport = true
             }
             .help(String(localized: "Connect or sync ManageBac"))
+            if !tableSelection.isEmpty {
+                Button(AILocalized.text("Export JSON", "导出 JSON"), systemImage: "square.and.arrow.up") {
+                    exportSelectedJSON(ids: tableSelection)
+                }
+                .help(AILocalized.text("Export selected tasks as JSON", "将所选任务导出为 JSON"))
+            }
             if !tableSelection.isEmpty && status != .deleted {
                 Button(String(localized: "Actions"), systemImage: "ellipsis.circle") {
                     isShowingBulkActions = true

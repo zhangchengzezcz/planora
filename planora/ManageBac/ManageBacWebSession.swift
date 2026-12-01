@@ -701,7 +701,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func decodeJavaScript<T: Decodable>(
         _ script: String,
         arguments: [String: Any] = [:],
-        contentWorld: WKContentWorld = .page,
+        contentWorld: WKContentWorld? = nil,
         watchdogSeconds: Int? = nil
     ) async throws -> T {
         let generation = pageLoadGeneration
@@ -719,7 +719,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             script,
             arguments: arguments,
             in: nil,
-            contentWorld: contentWorld
+            contentWorld: contentWorld ?? .page
         )
         guard let json = result as? String, let data = json.data(using: .utf8) else {
             throw ManageBacConnectionError.invalidResponse

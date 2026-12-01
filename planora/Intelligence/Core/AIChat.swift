@@ -19,7 +19,7 @@ nonisolated struct AIChatBudget: Equatable, Sendable {
 
     static func external(window: Int) -> Self {
         let context = min(1_048_576, max(2_048, window))
-        let output = min(4_096, context / 5)
+        let output = min(8_192, max(2_048, context / 4))
         return Self(window: context, inputBytes: min(128_000, context - output),
                     totalPromptBytes: min(512_000, (context - output) * 2), maxTurns: 128, outputTokens: output)
     }
@@ -215,8 +215,10 @@ final class AIChatSession {
     private(set) var currentID: UUID?
     private(set) var replyingTo: UUID?
     private(set) var searchingWeb = false
+    private(set) var activeSearchQuery: String?
     private(set) var webSearchNotice: String?
     private(set) var partial = ""
+    private(set) var partialReasoning = ""
     private(set) var ready = false
     private(set) var error: String?
     private(set) var storageError: String?
@@ -272,17 +274,22 @@ final class AIChatSession {
             subject: request.subject,
             type: request.type
         )
-        send(prompt, tasks: "", webSearch: true, explicitSearchQuery: query)
+        send(prompt, tasks: request.taskContext, webSearchMode: .always, explicitSearchQuery: query)
     }
 
     func send(_ question: String, tasks: String, webSearch: Bool = false, explicitSearchQuery: String? = nil) {
+        send(question, tasks: tasks, webSearchMode: webSearch ? .always : .off, explicitSearchQuery: explicitSearchQuery)
+    }
+
+    func send(_ question: String, tasks: String, webSearchMode: AIWebSearchMode, explicitSearchQuery: String? = nil) {
         let input = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let selected = AIBackendStore.shared.activeBackend
         let selectedProfile = AIBackendStore.shared.activeExternalProfile
         guard ready, operation == nil, !input.isEmpty,
               input.utf8.count <= AIBackendStore.shared.chatBudget.inputBytes else { return }
-        let shouldSearchWeb = webSearch || AIWebSearchQueryBuilder.hasExplicitWebTrigger(input)
-        let modelQuestion = shouldSearchWeb ? AIWebSearchQueryBuilder.stripExplicitWebTrigger(input) : input
+        let explicitWeb = AIWebSearchQueryBuilder.hasExplicitWebTrigger(input)
+        let effectiveMode: AIWebSearchMode = explicitWeb ? .always : webSearchMode
+        let modelQuestion = explicitWeb ? AIWebSearchQueryBuilder.stripExplicitWebTrigger(input) : input
         let effectiveQuestion = modelQuestion.isEmpty ? input : modelQuestion
 
         var thread = current ?? AIChatThread()
@@ -297,26 +304,52 @@ final class AIChatSession {
         let id = UUID()
         requestID = id
         replyingTo = threadID
-        searchingWeb = shouldSearchWeb
+        searchingWeb = (effectiveMode == .always)
+        activeSearchQuery = nil
         webSearchNotice = nil
         pendingSources = nil
         partial = ""
+        partialReasoning = ""
         error = nil
         operation = Task { [weak self] in
             do {
                 var webContext = ""
                 var sources: [AIWebSource] = []
-                if shouldSearchWeb {
-                    let query = explicitSearchQuery ?? AIWebSearchQueryBuilder.sanitize(effectiveQuestion)
+                var resolvedQuery: String?
+                switch effectiveMode {
+                case .off:
+                    resolvedQuery = nil
+                case .always:
+                    resolvedQuery = explicitSearchQuery ?? AIWebSearchQueryBuilder.cleanConversationalQuery(effectiveQuestion)
+                case .automatic:
+                    let decision = await PlanoraIntelligence.shared.decideWebSearch(question: effectiveQuestion)
+                    try Task.checkCancellation()
+                    if decision.shouldSearch {
+                        resolvedQuery = decision.query
+                        await MainActor.run { [weak self] in
+                            guard let self, self.requestID == id else { return }
+                            self.searchingWeb = true
+                            self.activeSearchQuery = decision.query
+                        }
+                    }
+                }
+                if let query = resolvedQuery, !query.isEmpty {
+                    await MainActor.run { [weak self] in
+                        guard let self, self.requestID == id else { return }
+                        self.activeSearchQuery = query
+                    }
                     let outcome = await AIWebSearchService.shared.search(query: query)
                     try Task.checkCancellation()
                     sources = outcome.sources
-                    webContext = AIWebSearchService.formatContext(sources: sources)
+                    webContext = AIWebSearchService.formatContext(
+                        sources: sources,
+                        maxBytes: selectedProfile != nil ? 4_000 : 1_800
+                    )
                     await MainActor.run { [weak self] in
                         guard let self, self.requestID == id else { return }
                         self.searchingWeb = false
                         self.pendingSources = sources.isEmpty ? nil : sources
-                        if sources.isEmpty {
+                        if sources.isEmpty, effectiveMode == .always {
                             self.webSearchNotice = outcome.failedNetwork
                                 ? AILocalized.text(
                                     "Could not reach public search sources (check network or add a search API key in AI Settings). Answered with model knowledge.",
@@ -331,18 +364,25 @@ final class AIChatSession {
                 }
                 guard AIBackendStore.shared.activeBackend == selected,
                       AIBackendStore.shared.activeExternalProfile == selectedProfile else { throw CancellationError() }
-                let result = try await PlanoraIntelligence.shared.answer(
+                let result = try await PlanoraIntelligence.shared.answerWithReasoning(
                     question: effectiveQuestion,
                     context: tasks,
                     webContext: webContext,
-                    history: history
-                ) { [weak self] value in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.requestID == id, value.utf8.count > self.partial.utf8.count else { return }
-                        self.partial = value
+                    history: history,
+                    onPartial: { [weak self] value in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.requestID == id, value.utf8.count > self.partial.utf8.count else { return }
+                            self.partial = value
+                        }
+                    },
+                    onPartialReasoning: { [weak self] reasoningValue in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.requestID == id, reasoningValue.utf8.count > self.partialReasoning.utf8.count else { return }
+                            self.partialReasoning = reasoningValue
+                        }
                     }
-                }
-                self?.finish(id, text: result, sources: sources.isEmpty ? nil : sources)
+                )
+                self?.finish(id, text: result.text, reasoning: result.reasoning, sources: sources.isEmpty ? nil : sources)
             } catch {
                 self?.finish(id, text: nil, error: error is CancellationError ? nil : error.localizedDescription)
             }
@@ -358,10 +398,18 @@ final class AIChatSession {
 
     func stop() {
         operation?.cancel()
-        if let requestID { finish(requestID, text: partial.isEmpty ? nil : partial, sources: pendingSources) }
+        let finalReasoning = partialReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let requestID {
+            finish(
+                requestID,
+                text: partial.isEmpty ? nil : partial,
+                reasoning: finalReasoning.isEmpty ? nil : finalReasoning,
+                sources: pendingSources
+            )
+        }
     }
 
-    private func finish(_ id: UUID, text: String?, sources: [AIWebSource]? = nil, error: String? = nil) {
+    private func finish(_ id: UUID, text: String?, reasoning: String? = nil, sources: [AIWebSource]? = nil, error: String? = nil) {
         guard requestID == id else { return }
         watchdog?.cancel()
         watchdog = nil
@@ -369,7 +417,10 @@ final class AIChatSession {
         if let text, let index = threads.firstIndex(where: { $0.id == replyingTo }) {
             let reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !reply.isEmpty {
-                threads[index].messages.append(.init(role: .assistant, text: reply, sources: sources))
+                let cleanedReasoning = reasoning?.trimmingCharacters(in: .whitespacesAndNewlines)
+                threads[index].messages.append(
+                    .init(role: .assistant, text: reply, sources: sources, reasoning: cleanedReasoning?.isEmpty == false ? cleanedReasoning : nil)
+                )
                 threads[index].updatedAt = Date()
                 if threads[index].customTitle == nil,
                    let firstUser = threads[index].messages.first(where: { $0.role == .user })?.text {
@@ -383,10 +434,12 @@ final class AIChatSession {
         if let error { self.error = error }
         replyingTo = nil
         searchingWeb = false
+        activeSearchQuery = nil
         pendingSources = nil
         requestID = nil
         operation = nil
         partial = ""
+        partialReasoning = ""
         if let titleJob = shouldGenerateTitleFor {
             Task { [weak self] in
                 guard let generated = await PlanoraIntelligence.shared.generateConversationTitle(

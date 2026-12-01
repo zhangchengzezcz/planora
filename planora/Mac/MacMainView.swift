@@ -66,6 +66,12 @@ struct MacMainView: View {
                 .navigationTitle((selection ?? .home).title)
         }
         .navigationSplitViewStyle(.balanced)
+        .containerBackground(
+            selection == .intelligence
+                ? AnyShapeStyle(Color(red: 0.018, green: 0.020, blue: 0.028))
+                : AnyShapeStyle(.windowBackground),
+            for: .window
+        )
         .environment(\.macUnifiedTaskToolbar, true)
         .windowToolbarFullScreenVisibility(.visible)
         .onPreferenceChange(MacActiveTaskPreference.self) { activeTaskID = $0 }

@@ -7,6 +7,7 @@ private enum BulkTaskAction: String, CaseIterable, Identifiable {
     case subject
     case priority
     case plannedDate
+    case exportJSON
     case delete
 
     var id: String { rawValue }
@@ -18,6 +19,7 @@ private enum BulkTaskAction: String, CaseIterable, Identifiable {
         case .subject: String(localized: "Change Subject")
         case .priority: String(localized: "Change Priority")
         case .plannedDate: String(localized: "Change Planned Date")
+        case .exportJSON: AILocalized.text("Export JSON", "导出 JSON")
         case .delete: String(localized: "Delete")
         }
     }
@@ -39,6 +41,9 @@ struct BulkTaskActionsView: View {
     @State private var plannedDate = Date()
     @State private var isConfirmingDelete = false
     @State private var isConfirmingCompletion = false
+    @State private var isExportingJSON = false
+    @State private var exportDocument = TaskBackupDocument()
+    @State private var exportError: String?
 
     private var includesRecurringTask: Bool {
         selectedTasks.contains(where: \.isRecurring)
@@ -98,7 +103,7 @@ struct BulkTaskActionsView: View {
                     Button(String(localized: "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(action == .delete ? String(localized: "Delete") : String(localized: "Apply")) {
+                    Button(confirmationButtonTitle) {
                         if action == .delete {
                             isConfirmingDelete = true
                         } else if action == .complete {
@@ -130,6 +135,36 @@ struct BulkTaskActionsView: View {
             } message: {
                 Text(String(localized: "This action can be undone immediately after deletion."))
             }
+            .fileExporter(
+                isPresented: $isExportingJSON,
+                document: exportDocument,
+                contentType: TaskBackupDocument.backupType,
+                defaultFilename: "planora-selected-tasks"
+            ) { result in
+                switch result {
+                case .success:
+                    onFinish()
+                    dismiss()
+                case .failure(let error):
+                    exportError = error.localizedDescription
+                }
+            }
+            .alert(AILocalized.text("Export Failed", "导出失败"), isPresented: Binding(
+                get: { exportError != nil },
+                set: { if !$0 { exportError = nil } }
+            )) {
+                Button(String(localized: "OK"), role: .cancel) { exportError = nil }
+            } message: {
+                Text(exportError ?? "")
+            }
+        }
+    }
+
+    private var confirmationButtonTitle: String {
+        switch action {
+        case .delete: String(localized: "Delete")
+        case .exportJSON: AILocalized.text("Export JSON", "导出 JSON")
+        default: String(localized: "Apply")
         }
     }
 
@@ -174,6 +209,14 @@ struct BulkTaskActionsView: View {
                 Text(String(localized: "Archived tasks remain available in task history."))
                     .foregroundStyle(.secondary)
             }
+        case .exportJSON:
+            Section {
+                Text(AILocalized.text(
+                    "Export the selected tasks, deadlines, details, and teacher instructions as a Planora JSON file.",
+                    "将所选任务及截止时间、详情和老师原文导出为 Planora JSON 文件。"
+                ))
+                .foregroundStyle(.secondary)
+            }
         case .delete:
             Section {
                 Text(String(localized: "Deleted tasks remain in Recently Deleted until permanently removed."))
@@ -209,6 +252,15 @@ struct BulkTaskActionsView: View {
         case .plannedDate:
             targets.forEach { $0.setPlannedDate(hasPlannedDate ? plannedDate : nil) }
             PlanoraTaskPersistence.save(modelContext)
+        case .exportJSON:
+            do {
+                let json = try TaskBackupCodec.json(for: targets)
+                exportDocument = TaskBackupDocument(text: json)
+                isExportingJSON = true
+            } catch {
+                exportError = error.localizedDescription
+            }
+            return
         case .delete:
             PlanoraTaskOperations.delete(
                 selectedTasks,

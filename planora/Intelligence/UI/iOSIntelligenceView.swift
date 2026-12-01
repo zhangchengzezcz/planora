@@ -14,7 +14,7 @@ struct iOSIntelligenceView: View {
     @State private var showsSettings = false
     @State private var showsOpenTasksSheet = false
     @AppStorage(AIChatContextMode.storageKey) private var contextModeRaw = AIChatContextMode.automatic.rawValue
-    @AppStorage(AIWebSearchSettings.enabledKey) private var webSearchEnabled = false
+    @AppStorage(AIWebSearchMode.storageKey) private var webSearchModeRaw = AIWebSearchMode.automatic.rawValue
     @FocusState private var isInputFocused: Bool
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
@@ -25,6 +25,16 @@ struct iOSIntelligenceView: View {
     private var messages: [AIChatMessage] { session.current?.messages ?? [] }
     private var replying: Bool { session.replyingTo != nil && session.replyingTo == session.currentID }
     private var contextMode: AIChatContextMode { AIChatContextMode(rawValue: contextModeRaw) ?? .automatic }
+    private var webSearchMode: AIWebSearchMode { AIWebSearchMode(rawValue: webSearchModeRaw) ?? .automatic }
+    private var streamingStatusLabel: String {
+        if session.searchingWeb {
+            if let q = session.activeSearchQuery, !q.isEmpty {
+                return t("Searching \"\(q)\"…", "正在联网搜索「\(q)」…")
+            }
+            return t("Searching public study sources…", "正在联网检索公开资料…")
+        }
+        return t("Thinking…", "正在思考回复…")
+    }
     private var activeLocal: InstalledAIModel? {
         guard let model = modelManager.modelForRequest(needsEnhancedUnderstanding: true),
               LocalAIRuntimeFactory.supports(model.manifest) else { return nil }
@@ -128,7 +138,7 @@ struct iOSIntelligenceView: View {
         .sheet(isPresented: $showsOpenTasksSheet) {
             iOSOpenTasksQuickSheet(tasks: allIncompleteTasks) { item in
                 showsOpenTasksSheet = false
-                session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+                session.researchTask(researchRequest(for: item))
             } onClose: {
                 showsOpenTasksSheet = false
             }
@@ -194,13 +204,64 @@ struct iOSIntelligenceView: View {
                 if !backendStore.profiles.isEmpty {
                     Divider()
                     ForEach(backendStore.profiles) { profile in
-                        Button {
-                            backendStore.select(.externalAPI(profile.id))
-                        } label: {
-                            Label(
-                                "\(profile.name) · \(profile.preset.modelTitle(profile.requestModelID))",
-                                systemImage: backendStore.activeBackend == .externalAPI(profile.id) ? "checkmark" : "cloud"
-                            )
+                        let isSelected = backendStore.activeBackend == .externalAPI(profile.id)
+                        let models = profile.preset.suggestedModels
+                        if !models.isEmpty || profile.supportsThinking {
+                            Menu {
+                                if !isSelected {
+                                    Button(t("Use This API", "切换到此 API"), systemImage: "checkmark.circle") {
+                                        backendStore.select(.externalAPI(profile.id))
+                                    }
+                                    Divider()
+                                }
+                                if !models.isEmpty {
+                                    Section(t("Model", "切换模型")) {
+                                        ForEach(models, id: \.self) { modelID in
+                                            let isModel = isSelected && profile.requestModelID == modelID
+                                            Button {
+                                                backendStore.updateProfileModel(id: profile.id, modelName: modelID)
+                                            } label: {
+                                                Label(
+                                                    profile.preset.modelTitle(modelID),
+                                                    systemImage: isModel ? "checkmark" : "cpu"
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if profile.supportsThinking {
+                                    Divider()
+                                    Section(t("Thinking Mode", "思考模式")) {
+                                        ForEach(AIExternalThinking.allCases) { effort in
+                                            let isThinking = isSelected && profile.effectiveThinking == effort
+                                            Button {
+                                                backendStore.updateProfileThinking(id: profile.id, thinking: effort)
+                                            } label: {
+                                                Label(
+                                                    effort.title,
+                                                    systemImage: isThinking ? "checkmark" : "brain.head.profile"
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } label: {
+                                let thinkBadge = profile.supportsThinking && profile.effectiveThinking != .off
+                                    ? " · \(t("Thinking", "思考"))" : ""
+                                Label(
+                                    "\(profile.name) · \(profile.preset.modelTitle(profile.requestModelID))\(thinkBadge)",
+                                    systemImage: isSelected ? "checkmark" : "cloud"
+                                )
+                            }
+                        } else {
+                            Button {
+                                backendStore.select(.externalAPI(profile.id))
+                            } label: {
+                                Label(
+                                    "\(profile.name) · \(profile.preset.modelTitle(profile.requestModelID))",
+                                    systemImage: isSelected ? "checkmark" : "cloud"
+                                )
+                            }
                         }
                     }
                 }
@@ -314,7 +375,7 @@ struct iOSIntelligenceView: View {
                                 .padding(.horizontal, 4)
                             ForEach(allIncompleteTasks.prefix(3)) { item in
                                 Button {
-                                    session.researchTask(.init(title: item.title, subject: item.subject, type: item.type))
+                                    session.researchTask(researchRequest(for: item))
                                 } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: "globe")
@@ -359,18 +420,20 @@ struct iOSIntelligenceView: View {
                             messageBubble(message)
                         }
                         if replying {
-                            if session.partial.isEmpty {
+                            if session.partial.isEmpty && session.partialReasoning.isEmpty {
                                 HStack(spacing: 8) {
                                     ProgressView().controlSize(.small)
-                                    Text(session.searchingWeb
-                                         ? t("Searching public study sources…", "正在联网检索公开资料…")
-                                         : t("Thinking…", "正在思考回复…"))
+                                    Text(streamingStatusLabel)
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 }
                                 .padding(.top, 4)
                             } else {
-                                messageBubble(.init(role: .assistant, text: session.partial))
+                                messageBubble(.init(
+                                    role: .assistant,
+                                    text: session.partial,
+                                    reasoning: session.partialReasoning.isEmpty ? nil : session.partialReasoning
+                                ))
                             }
                         }
                         Color.clear.frame(height: 1).id("ios-chat-bottom")
@@ -382,6 +445,7 @@ struct iOSIntelligenceView: View {
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .onChange(of: messages.count) { proxy.scrollTo("ios-chat-bottom", anchor: .bottom) }
                 .onChange(of: session.partial) { if replying { proxy.scrollTo("ios-chat-bottom", anchor: .bottom) } }
+                .onChange(of: session.partialReasoning) { if replying { proxy.scrollTo("ios-chat-bottom", anchor: .bottom) } }
                 .onChange(of: session.currentID) { proxy.scrollTo("ios-chat-bottom", anchor: .bottom) }
             }
         }
@@ -455,20 +519,29 @@ struct iOSIntelligenceView: View {
         VStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    Button {
-                        webSearchEnabled.toggle()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "globe")
-                                .font(.caption.weight(.semibold))
-                            Text(t("Web", "联网"))
-                                .font(.caption.weight(.medium))
+                    Menu {
+                        ForEach(AIWebSearchMode.allCases) { mode in
+                            Button {
+                                webSearchModeRaw = mode.rawValue
+                            } label: {
+                                Label(mode.title, systemImage: webSearchMode == mode ? "checkmark" : "globe")
+                            }
                         }
-                        .foregroundStyle(webSearchEnabled ? Color.accentColor : Color.secondary)
+                    } label: {
+                        let active = webSearchMode != .off
+                        HStack(spacing: 4) {
+                            Image(systemName: webSearchMode == .automatic ? "sparkle.magnifyingglass" : "globe")
+                                .font(.caption.weight(.semibold))
+                            Text(webSearchMode.title)
+                                .font(.caption.weight(.medium))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(active ? Color.accentColor : Color.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
-                            webSearchEnabled ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06),
+                            active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06),
                             in: Capsule()
                         )
                     }
@@ -610,6 +683,16 @@ struct iOSIntelligenceView: View {
         }
     }
 
+    private func researchRequest(for item: AIPlanningTask) -> AIResearchRequest {
+        let contextJSON = AIContextBuilder.fullTasksJSON(
+            tasks: [item],
+            now: Date(),
+            calendar: .current,
+            maxBytes: backendStore.activeExternalProfile != nil ? 12_000 : 2_000
+        )
+        return .init(title: item.title, subject: item.subject, type: item.type, taskContext: contextJSON)
+    }
+
     private func send() {
         guard canSend else { return }
         let payload = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -620,8 +703,19 @@ struct iOSIntelligenceView: View {
             subjects: snapshot.map(\.subject),
             titles: snapshot.map(\.title)
         )
-        let context = includeTasks ? AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current) : ""
-        session.send(payload, tasks: context, webSearch: webSearchEnabled)
+        let budget = backendStore.chatBudget
+        let context: String
+        if includeTasks {
+            if budget.window >= 16_384 || backendStore.activeExternalProfile != nil {
+                let maxContextBytes = min(32_000, max(8_000, budget.totalPromptBytes / 3))
+                context = AIContextBuilder.fullTasksJSON(tasks: snapshot, now: Date(), calendar: .current, maxBytes: maxContextBytes)
+            } else {
+                context = AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current)
+            }
+        } else {
+            context = ""
+        }
+        session.send(payload, tasks: context, webSearchMode: webSearchMode)
         draft = ""
         isInputFocused = false
     }

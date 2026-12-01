@@ -11,6 +11,9 @@ nonisolated struct AIPlanningTask: Codable, Equatable, Identifiable, Sendable {
     let estimatedMinutes: Int
     let progress: Double
     var notes: String? = nil
+    var detail: String? = nil
+    var remoteInstructions: String? = nil
+    var examScope: String? = nil
 }
 
 nonisolated struct AIStudySession: Codable, Equatable, Identifiable, Sendable {
@@ -268,5 +271,101 @@ nonisolated enum AIContextBuilder {
             }
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Builds rich structured JSON with complete task details, deadlines, and teacher instructions for AI chat.
+    static func fullTasksJSON(
+        tasks: [AIPlanningTask],
+        now: Date,
+        calendar: Calendar,
+        maxBytes: Int = 24_000
+    ) -> String {
+        let iso = ISO8601DateFormatter()
+        iso.timeZone = calendar.timeZone
+        let localDate = DateFormatter()
+        localDate.locale = PlanoraLocalization.preferredLocale
+        localDate.timeZone = calendar.timeZone
+        localDate.dateFormat = "yyyy-MM-dd HH:mm (EEE)"
+
+        let upcoming7 = Set(upcomingSevenDays(tasks: tasks, now: now, calendar: calendar).map(\.id))
+        let overdueSet = Set(overdue(tasks: tasks, now: now, calendar: calendar).map(\.id))
+
+        let ordered = tasks.sorted { lhs, rhs in
+            let lOver = overdueSet.contains(lhs.id)
+            let rOver = overdueSet.contains(rhs.id)
+            if lOver != rOver { return lOver }
+            let lDate = lhs.deadline ?? lhs.plannedDate ?? .distantFuture
+            let rDate = rhs.deadline ?? rhs.plannedDate ?? .distantFuture
+            if lDate != rDate { return lDate < rDate }
+            return lhs.priority > rhs.priority
+        }
+
+        func makeRow(_ task: AIPlanningTask, includeDetails: Bool) -> [String: Any] {
+            var row: [String: Any] = [
+                "id": task.id.uuidString,
+                "title": task.title,
+                "subject": task.subject,
+                "type": task.type,
+                "priority": task.priority,
+                "estimatedMinutes": task.estimatedMinutes,
+                "remainingMinutes": Int(Double(task.estimatedMinutes) * (1 - task.progress)),
+                "progressPercent": Int((task.progress * 100).rounded()),
+                "isOverdue": overdueSet.contains(task.id),
+                "isWithinNext7Days": upcoming7.contains(task.id)
+            ]
+            if let deadline = task.deadline {
+                row["deadline"] = localDate.string(from: deadline)
+                row["deadlineISO"] = iso.string(from: deadline)
+            }
+            if let plannedDate = task.plannedDate {
+                row["plannedDate"] = localDate.string(from: plannedDate)
+            }
+            if includeDetails {
+                if let detail = task.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                    row["detail"] = detail
+                }
+                if let instructions = task.remoteInstructions?.trimmingCharacters(in: .whitespacesAndNewlines), !instructions.isEmpty {
+                    row["teacherInstructions"] = instructions
+                }
+                if let examScope = task.examScope?.trimmingCharacters(in: .whitespacesAndNewlines), !examScope.isEmpty {
+                    row["examScope"] = examScope
+                }
+                if let notes = task.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty,
+                   task.detail == nil && task.remoteInstructions == nil {
+                    row["notes"] = notes
+                }
+            }
+            return row
+        }
+
+        func encode(_ rows: [[String: Any]]) -> Data? {
+            let payload: [String: Any] = [
+                "currentTime": localDate.string(from: now),
+                "totalIncompleteCount": tasks.count,
+                "upcoming7DayCount": upcoming7.count,
+                "overdueCount": overdueSet.count,
+                "tasks": rows
+            ]
+            return try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+        }
+
+        var rows: [[String: Any]] = []
+        var bestData = encode(rows) ?? Data("{}".utf8)
+        for task in ordered {
+            let detailed = makeRow(task, includeDetails: true)
+            if let candidate = encode(rows + [detailed]), candidate.count <= maxBytes {
+                bestData = candidate
+                rows.append(detailed)
+                continue
+            }
+            let compact = makeRow(task, includeDetails: false)
+            if let candidate = encode(rows + [compact]), candidate.count <= maxBytes {
+                bestData = candidate
+                rows.append(compact)
+            } else {
+                break
+            }
+        }
+        return String(decoding: bestData, as: UTF8.self)
     }
 }

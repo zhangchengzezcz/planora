@@ -75,21 +75,22 @@ struct PlanoraAIWorkspaceView: View {
         }
     }
 
-    init(store: PlanoraStore, session: AIChatSession = .shared) {
+    init(store: PlanoraStore, session: AIChatSession? = nil) {
         self.store = store
-        _session = State(initialValue: session)
+        _session = State(initialValue: session ?? .shared)
     }
 
     var body: some View {
         HStack(spacing: 0) {
             if isDrawerExpanded {
                 aiDrawer
-                Divider()
+                Divider().overlay(Color.white.opacity(0.10))
             }
             detailPane
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background { PlanoraSiriWorkspaceBackground().ignoresSafeArea() }
+        .preferredColorScheme(.dark)
         .task {
             await session.load()
             if manager.installedModels.isEmpty { await manager.refreshModels() }
@@ -159,7 +160,6 @@ struct PlanoraAIWorkspaceView: View {
     }
 
     private var aiDrawer: some View {
-        let isDark = colorScheme == .dark
         return VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 2) {
                 drawerNavRow(
@@ -189,7 +189,7 @@ struct PlanoraAIWorkspaceView: View {
             .padding(.top, 10)
             .padding(.bottom, 8)
 
-            Divider().padding(.horizontal, 12)
+            Divider().overlay(Color.white.opacity(0.10)).padding(.horizontal, 12)
 
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -209,7 +209,7 @@ struct PlanoraAIWorkspaceView: View {
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
-            .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(.horizontal, 10)
             .padding(.top, 10)
             .padding(.bottom, 6)
@@ -243,7 +243,7 @@ struct PlanoraAIWorkspaceView: View {
                 }
             }
 
-            Divider()
+            Divider().overlay(Color.white.opacity(0.10))
 
             Button { showsModels = true } label: {
                 let info = backendStore.activeTitleParts(installedLocal: activeModel)
@@ -253,7 +253,7 @@ struct PlanoraAIWorkspaceView: View {
                         .frame(width: 7, height: 7)
                     Text(info.name)
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
@@ -261,14 +261,17 @@ struct PlanoraAIWorkspaceView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(t("Model & API Settings", "本地模型与外部 API 设置"))
         }
         .frame(width: 232)
-        .background(Color.primary.opacity(isDark ? 0.028 : 0.016))
+        .background(Color.black.opacity(0.28))
     }
 
     private var shortModelName: String {
@@ -394,17 +397,18 @@ struct PlanoraAIWorkspaceView: View {
                         withAnimation(.snappy(duration: 0.2)) { isDrawerExpanded.toggle() }
                     } label: {
                         Image(systemName: "sidebar.left")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: Circle())
                     .help(isDrawerExpanded ? t("Hide AI Sidebar", "隐藏 AI 侧栏") : t("Show AI Sidebar", "显示 AI 侧栏"))
                     .accessibilityLabel(isDrawerExpanded ? t("Hide AI Sidebar", "隐藏 AI 侧栏") : t("Show AI Sidebar", "显示 AI 侧栏"))
 
                     Text(t("Smart Schedule", "智能规划"))
                         .font(.headline)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                     Spacer()
 
@@ -414,14 +418,16 @@ struct PlanoraAIWorkspaceView: View {
                         } label: {
                             Label(t("Study Assistant", "学习助手"), systemImage: "bubble.left.and.text.bubble.right")
                                 .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Capsule())
                     }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                Divider().opacity(0.45)
+                Divider().overlay(Color.white.opacity(0.10))
 
                 IntelligencePlanningView(isWorkspace: true, store: store)
             }

@@ -22,6 +22,7 @@ nonisolated struct AIRequest: Sendable {
     var requiresJSONObject = false
     var history: [AIChatMessage] = []
     var onPartial: (@Sendable (String) -> Void)? = nil
+    var onPartialReasoning: (@Sendable (String) -> Void)? = nil
 }
 
 nonisolated struct AIChatMessage: Codable, Identifiable, Equatable, Sendable {
@@ -30,6 +31,7 @@ nonisolated struct AIChatMessage: Codable, Identifiable, Equatable, Sendable {
     let role: Role
     let text: String
     var sources: [AIWebSource]? = nil
+    var reasoning: String? = nil
 }
 
 nonisolated enum AISamplingProfile: String, Codable, Sendable {
@@ -42,6 +44,7 @@ nonisolated struct AIResponse: Sendable {
     let text: String
     let provider: AIProviderKind
     let modelID: String
+    var reasoning: String? = nil
 }
 
 nonisolated protocol PlanoraAIProvider: Sendable {

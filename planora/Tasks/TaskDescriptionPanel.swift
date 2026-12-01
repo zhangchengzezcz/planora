@@ -1,17 +1,53 @@
 import SwiftData
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 struct TaskDescriptionPanel: View {
     let task: PlanoraTask
+    @State private var copiedMarkdown = false
+    @State private var isExportingMarkdown = false
+    @State private var exportDocument = TaskMarkdownDocument()
+    @State private var exportError: String?
+    private let t = AILocalized.text
 
     static var title: String { String(localized: "Task Description") }
 
     var body: some View {
         GlassPanel {
             VStack(alignment: .leading, spacing: 12) {
-                Label(Self.title, systemImage: "text.alignleft")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    Label(Self.title, systemImage: "text.alignleft")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        copyMarkdown()
+                    } label: {
+                        Label(
+                            copiedMarkdown ? t("Copied MD", "已复制 MD") : t("Copy MD", "复制 MD"),
+                            systemImage: copiedMarkdown ? "checkmark" : "doc.on.doc"
+                        )
+                        .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(t("Copy task details, DDL, and teacher instructions as Markdown", "复制任务详情、截止时间与老师原文为 Markdown"))
+
+                    Button {
+                        exportDocument = TaskMarkdownDocument(text: TaskMarkdownExporter.markdown(for: task))
+                        isExportingMarkdown = true
+                    } label: {
+                        Label(t("Export .md", "导出 .md"), systemImage: "square.and.arrow.up")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(t("Export task as Markdown (.md)", "导出为 Markdown 文件 (.md)"))
+                }
 
                 if !task.detailText.isEmpty {
                     TaskDescriptionText(value: task.detailText)
@@ -27,6 +63,39 @@ struct TaskDescriptionPanel: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fileExporter(
+            isPresented: $isExportingMarkdown,
+            document: exportDocument,
+            contentType: TaskMarkdownDocument.markdownType,
+            defaultFilename: TaskMarkdownExporter.suggestedFilename(for: task)
+        ) { result in
+            if case .failure(let error) = result {
+                exportError = error.localizedDescription
+            }
+        }
+        .alert(t("Export Failed", "导出失败"), isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button(String(localized: "OK"), role: .cancel) { exportError = nil }
+        } message: {
+            Text(exportError ?? "")
+        }
+    }
+
+    private func copyMarkdown() {
+        let md = TaskMarkdownExporter.markdown(for: task)
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(md, forType: .string)
+        #elseif os(iOS)
+        UIPasteboard.general.string = md
+        #endif
+        copiedMarkdown = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copiedMarkdown = false
         }
     }
 }

@@ -5,32 +5,32 @@ import SwiftUI
 @MainActor
 final class MacMainWindowPresenter {
     static let shared = MacMainWindowPresenter()
-    private let notificationCenter: NotificationCenter
+    nonisolated(unsafe) private let notificationCenter: NotificationCenter
     private let prepareApplication: () -> Void
     private let isApplicationActive: () -> Bool
     private let activateApplication: () -> Void
     private let showExistingWindow: () -> Bool
     private var pendingOpenWindow: (() -> Void)?
-    private var activationObserver: NSObjectProtocol?
-    private var fallbackTask: Task<Void, Never>?
+    nonisolated(unsafe) private var activationObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var fallbackTask: Task<Void, Never>?
     private let fallbackDelay: Duration?
 
     init(notificationCenter: NotificationCenter = .default,
-         prepareApplication: @escaping () -> Void = {
-             if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
-         },
-         isApplicationActive: @escaping () -> Bool = { NSApp.isActive },
-         activateApplication: @escaping () -> Void = {
-             NSRunningApplication.current.activate(options: [.activateAllWindows])
-             NSApp.activate()
-         },
-         showExistingWindow: @escaping () -> Bool = { MacMainWindowLifecycle.WindowObserver.showExistingWindow() },
+         prepareApplication: (() -> Void)? = nil,
+         isApplicationActive: (() -> Bool)? = nil,
+         activateApplication: (() -> Void)? = nil,
+         showExistingWindow: (() -> Bool)? = nil,
          fallbackDelay: Duration? = nil) {
         self.notificationCenter = notificationCenter
-        self.prepareApplication = prepareApplication
-        self.isApplicationActive = isApplicationActive
-        self.activateApplication = activateApplication
-        self.showExistingWindow = showExistingWindow
+        self.prepareApplication = prepareApplication ?? {
+            if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        }
+        self.isApplicationActive = isApplicationActive ?? { NSApp.isActive }
+        self.activateApplication = activateApplication ?? {
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            NSApp.activate()
+        }
+        self.showExistingWindow = showExistingWindow ?? { MacMainWindowLifecycle.WindowObserver.showExistingWindow() }
         self.fallbackDelay = fallbackDelay
     }
 
@@ -117,7 +117,7 @@ struct MacMainWindowLifecycle: NSViewRepresentable {
             }
             return true
         }
-        private var observers: [NSObjectProtocol] = []
+        nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         private weak var observedWindow: NSWindow?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()

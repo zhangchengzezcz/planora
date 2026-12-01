@@ -14,6 +14,9 @@ struct TaskListView: View {
     @State private var selectedTaskIDs = Set<UUID>()
     @State private var isShowingBulkActions = false
     @State private var statusFilter = PlanoraTaskListStatus.active
+    @State private var isExportingJSON = false
+    @State private var exportDocument = TaskBackupDocument()
+    @State private var exportError: String?
 
     var body: some View {
         let visibleTasks = PlanoraTaskListProjection.tasks(
@@ -120,6 +123,16 @@ struct TaskListView: View {
 
                     Spacer()
 
+                    Button(AILocalized.text("Export JSON", "导出 JSON"), systemImage: "square.and.arrow.up") {
+                        exportSelectedJSON()
+                    }
+                    #if os(macOS)
+                    .buttonStyle(.bordered)
+                    #else
+                    .buttonStyle(.glass)
+                    #endif
+                    .disabled(selectedTaskIDs.isEmpty)
+
                     Button(String(localized: "Actions"), systemImage: "ellipsis.circle") {
                         isShowingBulkActions = true
                     }
@@ -171,6 +184,35 @@ struct TaskListView: View {
                 allTasks: tasks,
                 onFinish: finishSelection
             )
+        }
+        .fileExporter(
+            isPresented: $isExportingJSON,
+            document: exportDocument,
+            contentType: TaskBackupDocument.backupType,
+            defaultFilename: "planora-selected-tasks"
+        ) { result in
+            if case .failure(let error) = result {
+                exportError = error.localizedDescription
+            }
+        }
+        .alert(AILocalized.text("Export Failed", "导出失败"), isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button(String(localized: "OK"), role: .cancel) { exportError = nil }
+        } message: {
+            Text(exportError ?? "")
+        }
+    }
+
+    private func exportSelectedJSON() {
+        let selected = tasks.filter { selectedTaskIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        do {
+            exportDocument = TaskBackupDocument(text: try TaskBackupCodec.json(for: selected))
+            isExportingJSON = true
+        } catch {
+            exportError = error.localizedDescription
         }
     }
 

@@ -64,11 +64,11 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
 
     var suggestedModels: [String] {
         switch self {
-        case .deepSeek: ["deepseek-flash", "deepseek-v4-pro"]
-        case .openAI: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"]
-        case .qwen: ["qwen-plus", "qwen-turbo", "qwen-max"]
-        case .kimi: ["moonshot-v1-8k", "kimi-k2-0711-preview"]
-        case .zhipu: ["glm-4-flash", "glm-4-plus"]
+        case .deepSeek: ["deepseek-chat", "deepseek-reasoner", "deepseek-flash", "deepseek-v4-pro"]
+        case .openAI: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o3-mini"]
+        case .qwen: ["qwen-plus", "qwen-turbo", "qwen-max", "qwq-plus"]
+        case .kimi: ["kimi-k2-0711-preview", "moonshot-v1-8k", "moonshot-v1-32k"]
+        case .zhipu: ["glm-4-flash", "glm-4-plus", "glm-z1-flash"]
         case .ollama: ["qwen2.5:7b", "qwen3:4b", "llama3.2"]
         case .custom: []
         }
@@ -89,6 +89,8 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
 
     func modelTitle(_ id: String) -> String {
         if self == .deepSeek {
+            if id == "deepseek-chat" { return "DeepSeek Chat" }
+            if id == "deepseek-reasoner" { return "DeepSeek Reasoner" }
             if id == "deepseek-flash" { return "DeepSeek V4.1 Flash" }
             if id == "deepseek-v4-pro" { return "DeepSeek V4 Pro" }
         }
@@ -123,20 +125,40 @@ nonisolated struct AIExternalAPIProfile: Codable, Identifiable, Equatable, Hasha
         preset == .deepSeek && OpenAICompatibleClient.endpointURL(baseURL: baseURL)?.host?.lowercased() == "api.deepseek.com"
     }
 
+    var supportsThinking: Bool {
+        switch preset {
+        case .deepSeek, .qwen, .kimi, .zhipu:
+            return true
+        case .openAI:
+            let id = requestModelID.lowercased()
+            return id.hasPrefix("o1") || id.hasPrefix("o3") || id.hasPrefix("o4") || id.hasPrefix("gpt-5")
+        case .ollama:
+            let id = requestModelID.lowercased()
+            return id.contains("qwen3") || id.contains("r1") || id.contains("think")
+        case .custom:
+            return true
+        }
+    }
+
     var requestModelID: String {
-        isOfficialDeepSeek && ["deepseek-chat", "deepseek-reasoner"].contains(modelName) ? "deepseek-flash" : modelName
+        let trimmed = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? preset.defaultModel : trimmed
     }
 
     var effectiveThinking: AIExternalThinking {
-        thinking ?? (modelName == "deepseek-reasoner" ? .high : .off)
+        if let thinking { return thinking }
+        let lower = requestModelID.lowercased()
+        return (lower.contains("reasoner") || lower.contains("r1") || lower.hasPrefix("o3") || lower.hasPrefix("o4")) ? .high : .off
     }
 
     var knownContextWindow: Int {
         if let contextWindow { return min(1_048_576, max(2_048, contextWindow)) }
         if isOfficialDeepSeek, ["deepseek-flash", "deepseek-v4-pro"].contains(requestModelID) { return 1_048_576 }
+        if isOfficialDeepSeek { return 128_000 }
         if preset == .openAI, ["gpt-4o-mini", "gpt-4o"].contains(modelName) { return 128_000 }
         if preset == .openAI, modelName.hasPrefix("gpt-4.1") { return 1_047_576 }
         if modelName == "moonshot-v1-8k" { return 8_192 }
+        if modelName == "moonshot-v1-32k" { return 32_768 }
         return 16_384
     }
 }
@@ -289,17 +311,38 @@ nonisolated enum OpenAICompatibleClient {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func extractInlineReasoning(_ raw: String) -> String? {
+        guard let open = raw.range(of: "<think>", options: .caseInsensitive) else { return nil }
+        let afterOpen = raw[open.upperBound...]
+        let segment: Substring
+        if let close = afterOpen.range(of: "</think>", options: .caseInsensitive) {
+            segment = afterOpen[..<close.lowerBound]
+        } else {
+            segment = afterOpen
+        }
+        let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     static func parseSSEDelta(from line: String) -> String? { parseSSEChoice(from: line)?.content }
 
-    private static func parseSSEChoice(from line: String) -> (content: String?, finish: String?)? {
+    private static func parseSSEChoice(from line: String) -> (content: String?, reasoning: String?, finish: String?)? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("data:") else { return nil }
         let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
         guard !payload.isEmpty, payload != "[DONE]", let data = payload.data(using: .utf8) else { return nil }
         struct Chunk: Decodable {
             struct Choice: Decodable {
-                struct Delta: Decodable { let content: String? }
-                struct Message: Decodable { let content: String? }
+                struct Delta: Decodable {
+                    let content: String?
+                    let reasoning_content: String?
+                    let reasoning: String?
+                }
+                struct Message: Decodable {
+                    let content: String?
+                    let reasoning_content: String?
+                    let reasoning: String?
+                }
                 let delta: Delta?
                 let message: Message?
                 let finish_reason: String?
@@ -308,15 +351,21 @@ nonisolated enum OpenAICompatibleClient {
         }
         guard let chunk = try? JSONDecoder().decode(Chunk.self, from: data),
               let choice = chunk.choices?.first else { return nil }
-        return (choice.delta?.content ?? choice.message?.content, choice.finish_reason)
+        let content = choice.delta?.content ?? choice.message?.content
+        let reasoning = choice.delta?.reasoning_content ?? choice.delta?.reasoning ?? choice.message?.reasoning_content ?? choice.message?.reasoning
+        return (content, reasoning, choice.finish_reason)
     }
 
     static func parseNonStreamReply(from data: Data) -> String? { parseNonStreamChoice(from: data)?.content }
 
-    private static func parseNonStreamChoice(from data: Data) -> (content: String?, finish: String?)? {
+    private static func parseNonStreamChoice(from data: Data) -> (content: String?, reasoning: String?, finish: String?)? {
         struct Payload: Decodable {
             struct Choice: Decodable {
-                struct Message: Decodable { let content: String? }
+                struct Message: Decodable {
+                    let content: String?
+                    let reasoning_content: String?
+                    let reasoning: String?
+                }
                 let message: Message?
                 let finish_reason: String?
             }
@@ -324,7 +373,7 @@ nonisolated enum OpenAICompatibleClient {
         }
         guard let decoded = try? JSONDecoder().decode(Payload.self, from: data) else { return nil }
         guard let choice = decoded.choices?.first else { return nil }
-        return (choice.message?.content, choice.finish_reason)
+        return (choice.message?.content, choice.message?.reasoning_content ?? choice.message?.reasoning, choice.finish_reason)
     }
 
     static func parseErrorMessage(from data: Data) -> String {
@@ -375,7 +424,13 @@ nonisolated enum OpenAICompatibleClient {
         defer { session.finishTasksAndInvalidate() }
 
         let stream = request.onPartial != nil
-        let body = requestBody(for: request, modelName: modelName, officialDeepSeek: deepSeek, thinking: thinking)
+        let body = requestBody(
+            for: request,
+            modelName: modelName,
+            providerKind: providerKind,
+            officialDeepSeek: deepSeek,
+            thinking: thinking
+        )
 
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
@@ -410,14 +465,27 @@ nonisolated enum OpenAICompatibleClient {
             }
 
             var accumulated = ""
+            var accumulatedReasoning = ""
             var firstTokenTime: CFAbsoluteTime?
             var chunkCount = 0
             var finishReason: String?
             var lastPublishedSize = 0
+            var lastPublishedReasoningSize = 0
             for try await line in bytes.lines {
                 try Task.checkCancellation()
                 guard let choice = parseSSEChoice(from: line) else { continue }
                 finishReason = choice.finish ?? finishReason
+
+                if let reasonDelta = choice.reasoning, !reasonDelta.isEmpty {
+                    let now = CFAbsoluteTimeGetCurrent()
+                    if firstTokenTime == nil { firstTokenTime = now }
+                    accumulatedReasoning += reasonDelta
+                    if accumulatedReasoning.utf8.count - lastPublishedReasoningSize >= 32 || lastPublishedReasoningSize == 0 {
+                        request.onPartialReasoning?(accumulatedReasoning.trimmingCharacters(in: .whitespacesAndNewlines))
+                        lastPublishedReasoningSize = accumulatedReasoning.utf8.count
+                    }
+                }
+
                 guard let delta = choice.content, !delta.isEmpty else { continue }
                 let now = CFAbsoluteTimeGetCurrent()
                 if firstTokenTime == nil { firstTokenTime = now }
@@ -426,6 +494,9 @@ nonisolated enum OpenAICompatibleClient {
                 if chunkCount == 1 || accumulated.utf8.count - lastPublishedSize >= 48 {
                     let visible = stripReasoningTags(accumulated)
                     if !visible.isEmpty { request.onPartial?(visible) }
+                    if accumulatedReasoning.isEmpty, let inlineReason = extractInlineReasoning(accumulated) {
+                        request.onPartialReasoning?(inlineReason)
+                    }
                     lastPublishedSize = accumulated.utf8.count
                 }
                 #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
@@ -441,6 +512,10 @@ nonisolated enum OpenAICompatibleClient {
                 #endif
             }
             let cleaned = stripReasoningTags(accumulated)
+            let finalReasoning = {
+                let explicit = accumulatedReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+                return explicit.isEmpty ? extractInlineReasoning(accumulated) : explicit
+            }()
             #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
             let end = CFAbsoluteTimeGetCurrent()
             let estOut = max(chunkCount, cleaned.utf8.count / 3)
@@ -454,10 +529,10 @@ nonisolated enum OpenAICompatibleClient {
             await MainActor.run { MLXLiveTelemetry.shared.finishChatGeneration(diag) }
             #endif
             if finishReason == "length" {
-                return try limitedReply(cleaned, request: request, provider: providerKind, model: modelName)
+                return try limitedReply(cleaned, reasoning: finalReasoning, request: request, provider: providerKind, model: modelName)
             }
             guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
-            return AIResponse(text: cleaned, provider: providerKind, modelID: modelName)
+            return AIResponse(text: cleaned, provider: providerKind, modelID: modelName, reasoning: finalReasoning)
         } else {
             let (data, response) = try await session.data(for: urlRequest)
             guard let http = response as? HTTPURLResponse else { throw LocalAIError.invalidResponse }
@@ -465,42 +540,62 @@ nonisolated enum OpenAICompatibleClient {
                 throw AIExternalBackendError.httpError(http.statusCode, parseErrorMessage(from: data))
             }
             guard let choice = parseNonStreamChoice(from: data) else { throw AIExternalBackendError.emptyReply }
-            let cleaned = stripReasoningTags(choice.content ?? "")
+            let rawContent = choice.content ?? ""
+            let cleaned = stripReasoningTags(rawContent)
+            let explicitReasoning = choice.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let finalReasoning = (explicitReasoning?.isEmpty == false) ? explicitReasoning : extractInlineReasoning(rawContent)
             if choice.finish == "length" {
-                return try limitedReply(cleaned, request: request, provider: providerKind, model: modelName)
+                return try limitedReply(cleaned, reasoning: finalReasoning, request: request, provider: providerKind, model: modelName)
             }
             guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
-            return AIResponse(text: cleaned, provider: providerKind, modelID: modelName)
+            return AIResponse(text: cleaned, provider: providerKind, modelID: modelName, reasoning: finalReasoning)
         }
     }
 
-    static func requestBody(for request: AIRequest, modelName: String, officialDeepSeek: Bool,
+    static func requestBody(for request: AIRequest, modelName: String,
+                            providerKind: AIProviderKind = .deepSeek,
+                            officialDeepSeek: Bool,
                             thinking: AIExternalThinking) -> [String: Any] {
         let messages = [["role": "system", "content": request.systemPrompt]]
             + request.history.map { ["role": $0.role.rawValue, "content": $0.text] }
             + [["role": "user", "content": request.input]]
-        let effort = officialDeepSeek && request.sampling == .conversational && !request.requiresJSONObject ? thinking : .off
+        let effort = (request.sampling == .conversational && !request.requiresJSONObject) ? thinking : .off
         let reasoningReserve = effort == .max ? 8_192 : (effort == .high ? 4_096 : (effort == .low ? 1_024 : 0))
         var body: [String: Any] = [
             "model": modelName, "messages": messages, "stream": request.onPartial != nil,
             "max_tokens": max(16, min(16_384, request.maximumOutputTokens + reasoningReserve))
         ]
+        let lowerModel = modelName.lowercased()
         if officialDeepSeek {
             body["thinking"] = ["type": effort == .off ? "disabled" : "enabled"]
             if effort != .off { body["reasoning_effort"] = effort.rawValue }
             if request.requiresJSONObject { body["response_format"] = ["type": "json_object"] }
+        } else if providerKind == .qwen {
+            if effort != .off {
+                body["enable_thinking"] = true
+                if effort == .low { body["thinking_budget"] = 1_024 }
+                else if effort == .high { body["thinking_budget"] = 4_096 }
+            } else {
+                body["enable_thinking"] = false
+            }
+        } else if providerKind == .openAI && (lowerModel.hasPrefix("o1") || lowerModel.hasPrefix("o3") || lowerModel.hasPrefix("o4") || lowerModel.hasPrefix("gpt-5")) {
+            if effort != .off { body["reasoning_effort"] = effort.rawValue }
+        } else if providerKind == .zai || providerKind == .kimi || providerKind == .custom {
+            if effort != .off {
+                body["thinking"] = ["type": "enabled"]
+            }
         }
         if effort == .off { body["temperature"] = request.sampling == .greedy ? 0.0 : 0.55 }
         return body
     }
 
-    private static func limitedReply(_ text: String, request: AIRequest, provider: AIProviderKind,
+    private static func limitedReply(_ text: String, reasoning: String? = nil, request: AIRequest, provider: AIProviderKind,
                                      model: String) throws -> AIResponse {
         guard request.sampling == .conversational, !request.requiresJSONObject, !text.isEmpty else {
             throw AIExternalBackendError.incompleteReply
         }
         let note = AILocalized.text("Response cut short by the output limit.", "回复达到输出上限，以下内容不完整。")
-        return AIResponse(text: "> " + note + "\n\n" + text, provider: provider, modelID: model)
+        return AIResponse(text: "> " + note + "\n\n" + text, provider: provider, modelID: model, reasoning: reasoning)
     }
 
     static func testConnection(profile: AIExternalAPIProfile, apiKey: String?) async -> Result<String, Error> {
@@ -794,6 +889,24 @@ final class AIBackendStore {
         if activeBackend == .externalAPI(id) {
             activeBackend = Self.defaultBackend
         }
+        save()
+    }
+
+    /// Switches the model ID inside an existing API profile without requiring a duplicate API entry.
+    func updateProfileModel(id: UUID, modelName: String) {
+        guard let idx = profiles.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        profiles[idx].modelName = trimmed
+        activeBackend = .externalAPI(id)
+        save()
+    }
+
+    /// Updates thinking / reasoning depth on an existing API profile in-place.
+    func updateProfileThinking(id: UUID, thinking: AIExternalThinking) {
+        guard let idx = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[idx].thinking = thinking
+        activeBackend = .externalAPI(id)
         save()
     }
 
