@@ -50,12 +50,25 @@ private struct PlanoraRootView: View {
                 }
             }
             .transition(.opacity.combined(with: .scale(scale: 0.985)))
+            .allowsHitTesting(!store.isEnteringLearningSpace)
+            .accessibilityHidden(store.isEnteringLearningSpace)
+
+        }
+        .overlayPreferenceValue(EntranceLandingPreference.self) { anchors in
+            if store.isEnteringLearningSpace {
+                GeometryReader { geometry in
+                    PlanoraEntranceFilm(landing: anchors.mapValues { geometry[$0] }) {
+                        store.isEnteringLearningSpace = false
+                    }
+                }
+                .zIndex(10)
+            }
         }
         .environment(\.planoraAppearance, effectiveAppearance)
         .environment(\.planoraTaskDisplay, store.taskDisplaySettings)
         .tint(effectiveTint)
         .preferredColorScheme(effectiveColorScheme)
-        .animation(.smooth(duration: 0.35), value: store.phase)
+        .animation(store.isEnteringLearningSpace ? nil : .smooth(duration: 0.35), value: store.phase)
         .onOpenURL { url in
             importSharedBackup(from: url)
         }

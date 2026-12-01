@@ -102,12 +102,14 @@ struct HomeDashboardView: View {
                 PlanningDestinationStrip(store: store, tasks: tasks)
                 if let focusTask = snapshot.focusTask {
                     TodayFocusCard(store: store, task: focusTask)
+                        .entranceLanding(.focus)
                     if !snapshot.upcomingProgressTasks.isEmpty {
                         Text(String(localized: "Upcoming Tasks"))
                             .font(.headline)
                             .foregroundStyle(Color.planoraInk)
                         ForEach(snapshot.upcomingProgressTasks) { task in
                             TaskRow(store: store, task: task, framed: true)
+                                .entranceLanding(.upcoming)
                         }
                     }
                     if !snapshot.upcomingTimelineItems.isEmpty {
@@ -120,10 +122,13 @@ struct HomeDashboardView: View {
                     }
                 } else if snapshot.hasTasks {
                     AllTasksCompletedCard()
+                        .entranceLanding(.focus)
                 } else {
                     EmptyTasksCard(action: onCreateRequested)
+                        .entranceLanding(.focus)
                 }
                 calendarPreviewSection(snapshot: snapshot)
+                    .entranceLanding(.calendar)
                 resultsSection
                 learningProgressSection(snapshot: snapshot)
                 HomeAttendanceSection()
@@ -154,6 +159,7 @@ struct HomeDashboardView: View {
 
             taskOverviewSection(snapshot: snapshot)
             calendarPreviewSection(snapshot: snapshot)
+                .entranceLanding(.calendar)
             resultsSection
             learningProgressSection(snapshot: snapshot)
             HomeAttendanceSection()
@@ -166,12 +172,15 @@ struct HomeDashboardView: View {
     private func taskOverviewSection(snapshot: HomeDashboardSnapshot) -> some View {
         if let focusTask = snapshot.focusTask {
             TodayFocusCard(store: store, task: focusTask)
+                .entranceLanding(.focus)
             upcomingProgressSection(tasks: snapshot.upcomingProgressTasks)
             upcomingTimelineSection(tasks: snapshot.upcomingTimelineItems)
         } else if snapshot.hasTasks {
             AllTasksCompletedCard()
+                .entranceLanding(.focus)
         } else {
             EmptyTasksCard(action: onCreateRequested)
+                .entranceLanding(.focus)
         }
     }
 
@@ -180,6 +189,7 @@ struct HomeDashboardView: View {
         if !tasks.isEmpty {
             DashboardSection(title: String(localized: "Upcoming Tasks")) {
                 TaskList(store: store, tasks: tasks)
+                    .entranceLanding(.upcoming)
             }
         }
     }

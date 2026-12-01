@@ -7,6 +7,7 @@ final class PlanoraStore {
     // MARK: - App State
 
     var phase: PlanoraPhase = .welcome
+    var isEnteringLearningSpace = false
     var curriculum: Curriculum = .ib
     var selectedSubjects: Set<String> = SubjectLibrary.normalizedSubjects(
         for: .ib,
@@ -191,12 +192,14 @@ final class PlanoraStore {
     // MARK: - Persistence
 
     func createLearningSpace() {
+        guard phase != .dashboard else { return }
         if userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             phase = .name
             return
         }
         selectedSubjects = SubjectLibrary.normalizedSubjects(for: curriculum, subjects: selectedSubjects)
         saveProfile()
+        isEnteringLearningSpace = true
         phase = .dashboard
     }
 
@@ -205,6 +208,7 @@ final class PlanoraStore {
     }
 
     func resetLearningSpace() {
+        isEnteringLearningSpace = false
         storage.clearProfile()
         userName = ""
         curriculum = .ib

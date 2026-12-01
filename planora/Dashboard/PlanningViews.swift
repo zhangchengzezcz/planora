@@ -16,6 +16,7 @@ struct PlanningDestinationStrip: View {
                     symbol: "sun.max.fill",
                     tint: .planoraAmber
                 )
+                .entranceLanding(.today)
             }
 
             NavigationLink {
@@ -27,6 +28,7 @@ struct PlanningDestinationStrip: View {
                     symbol: "calendar.badge.clock",
                     tint: .planoraBlue
                 )
+                .entranceLanding(.week)
             }
         }
         .buttonStyle(.plain)
