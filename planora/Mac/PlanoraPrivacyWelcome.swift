@@ -258,14 +258,14 @@ struct PlanoraPrivacyWelcome: View {
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("menubar.rectangle", t("A clearer menu bar assistant", "更清透的菜单栏助手"),
-                    t("See your two highest-priority unfinished tasks at a glance. Open Ask AI in a separate window from the same menu.", "一眼看到优先级最高的两项未完成任务。点击 AI，即可在独立窗口继续对话。"))
+                feature("menubar.rectangle", t("Obsidian glass & expandable floating AI", "曜黑液态玻璃与可全屏浮窗"),
+                    t("Refined black Liquid Glass for the menu bar and Ask AI panel, a pure glossy obsidian AI workspace, a separate account menu, and in-panel fullscreen expansion.", "菜单栏与问问 AI 浮窗采用无描边曜黑液态玻璃，主应用 AI 页面升级亮黑背景；新增独立头像账号菜单，支持浮窗内一键全屏展开。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
-                feature("sparkles", t("Better conversations, more model choices", "对话更清晰，模型选择更多"),
-                    t("Chat history adapts to your model's context. Replies display headings, code and JSON clearly. Optional DeepSeek models offer adjustable thinking.", "聊天上下文随模型调整，回复中的标题、代码和 JSON 更易阅读。可选接入 DeepSeek，并调整思考档位。"))
+                feature("sparkles", t("In-chat model & thinking switcher, tables & auto search", "单 API 切模型与思考、表格渲染与智能联网"),
+                    t("Switch models and thinking levels directly on one API, read Markdown tables, formulas and collapsible thoughts, and let AI decide when to search the web with full task JSON.", "同一 API 下可在聊天页直接切换模型与思考档位；优化 Markdown 表格、公式与思考过程折叠显示，支持模型自主联网搜索并传递完整任务 JSON。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
-                feature("arrow.trianglehead.clockwise.rotate.90", t("More useful ManageBac sync", "更完整的 ManageBac 同步"),
-                    t("Sync can bring in teacher instructions alongside tasks. Mark all messages as read in Planora without waiting for another sync.", "同步任务时可一并读取老师原文。在 Planora 一键标记消息已读，无需等待再次同步。"))
+                feature("square.and.arrow.up", t("Markdown sharing & batch JSON export", "任务导出 Markdown 与批量导出 JSON"),
+                    t("Copy or export any task with its deadline, description and teacher instructions as Markdown, or multi-select tasks on Mac and iOS to export JSON.", "任务详情页支持一键复制或导出含 DDL、详情与老师原文的 .md 文件；任务主页支持多选批量导出 JSON，方便同步与分享。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }

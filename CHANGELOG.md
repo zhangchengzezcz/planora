@@ -1,5 +1,15 @@
 # Changelog / 更新说明
 
+## 2.4.8 - 2026-12-01
+
+- 菜单栏与 Ask AI 浮窗升级无描边曜黑液态玻璃（上方亮黑、下层高透光学玻璃），优化菜单栏底部纯黑时间与退出按钮层次；主应用 AI 页面采用纯粹亮黑表面，聊天页底部三枚按钮统一为胶囊液态玻璃并支持浮窗内一键全屏与独立头像账号菜单。
+- 单一 API（如 DeepSeek、通义千问、Kimi、GLM、OpenAI 等）支持直接在聊天页切换不同模型与思考深度，无需重复添加 API Key；新增 Markdown 表格（支持对齐、横向滚动与整表复制）、列表、引用、公式块与可折叠深度思考展示。
+- 联网搜索新增智能决策与相关性过滤（支持由模型自主判断是否联网并提炼关键词）；向 AI 附带包含完整截止时间、详情、老师原文与考试范围的任务 JSON。
+- 任务详情页新增一键复制或导出 Markdown（`.md`），Mac 与 iOS 任务主页新增多选批量导出 JSON；同步收录学习空间开场引导动画与 iPhone/iPad Metal MLX 内存与分栏适配优化。
+- Obsidian Liquid Glass for the macOS menu bar assistant and floating Ask AI panel, paired with a pure glossy obsidian main AI workspace, unified capsule glass controls, a separate avatar account menu, and in-panel fullscreen expansion.
+- Switch models and thinking depth in-place on a single imported API profile inside chat; render Markdown tables, lists, blockquotes, formulas, and collapsible thought processes; add model-decided Auto Web Search with relevance filtering and full task JSON context.
+- Copy or export single tasks (with deadline, description, teacher instructions, and exam scope) as `.md` from task details, and batch-export multi-selected tasks to `.json` on macOS and iOS alongside the Learning Space entrance experience and iOS Metal MLX hardening.
+
 ## 2.4.7 - 2026-11-30
 
 - Mac 菜单栏助手改用无描边玻璃：深色模式上方为近纯黑，底边逐渐透出背景。只显示优先级最高的两项待办，AI 对话仍在独立窗口打开。
