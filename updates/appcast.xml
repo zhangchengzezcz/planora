@@ -9,6 +9,24 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.8</title>
+            <pubDate>Tue, 01 Dec 2026 22:53:32 +0800</pubDate>
+            <sparkle:version>61</sparkle:version>
+            <sparkle:shortVersionString>2.4.8</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.8
+
+- 菜单栏与 Ask AI 浮窗升级无描边曜黑液态玻璃，优化菜单栏底部纯黑时间与退出按钮；主应用 AI 页面采用纯黑亮面，聊天底部三按钮统一为液态玻璃胶囊，新增独立头像菜单与浮窗内一键全屏。
+- 单一 API 支持在聊天页直接切换模型与思考档位；优化 Markdown 表格、列表、公式块与可折叠深度思考显示，新增模型自主联网搜索与完整任务 JSON 传递。
+- 任务详情页支持一键复制或导出含 DDL 与老师原文的 Markdown（`.md`），任务主页支持多选批量导出 JSON；同步包含学习空间开场动画与 iOS 端侧模型适配优化。
+- Obsidian Liquid Glass for the macOS menu bar assistant and floating Ask AI panel, paired with a pure glossy obsidian AI workspace, unified capsule glass buttons, a separate avatar account menu, and in-panel fullscreen expansion.
+- Switch models and thinking depth in-place on a single API inside chat; render Markdown tables, formulas, and collapsible thoughts; add model-decided Auto Web Search with relevance filtering and full task JSON context.
+- Copy or export single tasks (with deadline, description, and teacher instructions) as `.md`, and batch-export selected tasks to `.json` on macOS and iOS.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.8/Planora-2.4.8-macOS.zip" length="21886426" type="application/octet-stream" sparkle:edSignature="VsMeTzx77nV+UgEQ576GmTk5NtPa2wZ2Pr1HVBIwg+6y7pXV7cxH+I9r2R24wKh025jSnXzCpUepruz6fLW0BQ=="/>
+        </item>
+        <item>
             <title>2.4.7</title>
             <pubDate>Mon, 30 Nov 2026 20:08:41 +0800</pubDate>
             <sparkle:version>60</sparkle:version>
@@ -45,79 +63,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.6/Planora-2.4.6-macOS.zip" length="21801205" type="application/octet-stream" sparkle:edSignature="CRzTuCb/z3YKhgWa5EOLqkbQ/d6IrQzQbdIDaJ9pPbP9ELKWiTZBtuG3Mm5mCP2XzxoFr9Arcn8Dw8J6AocnDA=="/>
-        </item>
-        <item>
-            <title>2.4.5.1</title>
-            <pubDate>Sun, 29 Nov 2026 18:21:51 +0800</pubDate>
-            <sparkle:version>58</sparkle:version>
-            <sparkle:shortVersionString>2.4.5.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.5.1
-
-## 中文
-
-- **修复中文输入法（IME）按 Enter 误发送、截断与残留问题**：
-  - 聊天输入框改用原生 AppKit `NSTextView` 输入法感知编辑器（判断 `hasMarkedText()`），在中文拼音输入法下直接按 `Enter` 上屏英文或候选项时，绝不再截断发送或残留未提交拼音；普通按 `Enter` 发送、`Shift+Enter` 换行。
-- **彻底区分「Apple 本地模型（Siri AI）」与「中国大陆 AI（通义千问直连）」状态灯**：
-  - 「Apple 本地模型（Siri AI）」绿灯仅表示 macOS 原生 `SystemLanguageModel.default` 已就绪（本机端侧 8,192 上下文）。
-  - 「中国大陆 AI（通义千问 Qwen 直连）」绿灯仅在保存阿里云百炼 API Key 后点亮，未填密钥时明确显示橙灯「未配置密钥」，不再与 Siri AI 同时误亮。
-- **「未完成任务」精确计数与防胡编任务清单**：
-  - 输入框状态胶囊更名为 **「未完成任务」**，计数严格统计全部未完成（未删除、未归档）任务，与「任务 → 进行中」一致；点击胶囊可直接查看任务明细。
-  - 对话任务上下文改为清晰分段的可读清单（标注当前时间、总数、未来 7 天、已逾期、其他任务）并加入严禁编造任务约束，同时补全「我近期有什么 / 这周要做什么」等自动触发问法。
-- **联网搜索支持国内直连「必应 + 百度百科」与国外「Google + 国际必应」**：
-  - 国内直连必应中国（`cn.bing.com`）与百度百科官方接口，免代理即可使用；国际源自动走系统 / Clash / Stash 代理支持 Google、国际必应、维基百科、DuckDuckGo 与 OpenAlex，并新增可选 Google Custom Search API Key 配置。
-
-## English
-
-- **Fixed macOS CJK IME Enter-to-commit bug**:
-  - Replaced SwiftUI `.onKeyPress(.return)` with a native AppKit `NSTextView` checking `hasMarkedText()`, so pressing Return during Chinese Pinyin composition commits text cleanly without prematurely sending or leaving ghost text behind (`Shift+Return` for newline).
-- **Clear separation of Apple Siri AI vs. China Mainland AI (Qwen)**:
-  - Apple On-Device Model (Siri AI) reflects `SystemLanguageModel.default` availability only; China Mainland AI (Alibaba Qwen Direct) only lights up green after an Alibaba DashScope API key is saved.
-- **Accurate "Open Tasks" counter & anti-hallucination task grounding**:
-  - Renamed the composer counter to **Open Tasks**, counting all active incomplete tasks, with a readable task breakdown in the popover and strict verbatim task grounding in chat prompts.
-- **Added Bing China, Baidu Baike, and Google search sources**:
-  - Direct mainland China access to Bing China & Baidu Baike plus proxy-adapted Google, global Bing, Wikipedia, DuckDuckGo, OpenAlex, and optional Google Custom Search API keys.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.5.1/Planora-2.4.5.1-macOS.zip" length="21775271" type="application/octet-stream" sparkle:edSignature="H+XuQpuJyzt6JoDa5iqRo9GelYNMu6fD3AbPLLhyekugLCoF4FyUmjIhbiU2v30zPmDw3qzff6Y9QjUplK+3Cg=="/>
-        </item>
-        <item>
-            <title>2.4.5</title>
-            <pubDate>Sun, 29 Nov 2026 17:28:32 +0800</pubDate>
-            <sparkle:version>57</sparkle:version>
-            <sparkle:shortVersionString>2.4.5</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.5
-
-## 中文
-
-- **解决本机 1B 模型「咬死一点、复读、不听指令」问题（解码 + 上下文双端修复）**：
-  - 聊天推理启用 `TopPSampler(temperature: 0.45, topP: 0.85)` + `RepetitionContext(repetitionPenalty: 1.15, repetitionContextSize: 64)`，彻底打破贪婪解码循环复读；结构化任务提取继续保持确定性 `.greedy`。
-  - 仅在明确回忆提问时才注入历史摘录，收紧本机 1B 活跃上下文窗口与「智能按需」任务触发词，确保模型始终紧扣用户最新一条消息。
-- **接入 Apple 本地模型（严格对齐 Apple 最新 macOS 26/27 FoundationModels 文档与 SDK）**：
-  - **Apple 本地模型（Siri AI · Foundation Models）**：原生调用 `SystemLanguageModel.default`、`LanguageModelSession` 流式输出、非废弃 `GenerationOptions(samplingMode:)`、`supportsLocale`、macOS 27 `contextSize` 与 `LanguageModelError` 上下文自动缩减重试。
-  - **Apple 中国大陆 AI（国行系统模型 / 通义千问直连）**：优先检测并调用国行系统端侧模型；若国行系统暂未开放 Apple 智能，支持直接填写阿里云百炼通义千问 API 密钥国内直连（免代理）。
-- **新增外部模型 API 导入（DeepSeek · GPT · 通义千问 · Kimi · 智谱 GLM · Ollama · 自定义）**：
-  - 支持在模型设置中一键预设导入、macOS 钥匙串安全存储密钥、一键测试连接与延迟、SSE 实时流式输出与 `<think>` 标签清理、国内接口直连 / 国际接口自动适配 Clash·Stash 代理，并在聊天框左下角一键切换模型。
-  - 后台自动优先级扫描继续严格限定在本机运行，不消耗外部 API 额度。
-
-## English
-
-- **Fixed local 1B repetition & attention lock-in (decoding + context)**:
-  - Chat inference now uses `TopPSampler(0.45, 0.85)` + `RepetitionContext(1.15, 64)` while structured extraction remains deterministic `.greedy`.
-  - Gates older excerpts to explicit recall prompts, tightens 1B active history and automatic task-context triggers, and focuses replies strictly on the user's latest turn.
-- **Native Apple Foundation Models (aligned with latest macOS 26/27 SDK)**:
-  - **Apple On-Device Model (Siri AI)** via `SystemLanguageModel.default`, `GenerationOptions(samplingMode:)`, `supportsLocale`, macOS 27 `contextSize`, and `LanguageModelError` recovery.
-  - **Apple China Mainland AI** supporting on-device China Apple Intelligence plus optional direct Alibaba Qwen (DashScope) fallback when macOS Apple Intelligence is unavailable in mainland China.
-- **External Model API Import (DeepSeek, OpenAI GPT, Qwen, Kimi, Z.AI GLM, Ollama, Custom OpenAI-compatible)**:
-  - Keychain-backed API keys, 1-click presets, live connection test, SSE streaming with `<think>` stripping, smart domestic-direct / international-proxy routing, and 1-click switching from the chat composer.
-
-This macOS distribution is ad-hoc signed and is not Apple-notarized.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.5/Planora-2.4.5-macOS.zip" length="21718734" type="application/octet-stream" sparkle:edSignature="TuQoPxyGBOgJ/4UthMrlk+Gz4c7bIeurYP2sCsFBdeP3k/YTT+mWHn835PlCT44lodwitZWHf87wEhNnQyFLAQ=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -210,6 +155,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: fuEX7fhN/gXZZ9+n2HiU/CGrVaqBffntBsNsSTl3rMfWB6MStH6YG+S1mLresU4eNhfVgcDRi9wmE3Q4LM49DQ==
-length: 19504
+edSignature: TYD90fNHQ2g5Z1tmgp/BNTWhlAV4ji3rRZIwTBH7j5mBJqDZ3p+P2By+VW3/u1sKZSyc5neNewtLf5LJW6GbBQ==
+length: 14106
 -->
