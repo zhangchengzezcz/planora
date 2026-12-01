@@ -68,6 +68,7 @@ nonisolated enum AIReplyBlock: Equatable {
         var codeLines: [String] = []
         var inCode = false
         var mathLines: [String] = []
+        var mathCloser = ""
         var inMath = false
 
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
@@ -122,12 +123,13 @@ nonisolated enum AIReplyBlock: Equatable {
             }
 
             if inMath {
-                if trimmed == "$$" || trimmed.hasSuffix("$$") {
-                    let tail = trimmed == "$$" ? "" : String(trimmed.dropLast(2)).trimmingCharacters(in: .whitespaces)
+                if trimmed == mathCloser || trimmed.hasSuffix(mathCloser) {
+                    let tail = trimmed == mathCloser ? "" : String(trimmed.dropLast(mathCloser.count)).trimmingCharacters(in: .whitespaces)
                     if !tail.isEmpty { mathLines.append(tail) }
                     let formula = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                     if !formula.isEmpty { blocks.append(.mathBlock(formula)) }
                     mathLines.removeAll()
+                    mathCloser = ""
                     inMath = false
                 } else {
                     mathLines.append(line)
@@ -144,15 +146,18 @@ nonisolated enum AIReplyBlock: Equatable {
                 continue
             }
 
-            if trimmed.hasPrefix("$$") {
+            if trimmed.hasPrefix("$$") || trimmed.hasPrefix("\\[") {
                 flushNonCode()
+                let isBracket = trimmed.hasPrefix("\\[")
+                let closer = isBracket ? "\\]" : "$$"
                 let after = String(trimmed.dropFirst(2))
-                if after.hasSuffix("$$"), after.count >= 2 {
+                if after.hasSuffix(closer), after.count >= 2 {
                     let single = String(after.dropLast(2)).trimmingCharacters(in: .whitespaces)
                     if !single.isEmpty { blocks.append(.mathBlock(single)) }
                 } else {
                     let first = after.trimmingCharacters(in: .whitespaces)
                     if !first.isEmpty { mathLines.append(first) }
+                    mathCloser = closer
                     inMath = true
                 }
                 idx += 1
@@ -161,9 +166,20 @@ nonisolated enum AIReplyBlock: Equatable {
 
             // Markdown table detection: header line with `|` followed by alignment separator line.
             if trimmed.contains("|"), idx + 1 < lines.count,
-               let alignments = parseTableSeparator(lines[idx + 1]) {
+               let parsedAlignments = parseTableSeparator(lines[idx + 1]) {
                 let rawHeaders = splitTableRow(line)
-                if !rawHeaders.isEmpty && rawHeaders.count == alignments.count {
+                if !rawHeaders.isEmpty && abs(parsedAlignments.count - rawHeaders.count) <= 1 {
+                    let alignments: [AITableAlignment]
+                    if parsedAlignments.count == rawHeaders.count {
+                        alignments = parsedAlignments
+                    } else if parsedAlignments.count > rawHeaders.count {
+                        alignments = Array(parsedAlignments.prefix(rawHeaders.count))
+                    } else {
+                        alignments = parsedAlignments + Array(
+                            repeating: .leading,
+                            count: rawHeaders.count - parsedAlignments.count
+                        )
+                    }
                     flushNonCode()
                     var rows: [[String]] = []
                     idx += 2
@@ -288,7 +304,12 @@ nonisolated enum AIReplyBlock: Equatable {
             }
         }
         cells.append(current.trimmingCharacters(in: .whitespaces))
-        return cells
+        return cells.map { normalizeTableCell($0) }
+    }
+
+    private static func normalizeTableCell(_ cell: String) -> String {
+        cell.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func parseTableSeparator(_ line: String) -> [AITableAlignment]? {
@@ -472,7 +493,10 @@ struct AIReplyContent: View {
     }
 
     private func tableBlock(_ table: AIReplyTable) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let widths = columnWidths(for: table)
+        let totalWidth = widths.reduce(0, +)
+
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(t("Table", "表格"))
                     .font(.caption2.weight(.semibold))
@@ -480,52 +504,107 @@ struct AIReplyContent: View {
                 Spacer()
                 copyButton(table.markdown)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.primary.opacity(0.05))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.primary.opacity(0.06))
 
-            Divider().opacity(0.25)
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(height: 1)
 
             ScrollView(.horizontal, showsIndicators: true) {
-                Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                    GridRow {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top, spacing: 0) {
                         ForEach(Array(table.headers.enumerated()), id: \.offset) { col, header in
+                            let align = col < table.alignments.count ? table.alignments[col] : .leading
                             Text(AIReplyBlock.inlineMarkdown(header))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.primary)
-                                .multilineTextAlignment(swiftUIAlignment(table.alignments[col]))
-                                .frame(minWidth: 72, maxWidth: 260, alignment: frameAlignment(table.alignments[col]))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
+                                .multilineTextAlignment(swiftUIAlignment(align))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(width: widths[col], alignment: frameAlignment(align))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .overlay(alignment: .trailing) {
+                                    if col < table.headers.count - 1 {
+                                        Rectangle()
+                                            .fill(Color.primary.opacity(0.10))
+                                            .frame(width: 1)
+                                    }
+                                }
                         }
                     }
-                    .background(Color.primary.opacity(0.06))
+                    .frame(width: totalWidth, alignment: .leading)
+                    .background(Color.primary.opacity(0.08))
 
                     ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
-                        Divider().opacity(0.18)
-                        GridRow {
-                            ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.12))
+                            .frame(width: totalWidth, height: 1)
+                        HStack(alignment: .top, spacing: 0) {
+                            ForEach(0..<widths.count, id: \.self) { col in
                                 let align = col < table.alignments.count ? table.alignments[col] : .leading
+                                let cell = col < row.count ? row[col] : ""
                                 Text(AIReplyBlock.inlineMarkdown(cell))
                                     .font(.caption)
                                     .foregroundStyle(.primary.opacity(0.92))
                                     .multilineTextAlignment(swiftUIAlignment(align))
-                                    .frame(minWidth: 72, maxWidth: 260, alignment: frameAlignment(align))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 7)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(width: widths[col], alignment: frameAlignment(align))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .overlay(alignment: .trailing) {
+                                        if col < widths.count - 1 {
+                                            Rectangle()
+                                                .fill(Color.primary.opacity(0.08))
+                                                .frame(width: 1)
+                                        }
+                                    }
                             }
                         }
-                        .background(rowIndex.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.028))
+                        .frame(width: totalWidth, alignment: .leading)
+                        .background(rowIndex.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.03))
                     }
                 }
+                .frame(width: totalWidth, alignment: .leading)
             }
         }
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
                 .allowsHitTesting(false)
         )
+    }
+
+    private func columnWidths(for table: AIReplyTable) -> [CGFloat] {
+        func visualUnits(_ text: String) -> CGFloat {
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            var best: CGFloat = 0
+            for line in lines {
+                var units: CGFloat = 0
+                for scalar in line.unicodeScalars {
+                    let v = scalar.value
+                    let wide = (0x4E00...0x9FFF).contains(v)
+                        || (0x3400...0x4DBF).contains(v)
+                        || (0x3000...0x30FF).contains(v)
+                        || (0xFF00...0xFFEF).contains(v)
+                    units += wide ? 2.0 : 1.0
+                }
+                best = max(best, units)
+            }
+            return best
+        }
+
+        return table.headers.indices.map { col in
+            var maxUnits = visualUnits(table.headers[col])
+            for row in table.rows where col < row.count {
+                maxUnits = max(maxUnits, visualUnits(row[col]))
+            }
+            let raw = maxUnits * 7.2 + 28
+            return min(240, max(88, raw))
+        }
     }
 
     private func mathCard(_ formula: String) -> some View {
