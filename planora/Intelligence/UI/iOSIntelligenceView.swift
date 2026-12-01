@@ -10,6 +10,7 @@ struct iOSIntelligenceView: View {
     @State private var modelManager = LocalAIModelManager.shared
     @State private var draft = ""
     @State private var showsHistory = false
+    @State private var showsRegularSidebar = true
     @State private var showsSettings = false
     @State private var showsOpenTasksSheet = false
     @AppStorage(AIChatContextMode.storageKey) private var contextModeRaw = AIChatContextMode.automatic.rawValue
@@ -18,6 +19,7 @@ struct iOSIntelligenceView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private let t = AILocalized.text
 
     private var messages: [AIChatMessage] { session.current?.messages ?? [] }
@@ -42,48 +44,57 @@ struct iOSIntelligenceView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            chatCanvas
-                .contentShape(Rectangle())
-                .simultaneousGesture(historySwipe)
-            if let notice = session.webSearchNotice {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(notice)
+        HStack(spacing: 0) {
+            if horizontalSizeClass == .regular && showsRegularSidebar {
+                iOSConversationSidebarDrawer(session: session)
+                    .frame(width: 264)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Divider()
+            }
+
+            VStack(spacing: 0) {
+                chatCanvas
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(historySwipe)
+                if let notice = session.webSearchNotice {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(notice)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                }
+                if let error = session.error ?? session.storageError {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .foregroundStyle(.red)
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            .lineLimit(3)
+                        Spacer(minLength: 4)
+                        Button(t("Settings", "设置")) { showsSettings = true }
+                            .font(.caption.weight(.semibold))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                }
+                if draft.utf8.count > backendStore.chatBudget.inputBytes {
+                    Text(t("Shorten this message before sending.", "请缩短消息后再发送。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
+                composerBar
             }
-            if let error = session.error ?? session.storageError {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.red)
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .lineLimit(3)
-                    Spacer(minLength: 4)
-                    Button(t("Settings", "设置")) { showsSettings = true }
-                        .font(.caption.weight(.semibold))
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
+            .safeAreaBar(edge: .top, spacing: 0) {
+                headerBar
             }
-            if draft.utf8.count > backendStore.chatBudget.inputBytes {
-                Text(t("Shorten this message before sending.", "请缩短消息后再发送。"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            composerBar
         }
         .background(PlanoraBackground())
-        .safeAreaBar(edge: .top, spacing: 0) {
-            headerBar
-        }
         .planoraHiddenNavigationBar()
         .task {
             backendStore.refreshAppleAvailability()
@@ -145,9 +156,15 @@ struct iOSIntelligenceView: View {
             ? t("Apple Local", "Apple 端侧模型") : info.name
         return HStack(spacing: 10) {
             Button {
-                showsHistory = true
+                if horizontalSizeClass == .regular {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        showsRegularSidebar.toggle()
+                    }
+                } else {
+                    showsHistory = true
+                }
             } label: {
-                Image(systemName: "line.3.horizontal")
+                Image(systemName: horizontalSizeClass == .regular ? "sidebar.left" : "line.3.horizontal")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
@@ -499,6 +516,34 @@ struct iOSIntelligenceView: View {
                         .background(Color.primary.opacity(0.06), in: Capsule())
                     }
                     .buttonStyle(.plain)
+
+                    #if !targetEnvironment(simulator) && arch(arm64) && canImport(MLXLLM)
+                    let telemetry = MLXLiveTelemetry.shared
+                    if telemetry.isGenerating || (telemetry.tokensPerSecond ?? 0) > 0 {
+                        HStack(spacing: 5) {
+                            Image(systemName: telemetry.isGenerating ? "bolt.horizontal.fill" : "speedometer")
+                                .font(.caption2.weight(.semibold))
+                            if let tps = telemetry.tokensPerSecond {
+                                Text(String(format: "%.1f tok/s", tps))
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
+                            } else {
+                                Text(t("Warming up…", "预热中…"))
+                                    .font(.caption)
+                            }
+                            if telemetry.outputTokens > 0 {
+                                Text("· \(telemetry.outputTokens) tok")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                        .foregroundStyle(telemetry.isGenerating ? Color.accentColor : Color.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    #endif
                 }
                 .padding(.horizontal, PlanoraTheme.pageHorizontalPadding)
             }
@@ -590,24 +635,75 @@ struct iOSIntelligenceView: View {
     }
 }
 
-// MARK: - iOS Conversation History Sheet
+// MARK: - iPad Sidebar & iOS Conversation History Sheet
+
+private struct iOSConversationSidebarDrawer: View {
+    var session: AIChatSession
+    @State private var query = ""
+    private let t = AILocalized.text
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(t("Conversations", "历史对话"))
+                    .font(.headline)
+                    .foregroundStyle(Color.planoraInk)
+                Spacer(minLength: 4)
+                Button {
+                    session.select(nil)
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 32, height: 32)
+                        .background(Color.primary.opacity(0.06), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t("New Chat", "新聊天"))
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField(t("Search chats…", "搜索对话…"), text: $query)
+                    .font(.subheadline)
+                    .textFieldStyle(.plain)
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+
+            List {
+                iOSConversationListRows(session: session, query: query, onSelect: {})
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+        .background(.ultraThinMaterial)
+    }
+}
 
 private struct iOSConversationHistorySheet: View {
     var session: AIChatSession
     let onClose: () -> Void
     @State private var query = ""
-    @State private var renamingThread: AIChatThread?
-    @State private var renameDraft = ""
     private let t = AILocalized.text
-
-    private var filtered: [AIChatThread] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return session.threads }
-        return session.threads.filter { thread in
-            (thread.title ?? "").lowercased().contains(q)
-                || thread.messages.contains { $0.text.lowercased().contains(q) }
-        }
-    }
 
     var body: some View {
         NavigationStack {
@@ -622,43 +718,7 @@ private struct iOSConversationHistorySheet: View {
                     }
                 }
 
-                if filtered.isEmpty {
-                    Section {
-                        Text(query.isEmpty ? t("No conversations yet", "暂无历史对话") : t("No matching chats", "未找到相关对话"))
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section(t("Conversations", "历史对话")) {
-                        ForEach(filtered) { thread in
-                            Button {
-                                session.select(thread.id)
-                                onClose()
-                            } label: {
-                                HStack {
-                                    Text(thread.title ?? t("New Chat", "新聊天"))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    if session.currentID == thread.id {
-                                        Image(systemName: "checkmark")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                            }
-                            .swipeActions(edge: .trailing) {
-                                Button(t("Delete", "删除"), role: .destructive) {
-                                    session.delete(thread.id)
-                                }
-                                Button(t("Rename", "重命名")) {
-                                    renameDraft = thread.title ?? ""
-                                    renamingThread = thread
-                                }
-                                .tint(.blue)
-                            }
-                        }
-                    }
-                }
+                iOSConversationListRows(session: session, query: query, onSelect: onClose)
             }
             .searchable(text: $query, prompt: t("Search chats…", "搜索对话…"))
             .navigationTitle(t("Conversations", "历史对话"))
@@ -667,18 +727,78 @@ private struct iOSConversationHistorySheet: View {
                     Button(String(localized: "Done"), action: onClose)
                 }
             }
-            .alert(
-                t("Rename Conversation", "重命名对话"),
-                isPresented: Binding(get: { renamingThread != nil }, set: { if !$0 { renamingThread = nil } }),
-                presenting: renamingThread
-            ) { thread in
-                TextField(t("Title", "对话名称"), text: $renameDraft)
-                Button(t("Save", "保存")) {
-                    session.rename(thread.id, title: renameDraft)
-                    renamingThread = nil
+        }
+    }
+}
+
+private struct iOSConversationListRows: View {
+    var session: AIChatSession
+    let query: String
+    let onSelect: () -> Void
+    @State private var renamingThread: AIChatThread?
+    @State private var renameDraft = ""
+    private let t = AILocalized.text
+
+    private var filtered: [AIChatThread] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return session.threads }
+        return session.threads.filter { thread in
+            (thread.title ?? "").lowercased().contains(q)
+                || thread.messages.contains { $0.text.lowercased().contains(q) }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if filtered.isEmpty {
+                Section {
+                    Text(query.isEmpty ? t("No conversations yet", "暂无历史对话") : t("No matching chats", "未找到相关对话"))
+                        .foregroundStyle(.secondary)
                 }
-                Button(String(localized: "Cancel"), role: .cancel) { renamingThread = nil }
+            } else {
+                Section(t("Conversations", "历史对话")) {
+                    ForEach(filtered) { thread in
+                        Button {
+                            session.select(thread.id)
+                            onSelect()
+                        } label: {
+                            HStack {
+                                Text(thread.title ?? t("New Chat", "新聊天"))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer()
+                                if session.currentID == thread.id {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(t("Delete", "删除"), role: .destructive) {
+                                session.delete(thread.id)
+                            }
+                            Button(t("Rename", "重命名")) {
+                                renameDraft = thread.title ?? ""
+                                renamingThread = thread
+                            }
+                            .tint(.blue)
+                        }
+                    }
+                }
             }
+        }
+        .alert(
+            t("Rename Conversation", "重命名对话"),
+            isPresented: Binding(get: { renamingThread != nil }, set: { if !$0 { renamingThread = nil } }),
+            presenting: renamingThread
+        ) { thread in
+            TextField(t("Title", "对话名称"), text: $renameDraft)
+            Button(t("Save", "保存")) {
+                session.rename(thread.id, title: renameDraft)
+                renamingThread = nil
+            }
+            Button(String(localized: "Cancel"), role: .cancel) { renamingThread = nil }
         }
     }
 }
@@ -752,6 +872,7 @@ struct iOSIntelligenceSettingsView: View {
     @State private var modelConfirmation: ModelConfirmation?
     @State private var targetVersion = LocalAIModelCatalog.miniCPM5.version
     @State private var showsDownloadActivity = false
+    @State private var confirmClearCache = false
     @AppStorage(AIWebSearchSettings.googleAPIKey) private var googleAPIKey = ""
     @AppStorage(AIWebSearchSettings.googleCX) private var googleCX = ""
     @AppStorage(AIWebSearchSettings.tavilyAPIKey) private var tavilyAPIKey = ""
@@ -876,6 +997,19 @@ struct iOSIntelligenceSettingsView: View {
                 }
             }, secondaryButton: .cancel())
         }
+        .confirmationDialog(
+            t("Clear Download Cache", "清理下载缓存"),
+            isPresented: $confirmClearCache,
+            titleVisibility: .visible
+        ) {
+            Button(t("Clear Cache", "清理缓存"), role: .destructive) {
+                Task { await modelManager.clearCache() }
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(t("Removes incomplete partial download files. Installed models stay intact.",
+                   "移除未完成的断点缓存文件，已安装模型不受影响。"))
+        }
         .sheet(isPresented: $showsDownloadActivity) {
             NavigationStack {
                 if let monitor = modelManager.downloadMonitors[model.id] {
@@ -908,6 +1042,7 @@ struct iOSIntelligenceSettingsView: View {
     }
 
     private var localModelSection: some View {
+        let supportStatus = LocalAIDeviceSupport.mlxStatus(minimumMemoryGB: model.minimumMemoryGB)
         let supported = LocalAIRuntimeFactory.supports(model)
         let installed = modelManager.installedModels[model.id]
         let state = modelManager.states[model.id] ?? .notInstalled
@@ -921,6 +1056,7 @@ struct iOSIntelligenceSettingsView: View {
                 isReady: supported && installed != nil,
                 isActive: backendStore.activeBackend == .localMLX
             ) { backendStore.select(.localMLX) }
+            hardwareStatusBanner(supportStatus)
             if supported {
                 switch state {
                 case .downloading(let completed, let total):
@@ -976,10 +1112,56 @@ struct iOSIntelligenceSettingsView: View {
                     }
                 }
             }
+            HStack {
+                Text(t("Local Storage", "本地模型占用"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(ByteCountFormatter.string(fromByteCount: modelManager.storageUsage.total, countStyle: .file))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if modelManager.storageUsage.cache > 0 {
+                    Button(t("Clear Cache", "清理缓存")) {
+                        confirmClearCache = true
+                    }
+                    .font(.caption)
+                    .disabled(modelManager.isRemoving || modelManager.isRefreshing)
+                }
+            }
         } header: {
             Text(t("Planora On-device Model", "Planora 端侧模型"))
         }
         .disabled(modelManager.isRemoving || modelManager.isRefreshing)
+    }
+
+    @ViewBuilder
+    private func hardwareStatusBanner(_ status: LocalAIDeviceSupportStatus) -> some View {
+        switch status {
+        case .supported:
+            Label(
+                t("Memory: \(String(format: "%.1f", LocalAIDeviceSupport.physicalMemoryGB)) GB · Metal GPU Ready",
+                  "设备内存约 \(String(format: "%.1f", LocalAIDeviceSupport.physicalMemoryGB)) GB · 支持端侧 Metal 推理"),
+                systemImage: "checkmark.shield.fill"
+            )
+            .font(.caption)
+            .foregroundStyle(.green)
+        case .simulator:
+            Label(
+                t("iOS Simulator detected. Metal MLX requires a physical 8 GB+ iPhone or iPad; Siri AI & APIs work here.",
+                  "检测到 iOS 模拟器。Metal MLX 需在 8 GB+ 内存真机运行；模拟器可正常使用 Siri AI 与外部 API。"),
+                systemImage: "iphone.slash"
+            )
+            .font(.caption)
+            .foregroundStyle(.orange)
+        case .insufficientMemory(let requiredGB, let availableGB):
+            Label(
+                t("Device has \(String(format: "%.1f", availableGB)) GB RAM; Planora Mini requires \(requiredGB) GB+ (iPhone 15 Pro / 16+ or M-series iPad).",
+                  "当前设备内存约 \(String(format: "%.1f", availableGB)) GB，本地运行需 \(requiredGB) GB 及以上内存（如 iPhone 15 Pro / 16 及以上或 M 系列 iPad）。"),
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.caption)
+            .foregroundStyle(.orange)
+        }
     }
 
     private var modelDiscardButton: some View {

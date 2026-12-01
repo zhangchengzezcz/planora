@@ -19,6 +19,7 @@ struct PlanoraApp: App {
     #if os(macOS)
     @State private var workspace: Workspace?
     #else
+    @Environment(\.scenePhase) private var scenePhase
     @State private var workspace: Workspace? = Workspace()
     #endif
 
@@ -116,6 +117,15 @@ struct PlanoraApp: App {
     var body: some Scene {
         WindowGroup {
             storedContent { ContentView(store: $0) }
+                .task {
+                    await LocalAIModelManager.shared.restoreDownloads()
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    guard phase != .active else { return }
+                    Task {
+                        await LocalAIRuntimeFactory.shared?.unload()
+                    }
+                }
         }
     }
 #endif

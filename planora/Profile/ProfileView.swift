@@ -451,7 +451,10 @@ private struct SettingsHomeView: View {
                             SettingsRow(
                                 icon: "sparkles",
                                 title: "Planora AI",
-                                value: AIBackendStore.shared.activeTitleParts().name,
+                                value: AIBackendStore.shared.activeTitleParts(
+                                    installedLocal: LocalAIModelManager.shared.modelForRequest(needsEnhancedUnderstanding: true)
+                                        .flatMap { LocalAIRuntimeFactory.supports($0.manifest) ? $0 : nil }
+                                ).name,
                                 showsChevron: true
                             )
                         }

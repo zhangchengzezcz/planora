@@ -1,11 +1,48 @@
 import Foundation
 import Observation
 
+nonisolated enum LocalAIDeviceSupportStatus: Equatable, Sendable {
+    case supported
+    case simulator
+    case insufficientMemory(requiredGB: Int, availableGB: Double)
+}
+
+nonisolated enum LocalAIDeviceSupport {
+    static var physicalMemoryBytes: UInt64 { ProcessInfo.processInfo.physicalMemory }
+    static var physicalMemoryGB: Double { Double(physicalMemoryBytes) / 1_073_741_824.0 }
+
+    static func hasSufficientMemory(minimumMemoryGB: Int = 8) -> Bool {
+        #if os(iOS)
+        // Allow for system-reserved memory on nominal 8 GB iPhones and iPads.
+        let minimum = max(1, minimumMemoryGB - 1)
+        #else
+        let minimum = max(0, minimumMemoryGB)
+        #endif
+        return physicalMemoryBytes >= UInt64(minimum) * 1_073_741_824
+    }
+
+    static func mlxStatus(minimumMemoryGB: Int = 8) -> LocalAIDeviceSupportStatus {
+        #if targetEnvironment(simulator)
+        return .simulator
+        #elseif (os(macOS) || os(iOS)) && arch(arm64)
+        if hasSufficientMemory(minimumMemoryGB: minimumMemoryGB) {
+            return .supported
+        }
+        return .insufficientMemory(requiredGB: minimumMemoryGB, availableGB: physicalMemoryGB)
+        #else
+        return .insufficientMemory(requiredGB: minimumMemoryGB, availableGB: physicalMemoryGB)
+        #endif
+    }
+}
+
 #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
 import MLX
 import MLXLLM
 import MLXLMCommon
 import Tokenizers
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor @Observable
 final class MLXLiveTelemetry {
@@ -97,6 +134,7 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
     private var generationID: UUID?
     private var idleTask: Task<Void, Never>?
     private var pressureSource: DispatchSourceMemoryPressure?
+    private var lifecycleTokens: [NSObjectProtocol] = []
     private var unloading = false
     private var unloadOperation: Task<Void, Never>?
     private var loadSeconds = 0.0
@@ -131,7 +169,12 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
         state = .loading
         let operationID = UUID()
         loadingID = operationID
+        #if os(iOS)
+        Memory.cacheLimit = 16 * 1_024 * 1_024
+        observeIOSLifecycle()
+        #else
         Memory.cacheLimit = 32 * 1_024 * 1_024
+        #endif
         observeMemoryPressure()
         let start = Date()
         let worker = Task.detached(priority: .userInitiated) {
@@ -336,6 +379,22 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
         pressureSource = source
     }
 
+    #if os(iOS)
+    private func observeIOSLifecycle() {
+        guard lifecycleTokens.isEmpty else { return }
+        let names: [Notification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIApplication.didEnterBackgroundNotification,
+            UIApplication.didReceiveMemoryWarningNotification
+        ]
+        lifecycleTokens = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { await self?.unload() }
+            }
+        }
+    }
+    #endif
+
     func handleMemoryPressure() async { await unload() }
 }
 #endif
@@ -351,12 +410,6 @@ nonisolated enum LocalAIRuntimeFactory {
 
     static func supports(_ model: LocalAIModelManifest) -> Bool {
         guard shared != nil else { return false }
-        #if os(iOS)
-        // Allow for system-reserved memory on nominal 8 GB iPhones and iPads.
-        let minimum = max(1, model.minimumMemoryGB - 1)
-        #else
-        let minimum = model.minimumMemoryGB
-        #endif
-        return ProcessInfo.processInfo.physicalMemory >= UInt64(minimum) * 1_073_741_824
+        return LocalAIDeviceSupport.hasSufficientMemory(minimumMemoryGB: model.minimumMemoryGB)
     }
 }

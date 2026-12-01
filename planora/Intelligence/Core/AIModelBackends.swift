@@ -388,7 +388,7 @@ nonisolated enum OpenAICompatibleClient {
         let promptTokenEst = max(1, (request.systemPrompt.utf8.count + request.input.utf8.count
             + request.history.reduce(0) { $0 + $1.text.utf8.count }) / 3)
         let start = CFAbsoluteTimeGetCurrent()
-        #if os(macOS) && arch(arm64)
+        #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
         if stream {
             await MainActor.run { MLXLiveTelemetry.shared.beginChatGeneration(promptTokens: promptTokenEst) }
         }
@@ -403,7 +403,7 @@ nonisolated enum OpenAICompatibleClient {
                     errBytes.append(b)
                     if errBytes.count >= 1_024 { break }
                 }
-                #if os(macOS) && arch(arm64)
+                #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
                 await MainActor.run { MLXLiveTelemetry.shared.cancelChatGeneration() }
                 #endif
                 throw AIExternalBackendError.httpError(http.statusCode, parseErrorMessage(from: errBytes))
@@ -428,7 +428,7 @@ nonisolated enum OpenAICompatibleClient {
                     if !visible.isEmpty { request.onPartial?(visible) }
                     lastPublishedSize = accumulated.utf8.count
                 }
-                #if os(macOS) && arch(arm64)
+                #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
                 if chunkCount == 2 || chunkCount.isMultiple(of: 6) {
                     let estTokens = max(chunkCount, accumulated.utf8.count / 3)
                     let genElapsed = max(0.02, now - (firstTokenTime ?? start))
@@ -441,7 +441,7 @@ nonisolated enum OpenAICompatibleClient {
                 #endif
             }
             let cleaned = stripReasoningTags(accumulated)
-            #if os(macOS) && arch(arm64)
+            #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
             let end = CFAbsoluteTimeGetCurrent()
             let estOut = max(chunkCount, cleaned.utf8.count / 3)
             let totalTPS = Double(estOut) / max(0.05, end - (firstTokenTime ?? start))
@@ -641,7 +641,7 @@ enum AppleFoundationModelEngine {
             + request.history.reduce(0) { $0 + $1.text.utf8.count }) / 3)
         let start = CFAbsoluteTimeGetCurrent()
         let isStream = request.onPartial != nil
-        #if os(macOS) && arch(arm64)
+        #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
         if isStream {
             await MainActor.run { MLXLiveTelemetry.shared.beginChatGeneration(promptTokens: promptTokenEst) }
         }
@@ -660,7 +660,7 @@ enum AppleFoundationModelEngine {
                     latest = snapshot.content
                     steps += 1
                     request.onPartial?(latest)
-                    #if os(macOS) && arch(arm64)
+                    #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
                     if steps == 2 || steps.isMultiple(of: 5) {
                         let estTokens = max(steps, latest.utf8.count / 3)
                         let elapsed = max(0.02, now - (firstTokenTime ?? start))
@@ -672,7 +672,7 @@ enum AppleFoundationModelEngine {
                     }
                     #endif
                 }
-                #if os(macOS) && arch(arm64)
+                #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
                 let end = CFAbsoluteTimeGetCurrent()
                 let estOut = max(steps, latest.utf8.count / 3)
                 let diag = AIInferenceDiagnostics(
@@ -695,7 +695,7 @@ enum AppleFoundationModelEngine {
                 return AIResponse(text: trimmed, provider: .appleFoundation, modelID: "apple-foundation")
             }
         } catch {
-            #if os(macOS) && arch(arm64)
+            #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
             if isStream {
                 await MainActor.run { MLXLiveTelemetry.shared.cancelChatGeneration() }
             }
