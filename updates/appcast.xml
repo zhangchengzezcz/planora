@@ -9,6 +9,24 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.4.9</title>
+            <pubDate>Wed, 02 Dec 2026 23:50:42 +0800</pubDate>
+            <sparkle:version>62</sparkle:version>
+            <sparkle:shortVersionString>2.4.9</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.9
+
+- 全端加速 ManageBac 同步（多页并行抓取与课程并行解析）；批量同步改为仅拉取未完成任务的教师原文并隔离超时错误，确保同步流程不再被卡住或失败。
+- Apple 与 Windows 任务详情页支持对任意单个任务（含已完成及历史任务）按需点击「获取 / 刷新教师原文」。
+- 全面修复双端 AI 回复渲染与多模型兼容：Markdown 表格转义、`<br>` 与数学公式块/行内保护、`<think>` / `<thought>` 过滤、OpenAI `o1`/`o3`/`o4`/`gpt-5` 与 Ollama/DeepSeek/Qwen 参数适配、取消生成与错误提示优化，以及 Windows 浅色模式对比度、多配置文件密钥库和本地模型进程稳定性提升。
+- Accelerated ManageBac sync across Apple and Windows with 6-way parallel page scraping; bulk instruction sync now fetches incomplete tasks only with isolated timeouts so sync stays fast and resilient.
+- On-demand single-task teacher instruction fetching now works for any ManageBac task—including completed and historical tasks—on macOS, iOS, and Windows.
+- Fixes across AI Markdown/math/table rendering, `<think>`/`<thought>` tag filtering, OpenAI reasoning & Ollama/DeepSeek/Qwen payloads, stream cancellation, Windows Light Mode reply contrast, multi-profile DPAPI key storage, and local GPU runner stability.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.9/Planora-2.4.9-macOS.zip" length="21936260" type="application/octet-stream" sparkle:edSignature="KHtO4JYnakT8UxGhYDxtBsY7HzKOskVjYPXbx32HgWs59zxg+DqYSdcv7c2KznXHo0LEjJO2hCg+UhQ7N3wSAA=="/>
+        </item>
+        <item>
             <title>2.4.8</title>
             <pubDate>Tue, 01 Dec 2026 22:53:32 +0800</pubDate>
             <sparkle:version>61</sparkle:version>
@@ -44,25 +62,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.7/Planora-2.4.7-macOS.zip" length="21918542" type="application/octet-stream" sparkle:edSignature="+HmUlmzoVYBEB51U58FIzK4rTVo1dvMuffPpk0B1cy5xFFyxU+x+f982mN+1o/6qWbcrzW10zEkrT6e6cNkGBg=="/>
-        </item>
-        <item>
-            <title>2.4.6</title>
-            <pubDate>Sun, 29 Nov 2026 23:03:21 +0800</pubDate>
-            <sparkle:version>59</sparkle:version>
-            <sparkle:shortVersionString>2.4.6</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.6
-
-- iPhone 和 iPad 的任务详情与编辑页采用原生工具栏，去除重复的玻璃材质。聊天输入区与发送按钮共用一层玻璃。
-- iPhone、iPad 和 Mac 的完整任务页新增独立说明区，任务页和日历都可在 App 内按需读取老师原文。JSON v9 备份新增任务说明字段，兼容旧备份。
-- 手机端新增 Planora AI 标签，可在聊天区从左缘右滑查看历史对话。iOS 和 macOS 在系统模型就绪时均可直接使用 Apple 端侧模型，无需密钥；阿里云通义千问和其他外部模型保持独立，端侧不可用时不会自动改走云端。
-- Use native iPhone and iPad task toolbars without duplicate glass, and a single glass surface for the mobile chat composer.
-- Show task descriptions prominently across iPhone, iPad and Mac. Read teacher instructions inside task details or the calendar, and transfer descriptions in backward-compatible JSON v9 backups.
-- Add the Planora AI tab on iOS with a swipe from the left edge to open conversation history. On both platforms, use Apple's on-device model without a key when available. Qwen Cloud and external providers remain separate; there is no automatic cloud fallback.
-
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.6/Planora-2.4.6-macOS.zip" length="21801205" type="application/octet-stream" sparkle:edSignature="CRzTuCb/z3YKhgWa5EOLqkbQ/d6IrQzQbdIDaJ9pPbP9ELKWiTZBtuG3Mm5mCP2XzxoFr9Arcn8Dw8J6AocnDA=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -155,6 +154,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: TYD90fNHQ2g5Z1tmgp/BNTWhlAV4ji3rRZIwTBH7j5mBJqDZ3p+P2By+VW3/u1sKZSyc5neNewtLf5LJW6GbBQ==
-length: 14106
+edSignature: SZB8IxiGlQQB2NDSuWeNcktcejc4hmqV1nzARvUv4w2dPEUfRf4JFRj5jN7NyG1hJgtpp6t4/qN/vgm55FQ8Cg==
+length: 14233
 -->
