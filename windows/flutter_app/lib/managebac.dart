@@ -4,6 +4,9 @@ const kManageBacSignInUrl = 'https://signin.managebac.com/';
 
 final _schoolHost = RegExp(r'^[a-z0-9][a-z0-9-]*\.managebac\.(com|cn)$');
 final _path = RegExp(r'^/student/classes/(\d+)/core_tasks/(\d+)/?$');
+final _taskDetailPath = RegExp(
+  r'^/student/(?:classes/[0-9]+/(?:core_tasks|tasks)|tasks)/[0-9]+/?$',
+);
 const manageBacViews = {'upcoming', 'overdue', 'past'};
 
 bool isManageBacHost(String host) {
@@ -80,6 +83,83 @@ Uri? manageBacStudentPage(String input) {
     return null;
   }
   return Uri.https(uri.host, '/student/tasks_and_deadlines');
+}
+
+/// Normalizes a ManageBac task detail URL if it belongs to [schoolHost] and
+/// points to a student task or core task page (supporting historical/completed tasks).
+Uri? manageBacTaskDetailUrl(String? raw, String? schoolHost) {
+  if (raw == null || schoolHost == null) return null;
+  final school = manageBacSchoolHomeUrl(schoolHost);
+  final address = raw.trim();
+  if (school == null || address.isEmpty) return null;
+  final uri = Uri.tryParse(address);
+  if (uri == null ||
+      uri.scheme.toLowerCase() != 'https' ||
+      uri.host.toLowerCase() != school.host.toLowerCase() ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort ||
+      !_taskDetailPath.hasMatch(uri.path)) {
+    return null;
+  }
+  final cleanPath = uri.path.endsWith('/')
+      ? uri.path.substring(0, uri.path.length - 1)
+      : uri.path;
+  return Uri.https(school.host, cleanPath);
+}
+
+/// Selects ManageBac detail URLs for bulk instruction sync.
+///
+/// Historical/completed/past tasks and tasks that already have cached
+/// instructions are excluded during bulk sync for speed and reliability;
+/// users can still fetch instructions on-demand inside any single task.
+List<String> selectManageBacInstructionUrls(
+  Iterable<RecordData> tasks,
+  String? schoolHost, {
+  required ManageBacSyncMode mode,
+  int? limit,
+}) {
+  if (schoolHost == null) return const [];
+  final maxItems = limit ?? (mode == ManageBacSyncMode.quick ? 8 : 16);
+  final candidates = <({String url, int rank, DateTime deadline, int index})>[];
+  var index = 0;
+  for (final task in tasks) {
+    final currentIndex = index++;
+    if (task['isCompleted'] == true) continue;
+    final remoteStatus = string(task, 'remoteStatus').toLowerCase();
+    if (remoteStatus == 'completed' || remoteStatus == 'past') continue;
+    if (string(task, 'remoteInstructions').trim().isNotEmpty) continue;
+    final url = manageBacTaskDetailUrl(
+      string(task, 'externalURLString'),
+      schoolHost,
+    );
+    if (url == null) continue;
+    final rank = remoteStatus == 'overdue' ? 1 : 0;
+    final due =
+        DateTime.tryParse(string(task, 'deadline')) ??
+        DateTime.utc(2200, 1, 1);
+    candidates.add((
+      url: url.toString(),
+      rank: rank,
+      deadline: due,
+      index: currentIndex,
+    ));
+  }
+  candidates.sort((a, b) {
+    final r = a.rank.compareTo(b.rank);
+    if (r != 0) return r;
+    final d = a.deadline.compareTo(b.deadline);
+    if (d != 0) return d;
+    return a.index.compareTo(b.index);
+  });
+  final seen = <String>{};
+  final urls = <String>[];
+  for (final item in candidates) {
+    if (seen.add(item.url)) {
+      urls.add(item.url);
+      if (urls.length >= maxItems) break;
+    }
+  }
+  return urls;
 }
 
 enum ManageBacSyncMode {
@@ -320,9 +400,10 @@ RecordData? normalizeScrapedManageBacTask(
       'deadlineDayIdentifier': dayId(due.toLocal()),
     },
     if (raw['statusIsAuthoritative'] == true) 'isCompleted': isCompleted,
+    if (remoteStatus.isNotEmpty) 'remoteStatus': remoteStatus,
     if (gradeText.isNotEmpty) 'remoteGradeText': gradeText,
-    if (earned != null) 'remoteScoreEarned': earned,
-    if (possible != null) 'remoteScorePossible': possible,
+    'remoteScoreEarned': ?earned,
+    'remoteScorePossible': ?possible,
     if (instructions.isNotEmpty) 'remoteInstructions': instructions,
   };
 }

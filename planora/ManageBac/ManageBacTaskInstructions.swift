@@ -20,7 +20,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
 
     static func syncURLs(for records: [ManageBacTaskRecord], schoolHost: String, mode: ManageBacSyncMode,
                          checked: [URL: Date], now: Date = Date()) -> [URL] {
-        let maximum = mode == .quick ? 6 : 24
+        let maximum = mode == .quick ? 8 : 16
         let cooldown: TimeInterval = mode == .quick ? 6 * 3_600 : 24 * 3_600
         var ranked: [(url: URL, status: Int, date: Date, index: Int)] = []
         var inline = Set<URL>()
@@ -30,8 +30,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
             if let last = checked[url], now.timeIntervalSince(last) < cooldown { continue }
             switch record.remoteStatus {
             case .past, .completed:
-                guard mode == .full else { continue }
-                ranked.append((url, 2, record.deadline ?? .distantFuture, index))
+                continue
             case .overdue:
                 ranked.append((url, 1, record.deadline ?? .distantFuture, index))
             default:
@@ -67,7 +66,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
               var parts = URLComponents(string: address), parts.scheme?.lowercased() == "https",
               parts.host?.lowercased() == school.host, parts.user == nil, parts.password == nil,
               parts.port == nil,
-              parts.percentEncodedPath.range(of: #"^/student/(?:classes/[0-9]+/core_tasks|tasks)/[0-9]+/?$"#,
+              parts.percentEncodedPath.range(of: #"^/student/(?:classes/[0-9]+/(?:core_tasks|tasks)|tasks)/[0-9]+/?$"#,
                                              options: .regularExpression) != nil else { return nil }
         parts.query = nil
         parts.fragment = nil
@@ -85,7 +84,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
                 target = url
                 let configuration = WKWebViewConfiguration()
                 configuration.websiteDataStore = .default()
-                configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+                configuration.defaultWebpagePreferences.allowsContentJavaScript = true
                 #if os(macOS)
                 configuration.preferences.inactiveSchedulingPolicy = .none
                 #endif
@@ -93,7 +92,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
                 webView = view
                 view.navigationDelegate = self
                 timeout = Task { [weak self] in
-                    do { try await Task.sleep(for: .seconds(12)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
                     self?.finish(.failure(ManageBacConnectionError.invalidResponse))
                 }
                 view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
@@ -124,8 +123,15 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task {
             do {
-                let value = try await webView.callAsyncJavaScript(Self.script, arguments: [:], in: nil, contentWorld: .defaultClient)
-                finish(.success(Self.normalized(value as? String)))
+                let first = try await webView.callAsyncJavaScript(Self.script, arguments: [:], in: nil, contentWorld: .defaultClient)
+                if let normalized = Self.normalized(first as? String) {
+                    finish(.success(normalized))
+                    return
+                }
+                // Completed or Turbo-rendered tasks may hydrate rich-text previews shortly after didFinish.
+                try? await Task.sleep(for: .milliseconds(150))
+                let retried = try await webView.callAsyncJavaScript(Self.script, arguments: [:], in: nil, contentWorld: .defaultClient)
+                finish(.success(Self.normalized(retried as? String)))
             } catch { finish(.failure(error)) }
         }
     }
@@ -139,8 +145,12 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
     }
 
     private func matchesTarget(_ url: URL?) -> Bool {
-        guard let target, let url, url.query == nil else { return false }
-        return Self.destination(url.absoluteString, schoolHost: target.host) == target
+        guard let target, let url else { return false }
+        if Self.destination(url.absoluteString, schoolHost: target.host) == target { return true }
+        guard let scheme = url.scheme?.lowercased(), scheme == "https",
+              url.host?.lowercased() == target.host?.lowercased() else { return false }
+        let lowerPath = url.path.lowercased()
+        return lowerPath.hasPrefix("/student/") && !lowerPath.contains("login") && !lowerPath.contains("sign_in")
     }
 
     private func finish(_ value: Result<String?, any Error>) {
@@ -218,13 +228,13 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
       while (index < tasks.length && !controller.signal.aborted) {
         const url = new URL(tasks[index++]);
         if (url.origin !== location.origin ||
-            !/^\/student\/(?:classes\/[0-9]+\/core_tasks|tasks)\/[0-9]+$/.test(url.pathname) ||
+            !/^\/student\/(?:classes\/[0-9]+\/(?:core_tasks|tasks)|tasks)\/[0-9]+$/.test(url.pathname) ||
             url.search || url.hash || url.username || url.password) continue;
         let instructions = null;
         const request = new AbortController();
         const stopRequest = () => request.abort();
         controller.signal.addEventListener('abort', stopRequest, { once: true });
-        const timeout = setTimeout(stopRequest, 4000);
+        const timeout = setTimeout(stopRequest, 3500);
         try {
           const options = { credentials: 'same-origin', redirect: 'manual',
                             signal: request.signal, headers: { Accept: 'text/html' } };
@@ -249,7 +259,7 @@ final class ManageBacTaskInstructions: NSObject, WKNavigationDelegate {
       }
     };
     try {
-      await Promise.all(Array.from({ length: 4 }, worker));
+      await Promise.all(Array.from({ length: 6 }, worker));
       return JSON.stringify(results);
     } finally {
       clearTimeout(limit);

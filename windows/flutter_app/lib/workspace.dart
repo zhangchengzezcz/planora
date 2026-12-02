@@ -356,6 +356,17 @@ class Workspace {
     });
   }
 
+  Future<void> deleteTasksPermanently(Iterable<Object?> ids) {
+    final targetIds = ids.toSet();
+    if (targetIds.isEmpty) return Future<void>.value();
+    return _mutate(() {
+      final remaining = tasks
+          .where((r) => !targetIds.contains(r['id']))
+          .toList();
+      return {...data, 'tasks': remaining};
+    });
+  }
+
   Future<void> updateTasks(List<RecordData> edits) => _mutate(() {
     final next = {for (final row in tasks) row['id']: row};
     for (final task in edits) {
@@ -583,7 +594,7 @@ class Workspace {
   }
 
   int priority(RecordData task, DateTime now) {
-    if (preferences['priority'] == 'manual') {
+    if ((preferences['priorityMode'] ?? preferences['priority']) == 'manual') {
       return (task['importance'] as num? ?? 1).toInt().clamp(0, 2);
     }
     final due = taskDate(task, 'deadline');
@@ -604,7 +615,8 @@ class Workspace {
     DateTime now, {
     bool chinese = true,
   }) {
-    final modeManual = preferences['priority'] == 'manual';
+    final modeManual =
+        (preferences['priorityMode'] ?? preferences['priority']) == 'manual';
     final due = taskDate(task, 'deadline');
     final minutes = (task['estimatedMinutes'] as num? ?? 0).toInt();
     final importance = (task['importance'] as num? ?? 1).toInt().clamp(0, 2);
@@ -731,6 +743,7 @@ class Vault {
   final Workspace workspace;
   Vault(this.workspace);
   File get _file => File('${workspace.folder.path}/provider-key.dat');
+  File get _multiFile => File('${workspace.folder.path}/provider-keys.json');
   List<int> _crypt(List<int> bytes, String origin, bool encrypt) {
     if (!Platform.isWindows) {
       throw UnsupportedError('Windows DPAPI is required.');
@@ -771,6 +784,16 @@ class Vault {
   }
 
   Future<String> read(String origin) async {
+    if (await _multiFile.exists()) {
+      try {
+        final map = jsonDecode(await _multiFile.readAsString());
+        if (map is Map && map[origin] is String) {
+          return utf8.decode(
+            _crypt(base64Decode(map[origin] as String), origin, false),
+          );
+        }
+      } catch (_) {}
+    }
     if (!await _file.exists()) return '';
     try {
       return utf8.decode(
@@ -787,10 +810,22 @@ class Vault {
       _crypt(utf8.encode(key.trim()), origin, true),
     );
     await workspace.folder.create(recursive: true);
-    final temp = File('${_file.path}.${uuid()}.tmp');
+    final entries = <String, String>{};
+    if (await _multiFile.exists()) {
+      try {
+        final existing = jsonDecode(await _multiFile.readAsString());
+        if (existing is Map) {
+          existing.forEach((k, v) {
+            if (k is String && v is String) entries[k] = v;
+          });
+        }
+      } catch (_) {}
+    }
+    entries[origin] = contents;
+    final temp = File('${_multiFile.path}.${uuid()}.tmp');
     try {
-      await temp.writeAsString(contents, flush: true);
-      await temp.rename(_file.path);
+      await temp.writeAsString(jsonEncode(entries), flush: true);
+      await temp.rename(_multiFile.path);
     } finally {
       if (await temp.exists()) await temp.delete();
     }

@@ -282,13 +282,18 @@ nonisolated enum OpenAICompatibleClient {
 
     static func endpointURL(baseURL: String) -> URL? {
         let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !trimmed.isEmpty else { return nil }
-        let full = trimmed.hasSuffix("/chat/completions") ? trimmed : "\(trimmed)/chat/completions"
-        guard let url = URL(string: full),
-              let scheme = url.scheme?.lowercased(), (scheme == "https" || scheme == "http"),
-              let host = url.host, !host.isEmpty else { return nil }
-        return url
+        guard !trimmed.isEmpty, var components = URLComponents(string: trimmed) else { return nil }
+        guard let scheme = components.scheme?.lowercased(), (scheme == "https" || scheme == "http"),
+              let host = components.host, !host.isEmpty else { return nil }
+        var cleanPath = components.path
+        while cleanPath.hasSuffix("/") { cleanPath.removeLast() }
+        if cleanPath.isEmpty {
+            cleanPath = "/v1/chat/completions"
+        } else if !cleanPath.hasSuffix("/chat/completions") {
+            cleanPath += "/chat/completions"
+        }
+        components.path = cleanPath
+        return components.url
     }
 
     static func shouldRouteThroughProxy(url: URL, profileUsesProxy: Bool) -> Bool {
@@ -299,39 +304,77 @@ nonisolated enum OpenAICompatibleClient {
         return true
     }
 
-    static func stripReasoningTags(_ raw: String) -> String {
+    private static let thinkingTags = ["think", "thought"]
+
+    static func stripReasoningTags(_ raw: String, trimPartialPrefix: Bool = false) -> String {
         var text = raw
-        if let regex = try? NSRegularExpression(pattern: #"<think>[\s\S]*?</think>"#, options: [.caseInsensitive]) {
-            let range = NSRange(text.startIndex..., in: text)
-            text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        for tag in thinkingTags {
+            let pattern = "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>"
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                let range = NSRange(text.startIndex..., in: text)
+                text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+            }
+            if let open = text.range(of: "<\(tag)", options: .caseInsensitive) {
+                text = String(text[..<open.lowerBound])
+            }
         }
-        if let open = text.range(of: "<think>", options: .caseInsensitive) {
-            text = String(text[..<open.lowerBound])
+        if trimPartialPrefix, let lastLt = text.lastIndex(of: "<") {
+            let tail = String(text[lastLt...]).lowercased()
+            if thinkingTags.contains(where: { "<\($0)".hasPrefix(tail) || "</\($0)".hasPrefix(tail) }) {
+                text = String(text[..<lastLt])
+            }
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func extractInlineReasoning(_ raw: String) -> String? {
-        guard let open = raw.range(of: "<think>", options: .caseInsensitive) else { return nil }
-        let afterOpen = raw[open.upperBound...]
-        let segment: Substring
-        if let close = afterOpen.range(of: "</think>", options: .caseInsensitive) {
-            segment = afterOpen[..<close.lowerBound]
-        } else {
-            segment = afterOpen
+        var best: String?
+        for tag in thinkingTags {
+            guard let open = raw.range(of: "<\(tag)>", options: .caseInsensitive) else { continue }
+            let afterOpen = raw[open.upperBound...]
+            let segment: Substring
+            if let close = afterOpen.range(of: "</\(tag)>", options: .caseInsensitive) {
+                segment = afterOpen[..<close.lowerBound]
+            } else {
+                segment = afterOpen
+            }
+            let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { best = trimmed; break }
         }
-        let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        return best
+    }
+
+    private enum SSELineResult {
+        case done
+        case error(String)
+        case choice(content: String?, reasoning: String?, finish: String?)
     }
 
     static func parseSSEDelta(from line: String) -> String? { parseSSEChoice(from: line)?.content }
 
     private static func parseSSEChoice(from line: String) -> (content: String?, reasoning: String?, finish: String?)? {
+        if case .choice(let content, let reasoning, let finish) = parseSSELine(line) {
+            return (content, reasoning, finish)
+        }
+        return nil
+    }
+
+    private static func parseSSELine(_ line: String) -> SSELineResult? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("data:") else { return nil }
-        let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
-        guard !payload.isEmpty, payload != "[DONE]", let data = payload.data(using: .utf8) else { return nil }
+        guard !trimmed.isEmpty else { return nil }
+        let payload: String
+        if trimmed.hasPrefix("data:") {
+            payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        } else if trimmed.hasPrefix("{") {
+            payload = trimmed
+        } else {
+            return nil
+        }
+        guard !payload.isEmpty else { return nil }
+        if payload == "[DONE]" { return .done }
+        guard let data = payload.data(using: .utf8) else { return nil }
         struct Chunk: Decodable {
+            struct ErrorEnvelope: Decodable { let message: String? }
             struct Choice: Decodable {
                 struct Delta: Decodable {
                     let content: String?
@@ -347,13 +390,17 @@ nonisolated enum OpenAICompatibleClient {
                 let message: Message?
                 let finish_reason: String?
             }
+            let error: ErrorEnvelope?
             let choices: [Choice]?
         }
-        guard let chunk = try? JSONDecoder().decode(Chunk.self, from: data),
-              let choice = chunk.choices?.first else { return nil }
+        guard let chunk = try? JSONDecoder().decode(Chunk.self, from: data) else { return nil }
+        if let errMsg = chunk.error?.message, !errMsg.isEmpty {
+            return .error(String(errMsg.prefix(220)))
+        }
+        guard let choice = chunk.choices?.first else { return nil }
         let content = choice.delta?.content ?? choice.message?.content
         let reasoning = choice.delta?.reasoning_content ?? choice.delta?.reasoning ?? choice.message?.reasoning_content ?? choice.message?.reasoning
-        return (content, reasoning, choice.finish_reason)
+        return .choice(content: content, reasoning: reasoning, finish: choice.finish_reason)
     }
 
     static func parseNonStreamReply(from data: Data) -> String? { parseNonStreamChoice(from: data)?.content }
@@ -397,6 +444,7 @@ nonisolated enum OpenAICompatibleClient {
         apiKey: String?,
         displayName: String,
         providerKind: AIProviderKind,
+        preset: AIExternalAPIPreset? = nil,
         usesProxy: Bool,
         thinking: AIExternalThinking = .off,
         defaults: UserDefaults = .standard
@@ -405,7 +453,8 @@ nonisolated enum OpenAICompatibleClient {
             throw AIExternalBackendError.invalidEndpoint(baseURL)
         }
         let trimmedKey = (apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedKey.isEmpty, let host = url.host?.lowercased(), host != "127.0.0.1", host != "localhost" {
+        if trimmedKey.isEmpty, let host = url.host?.lowercased(),
+           host != "127.0.0.1", host != "localhost", host != "::1", host != "[::1]" {
             throw AIExternalBackendError.missingAPIKey(displayName)
         }
 
@@ -421,13 +470,21 @@ nonisolated enum OpenAICompatibleClient {
         }
         #endif
         let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
+        var shouldAbortSession = false
+        defer {
+            if shouldAbortSession {
+                session.invalidateAndCancel()
+            } else {
+                session.finishTasksAndInvalidate()
+            }
+        }
 
         let stream = request.onPartial != nil
         let body = requestBody(
             for: request,
             modelName: modelName,
             providerKind: providerKind,
+            preset: preset,
             officialDeepSeek: deepSeek,
             thinking: thinking
         )
@@ -450,122 +507,160 @@ nonisolated enum OpenAICompatibleClient {
         #endif
 
         if stream {
-            let (bytes, response) = try await session.bytes(for: urlRequest)
-            guard let http = response as? HTTPURLResponse else { throw LocalAIError.invalidResponse }
-            if !(200...299).contains(http.statusCode) {
-                var errBytes = Data()
-                for try await b in bytes {
-                    errBytes.append(b)
-                    if errBytes.count >= 1_024 { break }
+            do {
+                let (bytes, response) = try await session.bytes(for: urlRequest)
+                guard let http = response as? HTTPURLResponse else { throw LocalAIError.invalidResponse }
+                if !(200...299).contains(http.statusCode) {
+                    var errBytes = Data()
+                    for try await b in bytes {
+                        errBytes.append(b)
+                        if errBytes.count >= 16_384 { break }
+                    }
+                    throw AIExternalBackendError.httpError(http.statusCode, parseErrorMessage(from: errBytes))
                 }
+
+                var accumulated = ""
+                var accumulatedReasoning = ""
+                var firstTokenTime: CFAbsoluteTime?
+                var chunkCount = 0
+                var finishReason: String?
+                var lastPublishedSize = 0
+                var lastPublishedReasoningSize = 0
+                var lastPublishedVisibleEmpty = true
+                for try await line in bytes.lines {
+                    try Task.checkCancellation()
+                    guard let event = parseSSELine(line) else { continue }
+                    if case .done = event { break }
+                    if case .error(let msg) = event {
+                        throw AIExternalBackendError.httpError(http.statusCode, msg)
+                    }
+                    guard case .choice(let contentDelta, let reasonDelta, let finish) = event else { continue }
+                    finishReason = finish ?? finishReason
+
+                    if let reasonDelta, !reasonDelta.isEmpty {
+                        let now = CFAbsoluteTimeGetCurrent()
+                        if firstTokenTime == nil { firstTokenTime = now }
+                        accumulatedReasoning += reasonDelta
+                        if accumulatedReasoning.utf8.count - lastPublishedReasoningSize >= 32 || lastPublishedReasoningSize == 0 {
+                            request.onPartialReasoning?(accumulatedReasoning.trimmingCharacters(in: .whitespacesAndNewlines))
+                            lastPublishedReasoningSize = accumulatedReasoning.utf8.count
+                        }
+                    }
+
+                    guard let delta = contentDelta, !delta.isEmpty else { continue }
+                    let now = CFAbsoluteTimeGetCurrent()
+                    if firstTokenTime == nil { firstTokenTime = now }
+                    accumulated += delta
+                    chunkCount += 1
+                    if chunkCount == 1 || accumulated.utf8.count - lastPublishedSize >= 48 {
+                        let visible = stripReasoningTags(accumulated, trimPartialPrefix: true)
+                        if !visible.isEmpty || !lastPublishedVisibleEmpty {
+                            request.onPartial?(visible)
+                            lastPublishedVisibleEmpty = visible.isEmpty
+                        }
+                        if accumulatedReasoning.isEmpty, let inlineReason = extractInlineReasoning(accumulated) {
+                            request.onPartialReasoning?(inlineReason)
+                        }
+                        lastPublishedSize = accumulated.utf8.count
+                    }
+                    #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
+                    if chunkCount == 2 || chunkCount.isMultiple(of: 6) {
+                        let estTokens = max(chunkCount, accumulated.utf8.count / 3)
+                        let genElapsed = max(0.02, now - (firstTokenTime ?? start))
+                        let tps = Double(estTokens) / genElapsed
+                        let ttft = max(0, (firstTokenTime ?? now) - start)
+                        await MainActor.run {
+                            MLXLiveTelemetry.shared.updateStreaming(outputTokens: estTokens, tokensPerSecond: tps, firstTokenSeconds: ttft)
+                        }
+                    }
+                    #endif
+                }
+                let cleaned = stripReasoningTags(accumulated)
+                let finalReasoning = {
+                    let explicit = accumulatedReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return explicit.isEmpty ? extractInlineReasoning(accumulated) : explicit
+                }()
+                #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
+                let end = CFAbsoluteTimeGetCurrent()
+                let estOut = max(chunkCount, cleaned.utf8.count / 3)
+                let totalTPS = Double(estOut) / max(0.05, end - (firstTokenTime ?? start))
+                let diag = AIInferenceDiagnostics(
+                    modelID: modelName, modelVersion: "api", loadSeconds: 0,
+                    firstTokenSeconds: max(0, (firstTokenTime ?? end) - start),
+                    inputTokens: promptTokenEst, outputTokens: estOut,
+                    tokensPerSecond: totalTPS, activeMemoryBytes: 0, peakMemoryBytes: 0
+                )
+                await MainActor.run { MLXLiveTelemetry.shared.finishChatGeneration(diag) }
+                #endif
+                if finishReason == "length" {
+                    return try limitedReply(cleaned, reasoning: finalReasoning, request: request, provider: providerKind, model: modelName)
+                }
+                guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
+                return AIResponse(text: cleaned, provider: providerKind, modelID: modelName, reasoning: finalReasoning)
+            } catch {
+                shouldAbortSession = true
                 #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
                 await MainActor.run { MLXLiveTelemetry.shared.cancelChatGeneration() }
                 #endif
-                throw AIExternalBackendError.httpError(http.statusCode, parseErrorMessage(from: errBytes))
+                throw error
             }
-
-            var accumulated = ""
-            var accumulatedReasoning = ""
-            var firstTokenTime: CFAbsoluteTime?
-            var chunkCount = 0
-            var finishReason: String?
-            var lastPublishedSize = 0
-            var lastPublishedReasoningSize = 0
-            for try await line in bytes.lines {
-                try Task.checkCancellation()
-                guard let choice = parseSSEChoice(from: line) else { continue }
-                finishReason = choice.finish ?? finishReason
-
-                if let reasonDelta = choice.reasoning, !reasonDelta.isEmpty {
-                    let now = CFAbsoluteTimeGetCurrent()
-                    if firstTokenTime == nil { firstTokenTime = now }
-                    accumulatedReasoning += reasonDelta
-                    if accumulatedReasoning.utf8.count - lastPublishedReasoningSize >= 32 || lastPublishedReasoningSize == 0 {
-                        request.onPartialReasoning?(accumulatedReasoning.trimmingCharacters(in: .whitespacesAndNewlines))
-                        lastPublishedReasoningSize = accumulatedReasoning.utf8.count
-                    }
-                }
-
-                guard let delta = choice.content, !delta.isEmpty else { continue }
-                let now = CFAbsoluteTimeGetCurrent()
-                if firstTokenTime == nil { firstTokenTime = now }
-                accumulated += delta
-                chunkCount += 1
-                if chunkCount == 1 || accumulated.utf8.count - lastPublishedSize >= 48 {
-                    let visible = stripReasoningTags(accumulated)
-                    if !visible.isEmpty { request.onPartial?(visible) }
-                    if accumulatedReasoning.isEmpty, let inlineReason = extractInlineReasoning(accumulated) {
-                        request.onPartialReasoning?(inlineReason)
-                    }
-                    lastPublishedSize = accumulated.utf8.count
-                }
-                #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
-                if chunkCount == 2 || chunkCount.isMultiple(of: 6) {
-                    let estTokens = max(chunkCount, accumulated.utf8.count / 3)
-                    let genElapsed = max(0.02, now - (firstTokenTime ?? start))
-                    let tps = Double(estTokens) / genElapsed
-                    let ttft = max(0, (firstTokenTime ?? now) - start)
-                    await MainActor.run {
-                        MLXLiveTelemetry.shared.updateStreaming(outputTokens: estTokens, tokensPerSecond: tps, firstTokenSeconds: ttft)
-                    }
-                }
-                #endif
-            }
-            let cleaned = stripReasoningTags(accumulated)
-            let finalReasoning = {
-                let explicit = accumulatedReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
-                return explicit.isEmpty ? extractInlineReasoning(accumulated) : explicit
-            }()
-            #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
-            let end = CFAbsoluteTimeGetCurrent()
-            let estOut = max(chunkCount, cleaned.utf8.count / 3)
-            let totalTPS = Double(estOut) / max(0.05, end - (firstTokenTime ?? start))
-            let diag = AIInferenceDiagnostics(
-                modelID: modelName, modelVersion: "api", loadSeconds: 0,
-                firstTokenSeconds: max(0, (firstTokenTime ?? end) - start),
-                inputTokens: promptTokenEst, outputTokens: estOut,
-                tokensPerSecond: totalTPS, activeMemoryBytes: 0, peakMemoryBytes: 0
-            )
-            await MainActor.run { MLXLiveTelemetry.shared.finishChatGeneration(diag) }
-            #endif
-            if finishReason == "length" {
-                return try limitedReply(cleaned, reasoning: finalReasoning, request: request, provider: providerKind, model: modelName)
-            }
-            guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
-            return AIResponse(text: cleaned, provider: providerKind, modelID: modelName, reasoning: finalReasoning)
         } else {
-            let (data, response) = try await session.data(for: urlRequest)
-            guard let http = response as? HTTPURLResponse else { throw LocalAIError.invalidResponse }
-            guard (200...299).contains(http.statusCode) else {
-                throw AIExternalBackendError.httpError(http.statusCode, parseErrorMessage(from: data))
+            do {
+                let (data, response) = try await session.data(for: urlRequest)
+                guard let http = response as? HTTPURLResponse else { throw LocalAIError.invalidResponse }
+                guard (200...299).contains(http.statusCode) else {
+                    throw AIExternalBackendError.httpError(http.statusCode, parseErrorMessage(from: data))
+                }
+                guard let choice = parseNonStreamChoice(from: data) else { throw AIExternalBackendError.emptyReply }
+                let rawContent = choice.content ?? ""
+                let cleaned = stripReasoningTags(rawContent)
+                let explicitReasoning = choice.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let finalReasoning = (explicitReasoning?.isEmpty == false) ? explicitReasoning : extractInlineReasoning(rawContent)
+                if choice.finish == "length" {
+                    return try limitedReply(cleaned, reasoning: finalReasoning, request: request, provider: providerKind, model: modelName)
+                }
+                guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
+                return AIResponse(text: cleaned, provider: providerKind, modelID: modelName, reasoning: finalReasoning)
+            } catch {
+                shouldAbortSession = true
+                throw error
             }
-            guard let choice = parseNonStreamChoice(from: data) else { throw AIExternalBackendError.emptyReply }
-            let rawContent = choice.content ?? ""
-            let cleaned = stripReasoningTags(rawContent)
-            let explicitReasoning = choice.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let finalReasoning = (explicitReasoning?.isEmpty == false) ? explicitReasoning : extractInlineReasoning(rawContent)
-            if choice.finish == "length" {
-                return try limitedReply(cleaned, reasoning: finalReasoning, request: request, provider: providerKind, model: modelName)
-            }
-            guard !cleaned.isEmpty else { throw AIExternalBackendError.emptyReply }
-            return AIResponse(text: cleaned, provider: providerKind, modelID: modelName, reasoning: finalReasoning)
         }
+    }
+
+    static func isOpenAIReasoningModel(_ modelName: String) -> Bool {
+        let lower = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.hasPrefix("o1") || lower.hasPrefix("o3") || lower.hasPrefix("o4") || lower.hasPrefix("gpt-5")
     }
 
     static func requestBody(for request: AIRequest, modelName: String,
                             providerKind: AIProviderKind = .deepSeek,
+                            preset: AIExternalAPIPreset? = nil,
                             officialDeepSeek: Bool,
                             thinking: AIExternalThinking) -> [String: Any] {
         let messages = [["role": "system", "content": request.systemPrompt]]
             + request.history.map { ["role": $0.role.rawValue, "content": $0.text] }
             + [["role": "user", "content": request.input]]
+        let lowerModel = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isOpenAIReasoning = providerKind == .openAI && isOpenAIReasoningModel(lowerModel)
         let effort = (request.sampling == .conversational && !request.requiresJSONObject) ? thinking : .off
         let reasoningReserve = effort == .max ? 8_192 : (effort == .high ? 4_096 : (effort == .low ? 1_024 : 0))
+        var maxTokens = max(16, min(16_384, request.maximumOutputTokens + reasoningReserve))
+        if lowerModel == "deepseek-chat" {
+            maxTokens = min(8_192, maxTokens)
+        } else if lowerModel.contains("-8k") {
+            maxTokens = min(4_096, maxTokens)
+        }
+
         var body: [String: Any] = [
-            "model": modelName, "messages": messages, "stream": request.onPartial != nil,
-            "max_tokens": max(16, min(16_384, request.maximumOutputTokens + reasoningReserve))
+            "model": modelName, "messages": messages, "stream": request.onPartial != nil
         ]
-        let lowerModel = modelName.lowercased()
+        if isOpenAIReasoning {
+            body["max_completion_tokens"] = maxTokens
+        } else {
+            body["max_tokens"] = maxTokens
+        }
+
         if officialDeepSeek {
             body["thinking"] = ["type": effort == .off ? "disabled" : "enabled"]
             if effort != .off { body["reasoning_effort"] = effort.rawValue }
@@ -575,17 +670,25 @@ nonisolated enum OpenAICompatibleClient {
                 body["enable_thinking"] = true
                 if effort == .low { body["thinking_budget"] = 1_024 }
                 else if effort == .high { body["thinking_budget"] = 4_096 }
-            } else {
+            } else if !lowerModel.hasPrefix("qwq") {
                 body["enable_thinking"] = false
             }
-        } else if providerKind == .openAI && (lowerModel.hasPrefix("o1") || lowerModel.hasPrefix("o3") || lowerModel.hasPrefix("o4") || lowerModel.hasPrefix("gpt-5")) {
-            if effort != .off { body["reasoning_effort"] = effort.rawValue }
-        } else if providerKind == .zai || providerKind == .kimi || providerKind == .custom {
+        } else if isOpenAIReasoning {
+            if effort != .off {
+                body["reasoning_effort"] = effort == .max ? "high" : effort.rawValue
+            }
+        } else if preset == .ollama {
+            if effort != .off {
+                body["think"] = true
+            }
+        } else if providerKind == .zai || providerKind == .kimi {
             if effort != .off {
                 body["thinking"] = ["type": "enabled"]
             }
         }
-        if effort == .off { body["temperature"] = request.sampling == .greedy ? 0.0 : 0.55 }
+        if effort == .off && !isOpenAIReasoning {
+            body["temperature"] = request.sampling == .greedy ? 0.0 : 0.55
+        }
         return body
     }
 
@@ -600,23 +703,31 @@ nonisolated enum OpenAICompatibleClient {
 
     static func testConnection(profile: AIExternalAPIProfile, apiKey: String?) async -> Result<String, Error> {
         let start = CFAbsoluteTimeGetCurrent()
+        let lower = profile.requestModelID.lowercased()
+        let isReasoning = profile.preset == .openAI && isOpenAIReasoningModel(lower)
+            || lower.contains("reasoner") || lower.hasPrefix("qwq") || lower.contains("r1")
         do {
             let req = AIRequest(
                 systemPrompt: "Reply with OK only.",
                 input: "Ping",
-                maximumOutputTokens: 16,
+                maximumOutputTokens: isReasoning ? 128 : 24,
                 sampling: .greedy
             )
-            _ = try await generate(
-                request: req,
-                baseURL: profile.baseURL,
-                modelName: profile.requestModelID,
-                apiKey: apiKey,
-                displayName: profile.name,
-                providerKind: profile.preset.providerKind,
-                usesProxy: profile.usesProxy,
-                thinking: profile.effectiveThinking
-            )
+            do {
+                _ = try await generate(
+                    request: req,
+                    baseURL: profile.baseURL,
+                    modelName: profile.requestModelID,
+                    apiKey: apiKey,
+                    displayName: profile.name,
+                    providerKind: profile.preset.providerKind,
+                    preset: profile.preset,
+                    usesProxy: profile.usesProxy,
+                    thinking: profile.effectiveThinking
+                )
+            } catch AIExternalBackendError.incompleteReply where isReasoning {
+                // Reasoning models may consume the tiny ping budget in internal thoughts and hit finish_reason="length".
+            }
             let ms = Int((CFAbsoluteTimeGetCurrent() - start) * 1_000)
             return .success("\(ms) ms")
         } catch {
@@ -805,6 +916,29 @@ enum AppleFoundationModelEngine {
     #if canImport(FoundationModels)
     private static func mapFoundationError(_ error: any Error) -> any Error {
         let t = AILocalized.text
+        if let genError = error as? LanguageModelSession.GenerationError {
+            switch genError {
+            case .exceededContextWindowSize:
+                return LocalAIError.contextTooLong
+            case .guardrailViolation, .refusal:
+                return AIExternalBackendError.appleUnavailable(
+                    t("Apple Foundation Model declined this prompt due to safety guardrails.",
+                      "Apple 本地模型因内容安全策略拒绝了此请求，请换一种表达再试。")
+                )
+            case .unsupportedLanguageOrLocale:
+                return AIExternalBackendError.appleUnavailable(
+                    t("Apple Foundation Model does not yet support this language or locale on this device.",
+                      "当前设备上的 Apple 本地模型暂不支持此语言或地区。")
+                )
+            case .rateLimited:
+                return AIExternalBackendError.appleUnavailable(
+                    t("Apple Foundation Model is temporarily busy. Please try again in a moment.",
+                      "Apple 本地模型当前繁忙或超时，请稍后重试。")
+                )
+            default:
+                break
+            }
+        }
         if #available(iOS 27.0, macOS 27.0, *), let lmError = error as? LanguageModelError {
             switch lmError {
             case .contextSizeExceeded:

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -12,6 +11,7 @@ import 'glass.dart';
 import 'glyphs.dart';
 import 'local_ai.dart';
 import 'mac_settings.dart';
+import 'managebac.dart';
 import 'managebac_sync.dart';
 import 'onboarding.dart';
 import 'task_schedule.dart';
@@ -215,7 +215,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
   final capture = GlassCapture(band: 82);
   final search = TextEditingController();
   final searchFocus = FocusNode();
-  bool hidden = false, saving = false, month = false;
+  bool hidden = false, saving = false, month = false, fetchingTaskInstructions = false;
   int monthOrWeek = 0, filter = 0, taskSource = 0, settingsTab = 0;
   bool selectingTasks = false, showQuickPanel = false, homeResultPercent = false;
   bool showPriorityBreakdown = false, showAccountMenu = false, showHelpMenu = false;
@@ -1485,7 +1485,9 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                 const SizedBox(width: 10),
                 Expanded(
                   child: text(
-                    '${attendanceRows.length} ${t("recorded sessions", "条同步出勤记录")}',
+                    string(attendanceRows.first, 'summary').isNotEmpty
+                        ? string(attendanceRows.first, 'summary')
+                        : '${attendanceRows.length} ${t("recorded sessions", "条同步出勤记录")}',
                   ),
                 ),
                 TextButton(
@@ -1911,6 +1913,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     final sortOrder = string(db.preferences, 'taskSortOrder', 'urgency');
     final compactDensity =
         string(db.preferences, 'taskDensity', 'standard') == 'compact';
+    final showsCompletedTasks = db.preferences['showsCompletedTasks'] != false;
     final rows = db.sortedWithOrder(
       db.tasks.where((r) {
         if (filter == 4) {
@@ -1920,6 +1923,9 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
             return false;
           }
         } else if (!active(r) ||
+            (!showsCompletedTasks &&
+                filter != 2 &&
+                r['isCompleted'] == true) ||
             (term.isEmpty &&
                 filter != 1 &&
                 ((filter == 2) != (r['isCompleted'] == true)))) {
@@ -2440,13 +2446,43 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       ('notes', t('Personal Notes', '个人笔记')),
       ('examScope', t('Exam Scope', '考试范围')),
     ])
-      if (string(row, pair.$1).isNotEmpty || pair.$1 == 'detail')
+      if (string(row, pair.$1).isNotEmpty ||
+          pair.$1 == 'detail' ||
+          (pair.$1 == 'remoteInstructions' && _canFetchInstructions(row)))
         plate(
           column([
-            text(pair.$2, weight: FontWeight.w700),
+            Row(
+              children: [
+                Expanded(child: text(pair.$2, weight: FontWeight.w700)),
+                if (pair.$1 == 'remoteInstructions' &&
+                    _canFetchInstructions(row))
+                  TextButton.icon(
+                    onPressed: fetchingTaskInstructions
+                        ? null
+                        : () => unawaited(_fetchSingleTaskInstructions(row)),
+                    icon: fetchingTaskInstructions
+                        ? const SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Mark(Glyph.refresh, size: 13),
+                    label: Text(
+                      string(row, 'remoteInstructions').isEmpty
+                          ? t('Fetch Instructions', '获取教师原文')
+                          : t('Refresh', '刷新教师原文'),
+                    ),
+                  ),
+              ],
+            ),
             SelectableText(
               string(row, pair.$1).isEmpty
-                  ? t('No task detail', '尚无任务说明')
+                  ? (pair.$1 == 'remoteInstructions'
+                        ? t(
+                            'No teacher instructions loaded yet. Click "Fetch Instructions" to load from ManageBac.',
+                            '尚未读取教师原文，点击右上角「获取教师原文」即可从 ManageBac 单独获取（支持已完成与历史任务）。',
+                          )
+                        : t('No task detail', '尚无任务说明'))
                   : string(row, pair.$1),
             ),
           ]),
@@ -2473,6 +2509,50 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
         ]),
       ),
   ], gap: 14);
+
+  bool _canFetchInstructions(RecordData row) {
+    final host = string(db.preferences, 'manageBacSchool').trim();
+    final url = string(row, 'externalURLString').trim();
+    if (url.isEmpty) return false;
+    return manageBacTaskDetailUrl(url, host) != null ||
+        string(row, 'externalSourceRawValue') == 'manageBac' ||
+        string(row, 'source') == 'managebac';
+  }
+
+  Future<void> _fetchSingleTaskInstructions(RecordData row) async {
+    if (fetchingTaskInstructions || saving) return;
+    change(() => fetchingTaskInstructions = true);
+    try {
+      final fetched = await readManageBacTaskInstructions(
+        context,
+        db: db,
+        task: row,
+      );
+      if (!mounted) return;
+      if (fetched == null || fetched.trim().isEmpty) {
+        notice(
+          t(
+            'No teacher instructions were found on this ManageBac task.',
+            '该 ManageBac 任务页面暂无可读取的教师原文。',
+          ),
+        );
+        return;
+      }
+      final updated = {...row, 'remoteInstructions': fetched.trim()};
+      await db.updateTasks([updated]);
+      change(() {
+        detail = updated;
+        selected = updated;
+      });
+      notice(
+        t('Teacher instructions loaded.', '已从 ManageBac 获取最新教师原文。'),
+      );
+    } catch (e) {
+      notice(e.toString());
+    } finally {
+      if (mounted) change(() => fetchingTaskInstructions = false);
+    }
+  }
 
   Future<void> save(
     RecordData row, {
@@ -2610,11 +2690,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
   Future<void> _permanentlyDelete(List<RecordData> rowsToRemove) async {
     if (rowsToRemove.isEmpty) return;
     final ids = rowsToRemove.map((r) => r['id']).toSet();
-    final remaining = db.tasks.where((r) => !ids.contains(r['id'])).toList();
-    final replacement = {...db.data, 'tasks': remaining};
-    final tmpData = Workspace.emptyBackup()..addAll(replacement);
-    await File('${db.folder.path}/workspace.json').writeAsString(jsonEncode(tmpData), flush: true);
-    db.data = tmpData;
+    await db.deleteTasksPermanently(ids);
     await refreshReminders();
     change(() {
       detail = null;
@@ -2849,8 +2925,20 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
             text(
               string(
                 item,
-                'bodyPreview',
-                string(item, 'note', string(item, 'startDateText')),
+                'summary',
+                string(
+                  item,
+                  'bodyPreview',
+                  string(
+                    item,
+                    'note',
+                    string(
+                      item,
+                      'periodText',
+                      string(item, 'startDateText'),
+                    ),
+                  ),
+                ),
               ),
               color: colors.onSurfaceVariant,
             ),
@@ -3196,7 +3284,11 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
           'priority_high' => {...row, 'importance': 2, 'manualPriority': 2},
           'priority_medium' => {...row, 'importance': 1, 'manualPriority': 1},
           'priority_low' => {...row, 'importance': 0, 'manualPriority': 0},
-          'plan_today' => {...row, 'plannedDate': iso(today)},
+          'plan_today' => {
+            ...row,
+            'plannedDate': iso(today),
+            'plannedDayIdentifier': dayId(today),
+          },
           _ => row,
         },
     ];
@@ -3418,10 +3510,10 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                       if (lastSync.isNotEmpty)
                         Text(
                           '${t("Last Sync", "上次同步")} $lastSync',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: Colors.black,
+                            color: Colors.white.withValues(alpha: .72),
                           ),
                         ),
                       const Spacer(),
@@ -3440,7 +3532,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            color: Colors.black,
+                            color: Colors.white,
                           ),
                         ),
                       ),

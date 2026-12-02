@@ -9,6 +9,7 @@ import 'assistant.dart';
 import 'glass.dart';
 import 'glyphs.dart';
 import 'local_ai.dart';
+import 'windows_updater.dart';
 import 'workspace.dart';
 
 /// Shared host callbacks connecting [MacSettingsBody], [MacSettingsDialog],
@@ -698,7 +699,7 @@ class _MacHelpCenterDialogState extends State<MacHelpCenterDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
     final colors = Theme.of(context).colorScheme;
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -794,7 +795,12 @@ class _MacHelpCenterDialogState extends State<MacHelpCenterDialog> {
                       Navigator.pop(context);
                       unawaited(widget.onOpenWhatsNew());
                     },
-                    child: Text(t("What's New (2.4.8)", '查看 2.4.8 更新日志')),
+                    child: Text(
+                      t(
+                        "What's New ($kWindowsAppVersion)",
+                        '查看 $kWindowsAppVersion 更新日志',
+                      ),
+                    ),
                   ),
                   const Spacer(),
                   FilledButton(
@@ -841,6 +847,7 @@ class _MacProfileViewState extends State<MacProfileView> {
     final dest = ProfileAvatar.avatarFile(widget.host.db);
     await dest.parent.create(recursive: true);
     await dest.writeAsBytes(bytes, flush: true);
+    await FileImage(dest).evict();
     widget.host.onChanged();
     if (mounted) setState(() {});
   }
@@ -848,6 +855,7 @@ class _MacProfileViewState extends State<MacProfileView> {
   Future<void> _resetAvatar() async {
     final dest = ProfileAvatar.avatarFile(widget.host.db);
     if (await dest.exists()) await dest.delete();
+    await FileImage(dest).evict();
     widget.host.onChanged();
     if (mounted) setState(() {});
   }
@@ -857,7 +865,7 @@ class _MacProfileViewState extends State<MacProfileView> {
     final db = widget.host.db;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
     final name = string(db.preferences, 'name');
     final curriculum = string(db.preferences, 'curriculum', 'IB').toUpperCase();
     final hasCustomAvatar =
@@ -1028,7 +1036,7 @@ class _MacSettingsDialogState extends State<MacSettingsDialog> {
     final size = MediaQuery.sizeOf(context);
     final width = math.min(720.0, size.width - 32);
     final height = math.min(580.0, size.height - 32);
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
 
     final tabs = [
       (Glyph.profile, t('Account', '账户')),
@@ -1204,7 +1212,7 @@ class MacSettingsBody extends StatelessWidget {
     final db = host.db;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
 
     Future<void> updatePrefs(RecordData patch) async {
       await host.savePrefs(patch);
@@ -1286,7 +1294,7 @@ class MacSettingsBody extends StatelessWidget {
                 MacFormRow(
                   label: t('Version', '版本'),
                   trailing: Text(
-                    '2.4.8 (61)',
+                    '$kWindowsAppVersion ($kWindowsBuildNumber)',
                     style: TextStyle(color: colors.onSurfaceVariant),
                   ),
                 ),
@@ -1730,7 +1738,7 @@ class MacSettingsBody extends StatelessWidget {
                 MacFormRow(
                   label: t('Version', '版本'),
                   trailing: Text(
-                    '2.4.8 (61)',
+                    '$kWindowsAppVersion ($kWindowsBuildNumber)',
                     style: TextStyle(color: colors.onSurfaceVariant),
                   ),
                 ),
@@ -1754,7 +1762,10 @@ class MacSettingsBody extends StatelessWidget {
                 ),
                 MacFormRow(
                   icon: Glyph.sparkles,
-                  label: t("View What's New (2.4.8)", '查看 2.4.8 更新日志'),
+                  label: t(
+                    "View What's New ($kWindowsAppVersion)",
+                    '查看 $kWindowsAppVersion 更新日志',
+                  ),
                   trailing: Mark(
                     Glyph.right,
                     size: 13,

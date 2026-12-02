@@ -142,10 +142,15 @@ nonisolated enum AITaskValidator {
 nonisolated enum AIJSONOutput {
     static func decode<T: Decodable>(_ type: T.Type, from output: String) throws -> T {
         guard output.utf8.count <= 32_000 else { throw AIOutputError.invalidJSON }
-        var text = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasSuffix("```") {
-            if text.hasPrefix("```json\n") { text = String(text.dropFirst(8).dropLast(3)) }
-            else if text.hasPrefix("```\n") { text = String(text.dropFirst(4).dropLast(3)) }
+        var text = OpenAICompatibleClient.stripReasoningTags(output)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("```"), let firstNewline = text.firstIndex(of: "\n"), text.hasSuffix("```") {
+            let afterOpen = text.index(after: firstNewline)
+            let beforeClose = text.index(text.endIndex, offsetBy: -3)
+            if afterOpen <= beforeClose {
+                text = String(text[afterOpen..<beforeClose]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
         guard let data = text.data(using: .utf8), let value = try? JSONDecoder().decode(type, from: data) else {
             throw AIOutputError.invalidJSON

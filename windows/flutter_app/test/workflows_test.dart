@@ -294,4 +294,68 @@ E = mc^2
     expect(records(parsed, 'tasks').length, 1);
     expect(records(parsed, 'tasks').single['title'], 'Essay Outline');
   });
+
+  test('2.4.9 endpoint query preservation, OpenAI reasoning payload, table escaping, and priorityMode', () async {
+    final az = endpoint('https://my-resource.openai.azure.com/openai/deployments/gpt4?api-version=2025-01-01');
+    expect(az.path, '/openai/deployments/gpt4/chat/completions');
+    expect(az.queryParameters['api-version'], '2025-01-01');
+
+    final bare = endpoint('https://api.openai.com');
+    expect(bare.path, '/v1/chat/completions');
+
+    final o3Payload = AiData.buildChatPayload(
+      messages: [role('user', 'Hi')],
+      model: 'o3-mini',
+      preset: 'OpenAI',
+      structured: false,
+      stream: true,
+      effort: 'max',
+      deepseek: false,
+      isLocalOllama: false,
+    );
+    expect(o3Payload.containsKey('max_tokens'), isFalse);
+    expect(o3Payload.containsKey('temperature'), isFalse);
+    expect(o3Payload['max_completion_tokens'], isNonZero);
+    expect(o3Payload['reasoning_effort'], 'high');
+
+    final ollamaPayload = AiData.buildChatPayload(
+      messages: [role('user', 'Hi')],
+      model: 'qwen3:4b',
+      preset: 'Ollama',
+      structured: false,
+      stream: true,
+      effort: 'high',
+      deepseek: false,
+      isLocalOllama: true,
+    );
+    expect(ollamaPayload['think'], isTrue);
+
+    expect(
+      WebQueryBuilder.stripExplicitWebTrigger('/SEARCH IB Math HL').toLowerCase(),
+      isNot(contains('/search')),
+    );
+
+    final blocks = ReplyParser.parse('''
+<thought>hidden reasoning</thought>
+````markdown
+| ignored |
+|---|
+````
+| Col A | Col B |
+| :--- | ---: |
+| `a | b` | One<br>Two |
+''');
+    final table = blocks.whereType<TableBlock>().single.table;
+    expect(table.rows.single, ['`a | b`', 'One\nTwo']);
+    expect(table.markdown, contains(r'\|'));
+    expect(table.markdown, contains('<br>'));
+
+    final root = await Directory.systemTemp.createTemp('planora_priority_mode_');
+    addTearDown(() => root.delete(recursive: true));
+    final db = Workspace(root, Workspace.emptyBackup(), {'priorityMode': 'manual'});
+    expect(db.priority({'importance': 2}, DateTime.now()), 2);
+    await db.updateTask({'id': 't1', 'title': 'Drop me'});
+    await db.deleteTasksPermanently(['t1']);
+    expect(db.tasks, isEmpty);
+  });
 }

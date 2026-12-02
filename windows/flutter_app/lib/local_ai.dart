@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -575,7 +576,7 @@ class WindowsLocalAiManager extends ChangeNotifier {
       final target = File('${modelsDir.path}/${tier.filename}');
       final temp = File('${target.path}.part');
       final req = await client.getUrl(Uri.parse(tier.downloadUrl));
-      req.headers.set('User-Agent', 'Planora-Windows/2.4.8');
+      req.headers.set('User-Agent', 'Planora-Windows/2.4.9');
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw HttpException(
@@ -653,7 +654,7 @@ class WindowsLocalAiManager extends ChangeNotifier {
         Uri.parse('https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=8'),
       );
       relReq.headers.set('Accept', 'application/vnd.github+json');
-      relReq.headers.set('User-Agent', 'Planora-Windows/2.4.8');
+      relReq.headers.set('User-Agent', 'Planora-Windows/2.4.9');
       final relRes = await relReq.close();
       final body = await utf8.decodeStream(relRes);
       if (relRes.statusCode != 200) {
@@ -689,7 +690,7 @@ class WindowsLocalAiManager extends ChangeNotifier {
             : 'Downloading accelerator (${i + 1}/${urls.length})...';
         notifyListeners();
         final req = await client.getUrl(Uri.parse(url));
-        req.headers.set('User-Agent', 'Planora-Windows/2.4.8');
+        req.headers.set('User-Agent', 'Planora-Windows/2.4.9');
         final res = await req.close();
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw HttpException('HTTP ${res.statusCode} downloading runtime');
@@ -746,18 +747,51 @@ class WindowsLocalAiManager extends ChangeNotifier {
     }
 
     if (backend == AccelerationBackend.cuda) {
-      final mainUrl = findName(
-        (n) => n.startsWith('llama-') && n.contains('bin-win-cuda-12.4-x64.zip'),
-      );
-      final cudartUrl = findName(
-        (n) => n.startsWith('cudart-llama') && n.contains('win-cuda-12.4-x64.zip'),
-      );
+      final mainUrl =
+          findName(
+            (n) =>
+                n.startsWith('llama-') &&
+                n.contains('bin-win-cuda-12.4-x64.zip'),
+          ) ??
+          findName(
+            (n) =>
+                n.startsWith('llama-') &&
+                n.contains('bin-win-cuda-') &&
+                n.endsWith('-x64.zip'),
+          );
+      final cudartUrl =
+          findName(
+            (n) =>
+                n.startsWith('cudart-llama') &&
+                n.contains('win-cuda-12.4-x64.zip'),
+          ) ??
+          findName(
+            (n) =>
+                n.startsWith('cudart-llama') &&
+                n.contains('win-cuda-') &&
+                n.endsWith('-x64.zip'),
+          );
       if (mainUrl == null) return const [];
       return [mainUrl, ?cudartUrl];
     }
+    if (backend == AccelerationBackend.rocm) {
+      final mainUrl = findName(
+        (n) =>
+            n.startsWith('llama-') &&
+            (n.contains('bin-win-rocm-') || n.contains('bin-win-hip-')) &&
+            n.endsWith('-x64.zip'),
+      );
+      if (mainUrl == null) return const [];
+      final hiprtUrl = findName(
+        (n) =>
+            (n.startsWith('rocm-') || n.startsWith('hip')) &&
+            n.contains('win') &&
+            n.endsWith('-x64.zip'),
+      );
+      return [mainUrl, ?hiprtUrl];
+    }
     final pattern = switch (backend) {
       AccelerationBackend.vulkan => 'bin-win-vulkan-x64.zip',
-      AccelerationBackend.rocm => 'bin-win-rocm-',
       AccelerationBackend.sycl => 'bin-win-sycl-x64.zip',
       _ => 'bin-win-cpu-x64.zip',
     };
@@ -822,6 +856,8 @@ class WindowsLocalAiManager extends ChangeNotifier {
     _loadedModelPath = modelPath;
     _loadedBackend = backend;
 
+    unawaited(_serverProcess!.stdout.drain<void>().catchError((_) {}));
+    unawaited(_serverProcess!.stderr.drain<void>().catchError((_) {}));
     unawaited(_serverProcess!.exitCode.then((_) {
       _serverProcess = null;
       _serverPort = null;
@@ -975,8 +1011,12 @@ class WindowsLocalAiManager extends ChangeNotifier {
   }
 }
 
-/// Pure-Dart SHA-256 digest for GGUF verification without extra packages.
-Future<String> sha256File(File file) async {
+/// Pure-Dart SHA-256 digest for GGUF verification without extra packages,
+/// executed on a background isolate so large models never stall UI frames.
+Future<String> sha256File(File file) => Isolate.run(() => _sha256FileSync(file.path));
+
+Future<String> _sha256FileSync(String path) async {
+  final file = File(path);
   const k = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
     0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,

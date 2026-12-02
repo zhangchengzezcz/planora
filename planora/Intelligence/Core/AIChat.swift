@@ -19,9 +19,9 @@ nonisolated struct AIChatBudget: Equatable, Sendable {
 
     static func external(window: Int) -> Self {
         let context = min(1_048_576, max(2_048, window))
-        let output = min(8_192, max(2_048, context / 4))
-        return Self(window: context, inputBytes: min(128_000, context - output),
-                    totalPromptBytes: min(512_000, (context - output) * 2), maxTurns: 128, outputTokens: output)
+        let output = min(8_192, max(512, context / 4))
+        return Self(window: context, inputBytes: max(512, min(128_000, context - output)),
+                    totalPromptBytes: max(1_024, min(512_000, (context - output) * 2)), maxTurns: 128, outputTokens: output)
     }
 }
 
@@ -361,6 +361,11 @@ final class AIChatSession {
                                 )
                         }
                     }
+                } else {
+                    await MainActor.run { [weak self] in
+                        guard let self, self.requestID == id else { return }
+                        self.searchingWeb = false
+                    }
                 }
                 guard AIBackendStore.shared.activeBackend == selected,
                       AIBackendStore.shared.activeExternalProfile == selectedProfile else { throw CancellationError() }
@@ -398,11 +403,12 @@ final class AIChatSession {
 
     func stop() {
         operation?.cancel()
+        let finalText = partial.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalReasoning = partialReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
         if let requestID {
             finish(
                 requestID,
-                text: partial.isEmpty ? nil : partial,
+                text: finalText.isEmpty ? nil : partial,
                 reasoning: finalReasoning.isEmpty ? nil : finalReasoning,
                 sources: pendingSources
             )

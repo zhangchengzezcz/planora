@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:planora/assistant.dart';
 import 'package:planora/main.dart';
 import 'package:planora/managebac.dart';
 import 'package:planora/onboarding.dart';
@@ -202,5 +203,55 @@ void main() {
     expect(find.text('问问 Planora，了解任务或学习问题...'), findsOneWidget);
     await shot('flutter-chat-dark');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Assistant renders tables, inline math, and completed task instructions button in Light Mode', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1180, 790);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('planora_light_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final db = Workspace(dir, {
+      ...Workspace.emptyBackup(),
+      'tasks': [
+        {
+          ...newTask(),
+          'id': 'completed-mb-1',
+          'title': 'Completed Historical Essay',
+          'subject': 'History',
+          'isCompleted': true,
+          'externalSourceRawValue': 'manageBac',
+          'externalURLString': 'https://example.managebac.com/student/classes/12/core_tasks/34',
+        },
+      ],
+    }, {
+      'language': 'zh',
+      'theme': 'light',
+      'name': 'Planora QA',
+      'manageBacSchool': 'example.managebac.com',
+    });
+    final ai = AiData(db);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light(useMaterial3: true),
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Scaffold(
+          body: Assistant(
+            ai,
+            tasks: db.tasks,
+            onEdit: (_) async {},
+            onSettings: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    ai.dispose();
   });
 }

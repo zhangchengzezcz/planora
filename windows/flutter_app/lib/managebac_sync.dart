@@ -78,6 +78,8 @@ class _ManageBacConnectionFlowDialogState
   int _pageLoadGeneration = 0;
   int _completedSteps = 0;
   bool _handlingPage = false;
+  bool _needsAnotherPageCheck = false;
+  bool _usedBatchTasks = false;
   bool _closed = false;
 
   final List<RecordData> _courses = [];
@@ -89,6 +91,7 @@ class _ManageBacConnectionFlowDialogState
   final List<String> _skippedItems = [];
 
   List<String> _taskPaths = const [];
+  final List<int> _pendingTaskIndices = [];
   int _taskPathIndex = 0;
   late final List<String> _workspacePaths = ManageBacSyncPolicy.workspacePaths(
     widget.syncMode,
@@ -233,61 +236,69 @@ class _ManageBacConnectionFlowDialogState
   }
 
   Future<void> _checkCurrentPage() async {
-    if (_handlingPage || !mounted || _closed || _controller == null) return;
+    if (_handlingPage) {
+      _needsAnotherPageCheck = true;
+      return;
+    }
+    if (!mounted || _closed || _controller == null) return;
     _handlingPage = true;
     try {
-      final rawUrl = (await _controller!.getUrl())?.toString() ?? '';
-      final uri = Uri.tryParse(rawUrl);
-      if (uri == null) return;
+      do {
+        _needsAnotherPageCheck = false;
+        final rawUrl = (await _controller?.getUrl())?.toString() ?? '';
+        final uri = Uri.tryParse(rawUrl);
+        if (uri == null) continue;
 
-      if (_phase == ManageBacSyncPhase.authenticating ||
-          _phase == ManageBacSyncPhase.verifying ||
-          _phase == ManageBacSyncPhase.needsLogin) {
-        if (await _isAuthenticatedStudentPage()) {
-          _watchdog?.cancel();
-          _probeTimer?.cancel();
-          final host = uri.host.toLowerCase();
-          if (widget.initialSchoolHost != null &&
-              widget.initialSchoolHost!.isNotEmpty &&
-              host != widget.initialSchoolHost!.toLowerCase()) {
-            _pauseWithError(
-              _tr(
-                context,
-                'Signed in to a different ManageBac school ($host).',
-                '登录的学校域名（$host）与已绑定学校不一致。',
-              ),
-            );
+        if (_phase == ManageBacSyncPhase.authenticating ||
+            _phase == ManageBacSyncPhase.verifying ||
+            _phase == ManageBacSyncPhase.needsLogin) {
+          if (await _isAuthenticatedStudentPage()) {
+            _watchdog?.cancel();
+            _probeTimer?.cancel();
+            final host = uri.host.toLowerCase();
+            if (widget.initialSchoolHost != null &&
+                widget.initialSchoolHost!.isNotEmpty &&
+                host != widget.initialSchoolHost!.toLowerCase()) {
+              if (!mounted) return;
+              _pauseWithError(
+                _tr(
+                  context,
+                  'Signed in to a different ManageBac school ($host).',
+                  '登录的学校域名（$host）与已绑定学校不一致。',
+                ),
+              );
+              return;
+            }
+            setState(() {
+              _schoolHost = host;
+              _inlineBanner = null;
+              _recoveryPhase = null;
+              _completedSteps = 2;
+              _phase = ManageBacSyncPhase.loadingCourses;
+            });
+            await _loadUrl(Uri.https(host, '/student/classes/my'));
             return;
           }
-          setState(() {
-            _schoolHost = host;
-            _inlineBanner = null;
-            _recoveryPhase = null;
-            _completedSteps = 2;
-            _phase = ManageBacSyncPhase.loadingCourses;
-          });
-          await _loadUrl(Uri.https(host, '/student/classes/my'));
-          return;
+          // If silent sync redirected to sign-in or password screen, reveal login page.
+          if (_phase == ManageBacSyncPhase.verifying &&
+              (uri.host.contains('signin') ||
+                  uri.path.toLowerCase().contains('login') ||
+                  uri.path.toLowerCase().contains('sign_in'))) {
+            _watchdog?.cancel();
+            setState(() => _phase = ManageBacSyncPhase.authenticating);
+          }
+          continue;
         }
-        // If silent sync redirected to sign-in or password screen, reveal login page.
-        if (_phase == ManageBacSyncPhase.verifying &&
-            (uri.host.contains('signin') ||
-                uri.path.toLowerCase().contains('login') ||
-                uri.path.toLowerCase().contains('sign_in'))) {
-          _watchdog?.cancel();
-          setState(() => _phase = ManageBacSyncPhase.authenticating);
-        }
-        return;
-      }
 
-      if (_phase == ManageBacSyncPhase.loadingCourses) {
-        if (!uri.path.startsWith('/student/classes')) return;
-        await _readCourses();
-      } else if (_phase == ManageBacSyncPhase.loadingTasks) {
-        await _readTasksPage(uri);
-      } else if (_phase == ManageBacSyncPhase.loadingWorkspace) {
-        await _readWorkspacePage(uri);
-      }
+        if (_phase == ManageBacSyncPhase.loadingCourses) {
+          if (!uri.path.startsWith('/student/classes')) continue;
+          await _readCourses();
+        } else if (_phase == ManageBacSyncPhase.loadingTasks) {
+          await _readTasksPage(uri);
+        } else if (_phase == ManageBacSyncPhase.loadingWorkspace) {
+          await _readWorkspacePage(uri);
+        }
+      } while (_needsAnotherPageCheck && mounted && !_closed && _controller != null);
     } catch (e) {
       if (mounted && !_closed && !_showsWebView) {
         _pauseWithError(e.toString());
@@ -296,6 +307,50 @@ class _ManageBacConnectionFlowDialogState
       _handlingPage = false;
     }
   }
+
+  void _mergeTaskRows(List<RecordData> rows, {String fallbackSubject = ''}) {
+    for (final row in rows) {
+      final norm = normalizeScrapedManageBacTask(
+        row,
+        _schoolHost!,
+        fallbackSubject: fallbackSubject,
+      );
+      if (norm == null) continue;
+      final key = string(norm, 'remoteIdentifier');
+      final prev = _tasksByRemoteId[key];
+      _tasksByRemoteId[key] = prev == null
+          ? norm
+          : {
+              ...prev,
+              ...norm,
+              if (string(norm, 'subject').isEmpty) 'subject': prev['subject'],
+              if (string(norm, 'remoteInstructions').isEmpty &&
+                  string(prev, 'remoteInstructions').isNotEmpty)
+                'remoteInstructions': prev['remoteInstructions'],
+            };
+    }
+  }
+
+  String _sourceViewForPath(String currentPath) => currentPath.contains('view=past')
+      ? 'past'
+      : currentPath.contains('view=overdue')
+      ? 'overdue'
+      : currentPath.contains('/core_tasks')
+      ? 'course'
+      : 'upcoming';
+
+  String _fallbackSubjectForPath(String currentPath, String sourceView) =>
+      sourceView == 'course'
+      ? _courses
+                .where(
+                  (c) => currentPath.contains(
+                    '/${string(c, 'remoteIdentifier')}/',
+                  ),
+                )
+                .map((c) => string(c, 'name'))
+                .firstOrNull ??
+            ''
+      : '';
 
   Future<void> _readCourses() async {
     _watchdog?.cancel();
@@ -316,7 +371,7 @@ class _ManageBacConnectionFlowDialogState
       });
     }
 
-    // Fetch course details (units + teachers) using same-origin fetch on the page.
+    // Fetch course details (units + teachers) using 6-way parallel same-origin fetch.
     _units.clear();
     if (_courses.isNotEmpty) {
       final courseArgs = jsonEncode([
@@ -363,6 +418,8 @@ class _ManageBacConnectionFlowDialogState
       widget.syncMode,
       [for (final c in _courses) string(c, 'remoteIdentifier')],
     );
+    _pendingTaskIndices.clear();
+    _usedBatchTasks = true;
     _taskPathIndex = 0;
     if (mounted) {
       setState(() {
@@ -370,60 +427,85 @@ class _ManageBacConnectionFlowDialogState
         _phase = ManageBacSyncPhase.loadingTasks;
       });
     }
-    await _loadUrl(Uri.https(_schoolHost!, _taskPaths.first));
+
+    // Batch-fetch all task pages via 6-way parallel same-origin fetch; fall back to
+    // sequential WebView navigation only for pages that fail or need JS hydration.
+    if (_taskPaths.isNotEmpty) {
+      final taskReqs = [
+        for (var i = 0; i < _taskPaths.length; i++)
+          {
+            'index': i,
+            'path': _taskPaths[i],
+            'sourceView': _sourceViewForPath(_taskPaths[i]),
+          },
+      ];
+      final recognized = <int>{};
+      try {
+        final batchRes = await _controller!
+            .callAsyncJavaScript(
+              functionBody:
+                  'const taskRequests = ${jsonEncode(taskReqs)};\n$_batchTasksScript',
+            )
+            .timeout(const Duration(seconds: 18));
+        final batchRaw = batchRes?.value;
+        if (batchRaw is String) {
+          final items = (jsonDecode(batchRaw) as List).whereType<RecordData>();
+          for (final item in items) {
+            final idx = (item['index'] as num?)?.toInt();
+            if (idx == null || item['pageRecognized'] != true) continue;
+            if (idx < 0 || idx >= _taskPaths.length) continue;
+            recognized.add(idx);
+            final path = _taskPaths[idx];
+            final sv = _sourceViewForPath(path);
+            _mergeTaskRows(
+              records(item, 'records'),
+              fallbackSubject: _fallbackSubjectForPath(path, sv),
+            );
+          }
+        }
+      } catch (_) {}
+      for (var i = 0; i < _taskPaths.length; i++) {
+        if (!recognized.contains(i)) _pendingTaskIndices.add(i);
+      }
+    }
+
+    if (_pendingTaskIndices.isEmpty) {
+      await _readTaskInstructions();
+    } else {
+      _taskPathIndex = _pendingTaskIndices.removeAt(0);
+      await _loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex]));
+    }
   }
 
   Future<void> _readTasksPage(Uri currentUri) async {
     _watchdog?.cancel();
-    final currentPath = _taskPaths[_taskPathIndex];
-    final sourceView = currentPath.contains('view=past')
-        ? 'past'
-        : currentPath.contains('view=overdue')
-        ? 'overdue'
-        : currentPath.contains('/core_tasks')
-        ? 'course'
-        : 'upcoming';
-
-    final courseFallback = sourceView == 'course'
-        ? _courses
-              .where(
-                (c) =>
-                    currentPath.contains('/${string(c, 'remoteIdentifier')}/'),
-              )
-              .map((c) => string(c, 'name'))
-              .firstOrNull ??
-            ''
-        : '';
-
-    final res = await _controller!.callAsyncJavaScript(
-      functionBody:
-          'const sourceView = ${jsonEncode(sourceView)};\n$_taskScript',
-    );
-    final raw = res?.value;
-    if (raw is String) {
-      final parsed = jsonDecode(raw) as RecordData;
-      for (final row in records(parsed, 'records')) {
-        final norm = normalizeScrapedManageBacTask(
-          row,
-          _schoolHost!,
+    if (_taskPathIndex < _taskPaths.length) {
+      final currentPath = _taskPaths[_taskPathIndex];
+      final sourceView = _sourceViewForPath(currentPath);
+      final courseFallback = _fallbackSubjectForPath(currentPath, sourceView);
+      final res = await _controller!.callAsyncJavaScript(
+        functionBody:
+            'const sourceView = ${jsonEncode(sourceView)};\n$_taskScript',
+      );
+      final raw = res?.value;
+      if (raw is String) {
+        final parsed = jsonDecode(raw) as RecordData;
+        _mergeTaskRows(
+          records(parsed, 'records'),
           fallbackSubject: courseFallback,
         );
-        if (norm == null) continue;
-        final key = string(norm, 'remoteIdentifier');
-        final prev = _tasksByRemoteId[key];
-        _tasksByRemoteId[key] = prev == null
-            ? norm
-            : {
-                ...prev,
-                ...norm,
-                if (string(norm, 'subject').isEmpty) 'subject': prev['subject'],
-                if (string(norm, 'remoteInstructions').isEmpty &&
-                    string(prev, 'remoteInstructions').isNotEmpty)
-                  'remoteInstructions': prev['remoteInstructions'],
-              };
       }
     }
 
+    if (_usedBatchTasks) {
+      if (_pendingTaskIndices.isNotEmpty) {
+        _taskPathIndex = _pendingTaskIndices.removeAt(0);
+        await _loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex]));
+      } else {
+        await _readTaskInstructions();
+      }
+      return;
+    }
     _taskPathIndex++;
     if (_taskPathIndex < _taskPaths.length) {
       await _loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex]));
@@ -434,40 +516,53 @@ class _ManageBacConnectionFlowDialogState
 
   Future<void> _readTaskInstructions() async {
     if (!mounted || _closed) return;
+    _watchdog?.cancel();
     setState(() => _phase = ManageBacSyncPhase.loadingTaskInstructions);
 
-    final urls = [
-      for (final t in _tasksByRemoteId.values)
-        if (string(t, 'externalURLString').isNotEmpty)
-          string(t, 'externalURLString'),
-    ].take(widget.syncMode == ManageBacSyncMode.quick ? 8 : 28).toList();
+    // Only fetch teacher instructions for INCOMPLETE tasks without cached text;
+    // historical/completed tasks can be fetched on-demand when opened individually.
+    final urls = selectManageBacInstructionUrls(
+      _tasksByRemoteId.values,
+      _schoolHost,
+      mode: widget.syncMode,
+    );
 
     if (urls.isNotEmpty) {
-      final budget = widget.syncMode == ManageBacSyncMode.quick ? 7000 : 14000;
-      _watchdog?.cancel();
-      _watchdog = Timer(
-        Duration(milliseconds: budget + 4000),
-        _advanceToWorkspace,
-      );
-      final res = await _controller!.callAsyncJavaScript(
-        functionBody:
-            'const taskURLs = ${jsonEncode(urls)};\nconst budgetMilliseconds = $budget;\n$_taskInstructionsBatchScript',
-      );
-      _watchdog?.cancel();
-      final raw = res?.value;
-      if (raw is String) {
-        final items = (jsonDecode(raw) as List).whereType<RecordData>();
-        final byUrl = {
-          for (final item in items) string(item, 'url'): string(item, 'instructions'),
-        };
-        for (final key in _tasksByRemoteId.keys.toList()) {
-          final task = _tasksByRemoteId[key]!;
-          final url = string(task, 'externalURLString');
-          final inst = byUrl[url]?.trim() ?? '';
-          if (inst.isNotEmpty) {
-            _tasksByRemoteId[key] = {...task, 'remoteInstructions': inst};
+      final budget = widget.syncMode == ManageBacSyncMode.quick ? 5000 : 10000;
+      try {
+        final res = await _controller!
+            .callAsyncJavaScript(
+              functionBody:
+                  'const taskURLs = ${jsonEncode(urls)};\nconst budgetMilliseconds = $budget;\n$_taskInstructionsBatchScript',
+            )
+            .timeout(Duration(milliseconds: budget + 3000));
+        final raw = res?.value;
+        if (raw is String) {
+          final items = (jsonDecode(raw) as List).whereType<RecordData>();
+          final byUrl = {
+            for (final item in items)
+              string(item, 'url'): string(item, 'instructions'),
+          };
+          for (final key in _tasksByRemoteId.keys.toList()) {
+            final task = _tasksByRemoteId[key]!;
+            final normalizedUrl =
+                manageBacTaskDetailUrl(
+                  string(task, 'externalURLString'),
+                  _schoolHost,
+                )?.toString() ??
+                string(task, 'externalURLString');
+            final inst =
+                (byUrl[normalizedUrl] ??
+                        byUrl[string(task, 'externalURLString')])
+                    ?.trim() ??
+                '';
+            if (inst.isNotEmpty) {
+              _tasksByRemoteId[key] = {...task, 'remoteInstructions': inst};
+            }
           }
         }
+      } catch (_) {
+        // Teacher instruction slowness or failure must never fail the task sync.
       }
     }
 
@@ -476,6 +571,12 @@ class _ManageBacConnectionFlowDialogState
 
   Future<void> _advanceToWorkspace() async {
     if (!mounted || _closed) return;
+    if (_phase == ManageBacSyncPhase.loadingWorkspace ||
+        _phase == ManageBacSyncPhase.importing ||
+        _phase == ManageBacSyncPhase.completed) {
+      return;
+    }
+    _watchdog?.cancel();
     setState(() => _completedSteps = 5);
     _workspacePathIndex = 0;
     if (_workspacePaths.isEmpty) {
@@ -597,6 +698,15 @@ class _ManageBacConnectionFlowDialogState
         _recoveryPhase = null;
         _phase = ManageBacSyncPhase.loadingTasks;
       });
+      if (_usedBatchTasks) {
+        if (_pendingTaskIndices.isNotEmpty) {
+          _taskPathIndex = _pendingTaskIndices.removeAt(0);
+          unawaited(_loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex])));
+        } else {
+          unawaited(_readTaskInstructions());
+        }
+        return;
+      }
       _taskPathIndex++;
       if (_taskPathIndex < _taskPaths.length) {
         unawaited(_loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex])));
@@ -640,7 +750,7 @@ class _ManageBacConnectionFlowDialogState
 
   @override
   Widget build(BuildContext context) {
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
 
@@ -1264,6 +1374,337 @@ class _ManageBacSettingsDialogState extends State<ManageBacSettingsDialog> {
   );
 }
 
+/// Fetches teacher instructions on-demand for any single ManageBac task
+/// (including completed and historical tasks) using the existing WebView2 session.
+Future<String?> readManageBacTaskInstructions(
+  BuildContext context, {
+  required Workspace db,
+  required RecordData task,
+}) async {
+  final host = string(db.preferences, 'manageBacSchool').trim();
+  final rawUrl = string(task, 'externalURLString').trim();
+  final target =
+      manageBacTaskDetailUrl(rawUrl, host) ??
+      Uri.tryParse(rawUrl);
+  if (target == null || target.scheme.toLowerCase() != 'https') {
+    throw StateError(
+      _tr(
+        context,
+        'Missing ManageBac task URL.',
+        '该任务缺少有效的 ManageBac 页面链接。',
+      ),
+    );
+  }
+  return showDialog<String?>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => _ManageBacInstructionReaderDialog(
+      db: db,
+      targetUrl: target,
+      taskTitle: string(task, 'title'),
+    ),
+  );
+}
+
+class _ManageBacInstructionReaderDialog extends StatefulWidget {
+  final Workspace db;
+  final Uri targetUrl;
+  final String taskTitle;
+
+  const _ManageBacInstructionReaderDialog({
+    required this.db,
+    required this.targetUrl,
+    required this.taskTitle,
+  });
+
+  @override
+  State<_ManageBacInstructionReaderDialog> createState() =>
+      _ManageBacInstructionReaderDialogState();
+}
+
+class _ManageBacInstructionReaderDialogState
+    extends State<_ManageBacInstructionReaderDialog> {
+  WebViewEnvironment? _env;
+  InAppWebViewController? _controller;
+  Timer? _timeout;
+  bool _needsLogin = false;
+  bool _closed = false;
+  bool _finished = false;
+  bool _extracting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _timeout?.cancel();
+    _env?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _init() async {
+    if (!Platform.isWindows ||
+        await WebViewEnvironment.getAvailableVersion() == null) {
+      if (mounted) {
+        setState(() {
+          _error = _tr(
+            context,
+            'Microsoft Edge WebView2 Runtime is required to read task instructions.',
+            '需要安装 Microsoft Edge WebView2 运行时才能读取任务原文。',
+          );
+        });
+      }
+      return;
+    }
+    final env = await WebViewEnvironment.create(
+      settings: WebViewEnvironmentSettings(
+        userDataFolder:
+            '${widget.db.folder.path}${Platform.pathSeparator}ManageBacWebView',
+      ),
+    );
+    if (!mounted || _closed) {
+      await env.dispose();
+      return;
+    }
+    _armTimeout();
+    setState(() => _env = env);
+  }
+
+  void _armTimeout() {
+    _timeout?.cancel();
+    _timeout = Timer(const Duration(seconds: 16), () {
+      if (!mounted || _closed || _finished || _needsLogin) return;
+      setState(() {
+        _error = _tr(
+          context,
+          'Reading this ManageBac task timed out.',
+          '读取该任务教师原文超时，请检查网络或代理后重试。',
+        );
+      });
+    });
+  }
+
+  Future<void> _tryReadPage(Uri? uri) async {
+    if (_closed || _finished || _extracting || _controller == null) return;
+    if (uri != null) {
+      final host = uri.host.toLowerCase();
+      final lowerPath = uri.path.toLowerCase();
+      if (host.startsWith('signin.') ||
+          lowerPath.contains('login') ||
+          lowerPath.contains('sign_in') ||
+          !isManageBacHost(host)) {
+        if (mounted && !_needsLogin) {
+          _timeout?.cancel();
+          setState(() => _needsLogin = true);
+        }
+        return;
+      }
+    }
+    _extracting = true;
+    try {
+      final first = await _controller!.callAsyncJavaScript(
+        functionBody: _singleTaskInstructionScript,
+      );
+      if (_closed || _finished) return;
+      final val1 = first?.value;
+      if (val1 is String && val1 == '__NEEDS_LOGIN__') {
+        if (mounted) {
+          _timeout?.cancel();
+          setState(() => _needsLogin = true);
+        }
+        return;
+      }
+      var text = (val1 is String ? val1 : '').trim();
+      if (text.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        if (_closed || _finished || _controller == null) return;
+        final second = await _controller!.callAsyncJavaScript(
+          functionBody: _singleTaskInstructionScript,
+        );
+        final val2 = second?.value;
+        if (val2 is String && val2 != '__NEEDS_LOGIN__') {
+          text = val2.trim();
+        }
+      }
+      _timeout?.cancel();
+      _finished = true;
+      if (mounted) {
+        Navigator.pop(context, text.isEmpty ? null : text);
+      }
+    } catch (e) {
+      if (mounted && !_closed && !_needsLogin) {
+        _timeout?.cancel();
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      _extracting = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    String t(String en, String zh) => _tr(context, en, zh);
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(24),
+      backgroundColor: dark ? const Color(0xff1e1f23) : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: _needsLogin ? 920 : 460,
+        height: _needsLogin ? 640 : 210,
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 12, 14, 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: dark
+                        ? Colors.white.withValues(alpha: .08)
+                        : Colors.black.withValues(alpha: .08),
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Mark(Glyph.courses, size: 17, color: colors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _needsLogin
+                          ? t('Sign In to ManageBac', '登录 ManageBac 后继续获取')
+                          : t('Fetching Teacher Instructions', '正在获取教师原文'),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      _finished = true;
+                      Navigator.pop(context);
+                    },
+                    child: Text(t('Cancel', '取消')),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Stack(
+                children: [
+                  if (_env != null)
+                    Positioned(
+                      left: _needsLogin ? 0 : -5000,
+                      top: 0,
+                      width: _needsLogin ? 920 : 1024,
+                      height: _needsLogin ? 580 : 768,
+                      child: InAppWebView(
+                        webViewEnvironment: _env,
+                        initialUrlRequest: URLRequest(
+                          url: WebUri(widget.targetUrl.toString()),
+                        ),
+                        initialSettings: InAppWebViewSettings(
+                          useShouldOverrideUrlLoading: true,
+                          isInspectable: false,
+                        ),
+                        onWebViewCreated: (c) => _controller = c,
+                        shouldOverrideUrlLoading: (_, action) async {
+                          final uri = Uri.tryParse(
+                            action.request.url?.toString() ?? '',
+                          );
+                          final allowed = shouldAllowManageBacNavigation(
+                            uri: uri,
+                            isForMainFrame: action.isForMainFrame,
+                            interactiveAuth: true,
+                          );
+                          return allowed
+                              ? NavigationActionPolicy.ALLOW
+                              : NavigationActionPolicy.CANCEL;
+                        },
+                        onLoadStop: (_, webUri) {
+                          final uri = Uri.tryParse(webUri?.toString() ?? '');
+                          unawaited(_tryReadPage(uri));
+                        },
+                      ),
+                    ),
+                  if (!_needsLogin)
+                    Positioned.fill(
+                      child: Container(
+                        color: dark ? const Color(0xff1e1f23) : Colors.white,
+                        padding: const EdgeInsets.all(20),
+                        child: _error != null
+                            ? Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _error!,
+                                    style: TextStyle(color: colors.error),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  FilledButton(
+                                    onPressed: () {
+                                      setState(() => _error = null);
+                                      _armTimeout();
+                                      unawaited(
+                                        _controller?.loadUrl(
+                                          urlRequest: URLRequest(
+                                            url: WebUri(
+                                              widget.targetUrl.toString(),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Text(t('Retry', '重试')),
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.4,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Text(
+                                      widget.taskTitle.isEmpty
+                                          ? t(
+                                              'Reading instructions from ManageBac…',
+                                              '正在从 ManageBac 读取教师原文…',
+                                            )
+                                          : t(
+                                              'Reading instructions for "${widget.taskTitle}"…',
+                                              '正在读取「${widget.taskTitle}」的教师原文…',
+                                            ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // MARK: - ManageBac Official DOM Scrapers (Ported 1:1 from macOS ManageBacWebSession)
 
 const _courseScript = r'''
@@ -1378,129 +1819,304 @@ const readPage = (html, pageURL, courseID) => {
   return { programmeText, teacherNames: [...new Set(teacherNames)], units };
 };
 
-const results = await Promise.all(requests.map(async request => {
-  try {
-    const response = await fetch(request.detailURL, { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'text/html' } });
-    if (!response.ok) return { courseIdentifier: request.courseIdentifier, teacherNames: [], units: [] };
-    const parsed = readPage(await response.text(), response.url || request.detailURL, request.courseIdentifier);
-    return { courseIdentifier: request.courseIdentifier, ...parsed };
-  } catch (_) {
-    return { courseIdentifier: request.courseIdentifier, teacherNames: [], units: [] };
+const results = new Array(requests.length);
+let nextIndex = 0;
+const worker = async () => {
+  while (nextIndex < requests.length) {
+    const current = nextIndex++;
+    const request = requests[current];
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(request.detailURL, {
+        method: 'GET',
+        credentials: 'same-origin',
+        signal: controller.signal,
+        headers: { 'Accept': 'text/html' }
+      });
+      if (!response.ok) {
+        results[current] = { courseIdentifier: request.courseIdentifier, teacherNames: [], units: [] };
+        continue;
+      }
+      const parsed = readPage(await response.text(), response.url || request.detailURL, request.courseIdentifier);
+      results[current] = { courseIdentifier: request.courseIdentifier, ...parsed };
+    } catch (_) {
+      results[current] = { courseIdentifier: request.courseIdentifier, teacherNames: [], units: [] };
+    } finally {
+      clearTimeout(timeout);
+    }
   }
-}));
+};
+await Promise.all(Array.from({ length: Math.max(1, Math.min(6, requests.length)) }, worker));
 return JSON.stringify(results);
 ''';
 
-const _taskScript = r'''
+const _taskParserCore = r'''
 const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
 const absolute = value => { try { return new URL(value, location.origin).href; } catch (_) { return ''; } };
-const currentSourceView = String(sourceView || '').toLowerCase();
-const main = document.querySelector('main, #main-content');
-if (!main || document.querySelector('input[type="password"]')) {
-  return JSON.stringify({ records: [], pageRecognized: false });
-}
-await new Promise(resolve => setTimeout(resolve, 400));
-const taskPath = /\/student\/classes\/([^/?#]+)\/core_tasks\/([^/?#]+)/i;
-const candidates = [];
-const seen = new Set();
-
-const readableContainer = link => {
-  const preferred = link.closest('.short-assignment,.f-task-tile,[data-task-id],[data-deadline-id],article,tr,li,[class*=task-card],[class*=deadline-card]');
-  if (preferred) return preferred;
-  let node = link.parentElement;
-  for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
-    const links = Array.from(node.querySelectorAll('a[href]')).filter(item => taskPath.test(absolute(item.getAttribute('href'))));
-    if (links.length === 1 && normalize(node.textContent).length < 1800) return node;
+const parseTasksDocument = (doc, pagePathname, currentSourceView) => {
+  const main = doc.querySelector('main, #main-content');
+  if (!main || doc.querySelector('input[type="password"]')) {
+    return { records: [], pageRecognized: false };
   }
-  return link.parentElement;
-};
-
-const displayDate = container => {
-  const explicit = container?.querySelector('time')?.getAttribute('datetime')
-    || container?.querySelector('[data-deadline]')?.getAttribute('data-deadline')
-    || container?.querySelector('[data-date]')?.getAttribute('data-date');
-  if (explicit) return explicit;
-  const parseCandidate = raw => {
-    const text = normalize(raw).replace(/^(?:due|deadline)\s*[:\-]?\s*/i, '');
-    const m = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(?:(\d{4})\s*,?\s*)?(\d{1,2}:\d{2})(?:\s*(AM|PM))?/i);
-    if (!m) return null;
-    const now = new Date();
-    let year = Number(m[3] || now.getFullYear());
-    let d = new Date(`${m[1]} ${m[2]}, ${year} ${m[4]}${m[5] ? ' ' + m[5] : ''}`);
-    return Number.isNaN(d.valueOf()) ? null : d.toISOString();
+  const taskPath = /\/student\/classes\/([^/?#]+)\/core_tasks\/([^/?#]+)/i;
+  const candidates = [];
+  const seen = new Set();
+  const isCourseTaskList = currentSourceView === 'course'
+    && /\/student\/classes\/[^/]+\/core_tasks\/?$/.test(pagePathname);
+  const sectionHeadings = isCourseTaskList
+    ? Array.from(main.querySelectorAll('h2,h3,[role="heading"]')).filter(node =>
+        !node.closest('.short-assignment,.f-task-tile,[data-task-id],article,tr,li,nav,aside'))
+    : [];
+  const isInCompletedSection = container => {
+    if (!container) return false;
+    let heading = null;
+    for (const candidate of sectionHeadings) {
+      if (container.contains(candidate)) continue;
+      if (candidate.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING) heading = candidate;
+    }
+    return !!heading && /^completed(?:\s*\(\d+\))?$/i.test(normalize(heading.textContent));
   };
-  for (const node of (container?.querySelectorAll('.f-tile__description span,[class*=deadline] time,[class*=due] span,[class*=date] span') || [])) {
-    const p = parseCandidate(node.textContent);
-    if (p) return p;
-  }
-  return parseCandidate(container?.textContent);
-};
 
-for (const link of main.querySelectorAll('a[href]')) {
-  const detailURL = absolute(link.getAttribute('href') || '');
-  if (!detailURL || new URL(detailURL).origin !== location.origin || link.closest('nav,aside,header')) continue;
-  const match = (() => { try { return new URL(detailURL).pathname.match(taskPath); } catch (_) { return null; } })();
-  if (!match) continue;
-  const title = normalize(link.textContent);
-  if (!title || /^(tasks?|all tasks)$/i.test(title)) continue;
-  const remoteIdentifier = `${match[1]}:${match[2]}`;
-  if (seen.has(remoteIdentifier)) continue;
-  seen.add(remoteIdentifier);
-  const container = readableContainer(link);
-  const classLink = Array.from(container?.querySelectorAll('a[href]') || []).find(item => {
-    try { return new URL(item.getAttribute('href'), location.origin).pathname === `/student/classes/${match[1]}`; } catch (_) { return false; }
-  });
-  const unitLink = container?.querySelector('a[href*="/units/"]');
-  const unitMatch = (() => { try { return new URL(unitLink?.getAttribute('href'), location.origin).pathname.match(/\/units\/([^/?#]+)/); } catch (_) { return null; } })();
-  const results = Array.from(container?.querySelectorAll('.task-score,.f-task-score') || []);
-  const gradeText = results.flatMap(r => Array.from(r.querySelectorAll('.grade,h1,h2,h3,h4,h5,h6,[class*=grade]'))).map(n => normalize(n.textContent)).find(t => t && !/^(N\/A|not assessed yet)$/i.test(t)) || null;
-  const pointsMatch = results.flatMap(r => Array.from(r.querySelectorAll('.points,p,[class*=points],[class*=score-value]'))).map(n => normalize(n.textContent).match(/(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)/)).find(Boolean);
-  const binaryComplete = results.some(r => /^(complete|completed)$/i.test(normalize(r.textContent)));
-  candidates.push({
-    remoteIdentifier,
-    title,
-    subject: normalize(classLink?.textContent) || (currentSourceView === 'course' ? normalize(main.querySelector('h1')?.textContent) : ''),
-    deadlineText: displayDate(container),
-    detailURL,
-    courseIdentifier: match[1],
-    unitIdentifier: unitMatch?.[1] || null,
-    remoteStatus: binaryComplete ? 'completed' : currentSourceView,
-    statusIsAuthoritative: currentSourceView === 'course' && binaryComplete,
-    remoteGradeText: gradeText,
-    remoteScoreEarned: pointsMatch ? Number(pointsMatch[1]) : null,
-    remoteScorePossible: pointsMatch ? Number(pointsMatch[2]) : null
-  });
-}
-return JSON.stringify({ records: candidates, pageRecognized: true });
+  const readableContainer = link => {
+    const preferred = link.closest('.short-assignment,.f-task-tile,[data-task-id],[data-deadline-id],article,tr,li,[class*=task-card],[class*=deadline-card]');
+    if (preferred) return preferred;
+    let node = link.parentElement;
+    for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
+      const links = Array.from(node.querySelectorAll('a[href]')).filter(item => taskPath.test(absolute(item.getAttribute('href'))));
+      if (links.length === 1 && normalize(node.textContent).length < 1800) return node;
+    }
+    return link.parentElement;
+  };
+
+  const displayDate = container => {
+    const explicit = container?.querySelector('time')?.getAttribute('datetime')
+      || container?.querySelector('[data-deadline]')?.getAttribute('data-deadline')
+      || container?.querySelector('[data-date]')?.getAttribute('data-date');
+    if (explicit) return explicit;
+    const parseCandidate = raw => {
+      const text = normalize(raw).replace(/^(?:due|deadline)\s*[:\-]?\s*/i, '');
+      const m = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(?:(\d{4})\s*,?\s*)?(\d{1,2}:\d{2})(?:\s*(AM|PM))?/i);
+      if (!m) return null;
+      const now = new Date();
+      let year = Number(m[3] || now.getFullYear());
+      let d = new Date(`${m[1]} ${m[2]}, ${year} ${m[4]}${m[5] ? ' ' + m[5] : ''}`);
+      if (!m[3] && !Number.isNaN(d.valueOf())) {
+        const halfYear = 183 * 24 * 60 * 60 * 1000;
+        if (currentSourceView === 'upcoming' && d.valueOf() < now.valueOf() - halfYear) year += 1;
+        if ((currentSourceView === 'past' || currentSourceView === 'overdue') && d.valueOf() > now.valueOf() + halfYear) year -= 1;
+        d = new Date(`${m[1]} ${m[2]}, ${year} ${m[4]}${m[5] ? ' ' + m[5] : ''}`);
+      }
+      return Number.isNaN(d.valueOf()) ? null : d.toISOString();
+    };
+    for (const node of (container?.querySelectorAll('.f-tile__description span,[class*=deadline] time,[class*=due] span,[class*=date] span') || [])) {
+      const p = parseCandidate(node.textContent);
+      if (p) return p;
+    }
+    return parseCandidate(container?.textContent);
+  };
+
+  for (const link of main.querySelectorAll('a[href]')) {
+    const detailURL = absolute(link.getAttribute('href') || '');
+    if (!detailURL || new URL(detailURL).origin !== location.origin || link.closest('nav,aside,header')) continue;
+    const match = (() => { try { return new URL(detailURL).pathname.match(taskPath); } catch (_) { return null; } })();
+    if (!match) continue;
+    const title = normalize(link.textContent);
+    if (!title || /^(tasks?|all tasks)$/i.test(title)) continue;
+    const remoteIdentifier = `${match[1]}:${match[2]}`;
+    if (seen.has(remoteIdentifier)) continue;
+    seen.add(remoteIdentifier);
+    const container = readableContainer(link);
+    const classLink = Array.from(container?.querySelectorAll('a[href]') || []).find(item => {
+      try { return new URL(item.getAttribute('href'), location.origin).pathname === `/student/classes/${match[1]}`; } catch (_) { return false; }
+    });
+    const unitLink = container?.querySelector('a[href*="/units/"]');
+    const unitMatch = (() => { try { return new URL(unitLink?.getAttribute('href'), location.origin).pathname.match(/\/units\/([^/?#]+)/); } catch (_) { return null; } })();
+    const results = Array.from(container?.querySelectorAll('.task-score,.f-task-score') || []);
+    const gradeText = results.flatMap(r => Array.from(r.querySelectorAll('.grade,h1,h2,h3,h4,h5,h6,[class*=grade]'))).map(n => normalize(n.textContent)).find(t => t && !/^(N\/A|not assessed yet)$/i.test(t)) || null;
+    const pointsMatch = results.flatMap(r => Array.from(r.querySelectorAll('.points,p,[class*=points],[class*=score-value]'))).map(n => normalize(n.textContent).match(/(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)/)).find(Boolean);
+    const binaryComplete = results.some(r => Array.from([r, ...r.querySelectorAll('span,div,p,strong')]).some(node =>
+      !node.closest('a,button,h1,h2,h3,h4,h5,h6') && /^(complete|completed)$/i.test(normalize(node.textContent))
+    )) || (results.length === 0 && Array.from(container?.querySelectorAll('span,div,p,strong') || []).some(node =>
+      !node.children.length && !node.closest('a,button,h1,h2,h3,h4,h5,h6,[class*=comment]') && /^(complete|completed)$/i.test(normalize(node.textContent))
+    ));
+    const explicitIncomplete = currentSourceView === 'course' && results.some(r =>
+      /^(incomplete|not submitted|missing)$/i.test(normalize(r.textContent)));
+    const completed = binaryComplete || isInCompletedSection(container);
+    const instructionsNode = container?.querySelector('[data-task-description],[data-task-instructions],.task-description,.assignment-description');
+    const instructions = ((instructionsNode?.innerText ?? instructionsNode?.textContent) ?? '').trim();
+    candidates.push({
+      remoteIdentifier,
+      title,
+      subject: normalize(classLink?.textContent) || (currentSourceView === 'course' ? normalize(main.querySelector('h1')?.textContent) : ''),
+      deadlineText: displayDate(container),
+      detailURL,
+      courseIdentifier: match[1],
+      unitIdentifier: unitMatch?.[1] || null,
+      remoteStatus: completed ? 'completed' : (explicitIncomplete ? 'incomplete' : currentSourceView),
+      statusIsAuthoritative: currentSourceView === 'course' && (completed || explicitIncomplete),
+      instructions: instructions && instructions.length <= 12000 ? instructions : null,
+      remoteGradeText: gradeText,
+      remoteScoreEarned: pointsMatch ? Number(pointsMatch[1]) : null,
+      remoteScorePossible: pointsMatch ? Number(pointsMatch[2]) : null
+    });
+  }
+  const text = normalize(main?.innerText || main?.textContent).toLowerCase();
+  const emptyState = /no\s+(upcoming|past|overdue|tasks?)/.test(text);
+  const coursePage = currentSourceView === 'course' && /\/student\/classes\/[^/]+\/core_tasks\/?$/.test(pagePathname)
+    && Array.from(main.querySelectorAll('h2')).some(node => /^all tasks$/i.test(normalize(node.textContent)));
+  return { records: candidates, pageRecognized: emptyState || candidates.length > 0 || coursePage };
+};
 ''';
 
-const _taskInstructionsBatchScript = r'''
+const _batchTasksScript = _taskParserCore + r'''
+const requests = Array.isArray(taskRequests) ? taskRequests : [];
+const results = new Array(requests.length);
+let nextIndex = 0;
+const worker = async () => {
+  while (nextIndex < requests.length) {
+    const current = nextIndex++;
+    const item = requests[current];
+    const fallback = { index: item.index, pageRecognized: false, records: [] };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const target = new URL(item.path, location.origin);
+      if (target.origin !== location.origin) {
+        results[current] = fallback;
+        continue;
+      }
+      const response = await fetch(target.href, {
+        method: 'GET',
+        credentials: 'same-origin',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: { 'Accept': 'text/html,application/xhtml+xml' }
+      });
+      if (!response.ok) {
+        results[current] = fallback;
+        continue;
+      }
+      const finalURL = new URL(response.url || target.href, location.origin);
+      if (finalURL.origin !== location.origin || !finalURL.pathname.startsWith('/student/')) {
+        results[current] = fallback;
+        continue;
+      }
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const parsed = parseTasksDocument(doc, finalURL.pathname, String(item.sourceView || '').toLowerCase());
+      results[current] = { index: item.index, pageRecognized: parsed.pageRecognized, records: parsed.records };
+    } catch (_) {
+      results[current] = fallback;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+};
+await Promise.all(Array.from({ length: Math.max(1, Math.min(6, requests.length)) }, worker));
+return JSON.stringify(results);
+''';
+
+const _taskScript = _taskParserCore + r'''
+const currentSourceView = String(sourceView || '').toLowerCase();
+await new Promise(resolve => setTimeout(resolve, 300));
+return JSON.stringify(parseTasksDocument(document, location.pathname, currentSourceView));
+''';
+
+const _instructionExtractorCore = r'''
 const instructionMarkers = '[data-task-description],[data-task-instructions],.task-description,.task-instructions,.assignment-description,.f-task-description,.f-task-instructions,[data-testid="task-description"],[data-testid="task-instructions"]';
 const readInstructions = doc => {
+  if (doc.querySelector('input[type="password"]')) return null;
   const main = doc.querySelector('main,#main-content,[role="main"]') || doc.body || doc;
   if (!main) return null;
-  for (const rich of main.querySelectorAll('.core-task-details [data-controller~="rte-preview"], ' + instructionMarkers)) {
-    const val = (rich.innerText || rich.textContent || '').trim();
-    if (val.length > 0 && val.length <= 12000) return val;
+  const ignore = 'nav,aside,footer,form,script,style,template,button,input,[hidden],[aria-hidden="true"],.comments,.submission';
+  const headings = 'h1,h2,h3,h4,h5,h6,dt,legend,[role="heading"]';
+  const labels = /^(description|instructions|task description|task instructions|assignment description|任务说明|作业说明|任务描述|任務說明|作業說明|任務描述)\s*[:：]?$/i;
+  const line = 'p,div,article,section,blockquote,dd,li,h1,h2,h3,h4,h5,h6';
+  const readText = node => {
+    if (node.nodeType === 3) return (node.nodeValue || '').replace(/\s+/g, ' ');
+    if (node.nodeType !== 1 || node.matches(ignore)) return '';
+    if (node.matches('br')) return '\n';
+    const value = Array.from(node.childNodes, readText).join('');
+    if (node.matches(headings) && labels.test(value.trim())) return '';
+    return node.matches(line) ? '\n' + value + '\n' : value;
+  };
+  const text = nodes => nodes.map(readText).join('\n').split('\n')
+    .map(value => value.trim()).filter(Boolean).join('\n').trim();
+  const usable = value => value.length > 0 && value.length <= 12000 && !labels.test(value);
+  for (const heading of main.querySelectorAll('.core-task-details > .h4')) {
+    if (heading.closest(ignore) || !labels.test(heading.textContent.trim())) continue;
+    const richText = heading.nextElementSibling?.querySelector('[data-controller~="rte-preview"]');
+    if (!richText || richText.closest(ignore)) continue;
+    const value = text([richText]);
+    if (usable(value)) return value;
+  }
+  for (const node of main.querySelectorAll(instructionMarkers)) {
+    if (node.closest(ignore)) continue;
+    const value = text([node]);
+    if (usable(value)) return value;
+  }
+  for (const heading of main.querySelectorAll(headings + ',.field-label,.control-label')) {
+    if (heading.closest(ignore) || !labels.test(heading.textContent.trim())) continue;
+    const blocks = [];
+    for (let node = heading.nextElementSibling; node && blocks.length < 12; node = node.nextElementSibling) {
+      if (!node.matches('p,div,dd,article,section,ul,ol,blockquote') ||
+          node.matches(ignore) || node.querySelector(headings + ',form')) break;
+      blocks.push(node);
+      if (!node.matches('p,blockquote')) break;
+    }
+    const value = text(blocks);
+    if (usable(value)) return value;
   }
   return null;
 };
-const urls = Array.isArray(taskURLs) ? taskURLs.slice(0, 28) : [];
+''';
+
+const _singleTaskInstructionScript = _instructionExtractorCore + r'''
+if (document.querySelector('input[type="password"]')) return '__NEEDS_LOGIN__';
+return readInstructions(document) || '';
+''';
+
+const _taskInstructionsBatchScript = _instructionExtractorCore + r'''
+const urls = Array.isArray(taskURLs) ? taskURLs.slice(0, 16) : [];
 const results = [];
 const controller = new AbortController();
-setTimeout(() => controller.abort(), budgetMilliseconds || 12000);
-for (const raw of urls) {
-  if (controller.signal.aborted) break;
-  try {
-    const res = await fetch(raw, { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'text/html' } });
-    if (res.ok) {
-      const tpl = document.createElement('template');
-      tpl.innerHTML = await res.text();
-      results.push({ url: raw, instructions: readInstructions(tpl.content) });
+const limit = setTimeout(() => controller.abort(), budgetMilliseconds || 10000);
+let index = 0;
+const worker = async () => {
+  while (index < urls.length && !controller.signal.aborted) {
+    const raw = urls[index++];
+    let instructions = null;
+    const request = new AbortController();
+    const stopRequest = () => request.abort();
+    controller.signal.addEventListener('abort', stopRequest, { once: true });
+    const timeout = setTimeout(stopRequest, 3500);
+    try {
+      const options = { credentials: 'same-origin', redirect: 'manual',
+                        signal: request.signal, headers: { Accept: 'text/html' } };
+      let res = await fetch(raw, options);
+      if (res.type === 'opaqueredirect') res = await fetch(raw + '/', options);
+      if (res.ok && /text\/html/i.test(res.headers.get('content-type') || '')) {
+        const html = await res.text();
+        if (html.length <= 1500000) {
+          const tpl = document.createElement('template');
+          tpl.innerHTML = html;
+          instructions = readInstructions(tpl.content);
+        }
+      }
+    } catch (_) {
+    } finally {
+      clearTimeout(timeout);
+      controller.signal.removeEventListener('abort', stopRequest);
+      results.push({ url: raw, instructions });
     }
-  } catch (_) {}
+  }
+};
+try {
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(6, urls.length)) }, worker));
+  return JSON.stringify(results);
+} finally {
+  clearTimeout(limit);
 }
-return JSON.stringify(results);
 ''';
 
 const _notificationHistoryScript = r'''
@@ -1570,6 +2186,47 @@ if (path.startsWith('/student/timetables')) {
         }
       }
     }
+  }
+  const parseAttendanceFromDoc = doc => {
+    const bodyText = normalize((doc.querySelector('main, #main-content') || doc.body)?.textContent);
+    if (!bodyText) return null;
+    const rateMatch = bodyText.match(/(?:attendance|出勤率?)\D{0,24}(\d{1,3}(?:\.\d+)?)\s*%/i);
+    const presentMatch = bodyText.match(/(?:present|出勤)\D{0,16}(\d+)/i);
+    const absentMatch = bodyText.match(/(?:absent|缺勤)\D{0,16}(\d+)/i);
+    const lateMatch = bodyText.match(/(?:late|tardy|迟到)\D{0,16}(\d+)/i);
+    const excusedMatch = bodyText.match(/(?:excused|请假)\D{0,16}(\d+)/i);
+    if (!rateMatch && !presentMatch && !absentMatch && !lateMatch) return null;
+    const parts = [];
+    if (rateMatch) parts.push(`Attendance ${rateMatch[1]}%`);
+    if (presentMatch) parts.push(`Present ${presentMatch[1]}`);
+    if (absentMatch) parts.push(`Absent ${absentMatch[1]}`);
+    if (lateMatch) parts.push(`Late ${lateMatch[1]}`);
+    if (excusedMatch) parts.push(`Excused ${excusedMatch[1]}`);
+    return {
+      title: 'Attendance Overview',
+      summary: parts.join(' · '),
+      periodText: normalize(doc.querySelector('[class*=attendance] h2, [class*=attendance] h3, .page-header, h1')?.textContent) || 'Current Term',
+      attendanceRate: rateMatch ? Number(rateMatch[1]) : null,
+      presentCount: presentMatch ? Number(presentMatch[1]) : null,
+      absentCount: absentMatch ? Number(absentMatch[1]) : null,
+      lateCount: lateMatch ? Number(lateMatch[1]) : null,
+      excusedCount: excusedMatch ? Number(excusedMatch[1]) : null
+    };
+  };
+  attendanceOverview = parseAttendanceFromDoc(document);
+  if (!attendanceOverview) {
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch('/student/attendance', { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'text/html' } });
+      clearTimeout(t);
+      if (res.ok) {
+        const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+        if (!doc.querySelector('input[type="password"]')) {
+          attendanceOverview = parseAttendanceFromDoc(doc);
+        }
+      }
+    } catch (_) {}
   }
 }
 return JSON.stringify({ messages, schedule, attendanceOverview });

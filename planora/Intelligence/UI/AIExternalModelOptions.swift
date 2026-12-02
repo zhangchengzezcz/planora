@@ -34,7 +34,8 @@ struct AIExternalModelOptions: View {
 
     private var modelSelection: Binding<String> {
         Binding {
-            let id = profile.requestModelID
+            let id = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if id.isEmpty { return "" }
             return profile.preset.suggestedModels.contains(id) ? id : ""
         } set: {
             modelName = $0

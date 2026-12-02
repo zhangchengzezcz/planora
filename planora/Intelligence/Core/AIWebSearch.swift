@@ -64,19 +64,21 @@ nonisolated enum AIWebSearchQueryBuilder {
     static func hasExplicitWebTrigger(_ raw: String) -> Bool {
         let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return lower.hasPrefix("/web ") || lower == "/web"
-            || lower.hasPrefix("/search ") || lower.contains(" /web ")
+            || lower.hasPrefix("/search ") || lower == "/search" || lower.contains(" /web ")
             || lower.hasPrefix("@联网") || lower.hasPrefix("@搜索")
             || lower.contains("联网搜索") || lower.contains("上网查") || lower.contains("网上查")
     }
 
     static func stripExplicitWebTrigger(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        for prefix in ["/web ", "/Web ", "/WEB ", "/search ", "/Search ", "@联网 ", "@联网", "@搜索 ", "@搜索"] {
-            if text.hasPrefix(prefix) {
-                text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+        for pattern in [#"^(?:/web|/search)(?:\s+|$)"#, #"^(?:@联网|@搜索)\s*"#, #"\s+/web(?:\s+|$)"#] {
+            text = text.replacingOccurrences(of: pattern, with: " ", options: [.regularExpression, .caseInsensitive])
         }
-        return text
+        for phrase in ["联网搜索", "上网查", "网上查"] {
+            text = text.replacingOccurrences(of: phrase, with: " ")
+        }
+        text = text.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Produces a privacy-safe, concise public search query (strips URLs, emails, slash commands, excess length).
@@ -221,18 +223,27 @@ actor AIWebSearchService {
         // 1. Optional user-configured full web search APIs (Google CSE / Tavily / Brave) take priority when configured.
         if let googleKey = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.googleAPIKey, defaults: defaults),
            let googleCX = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.googleCX, defaults: defaults) {
-            if let results = try? await searchGoogleCSE(query: query, apiKey: googleKey, cx: googleCX, session: proxySession), !results.isEmpty {
-                return AIWebSearchOutcome(query: query, sources: Array(results.prefix(4)), failedNetwork: false)
+            if let results = try? await searchGoogleCSE(query: query, apiKey: googleKey, cx: googleCX, session: proxySession) {
+                let unique = Self.deduplicateSources(results, limit: 4)
+                if !unique.isEmpty {
+                    return AIWebSearchOutcome(query: query, sources: unique, failedNetwork: false)
+                }
             }
         }
         if let tavilyKey = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.tavilyAPIKey, defaults: defaults) {
-            if let results = try? await searchTavily(query: query, apiKey: tavilyKey, session: proxySession), !results.isEmpty {
-                return AIWebSearchOutcome(query: query, sources: Array(results.prefix(4)), failedNetwork: false)
+            if let results = try? await searchTavily(query: query, apiKey: tavilyKey, session: proxySession) {
+                let unique = Self.deduplicateSources(results, limit: 4)
+                if !unique.isEmpty {
+                    return AIWebSearchOutcome(query: query, sources: unique, failedNetwork: false)
+                }
             }
         }
         if let braveKey = AIWebSearchSettings.trimmedKey(AIWebSearchSettings.braveAPIKey, defaults: defaults) {
-            if let results = try? await searchBrave(query: query, apiKey: braveKey, session: proxySession), !results.isEmpty {
-                return AIWebSearchOutcome(query: query, sources: Array(results.prefix(4)), failedNetwork: false)
+            if let results = try? await searchBrave(query: query, apiKey: braveKey, session: proxySession) {
+                let unique = Self.deduplicateSources(results, limit: 4)
+                if !unique.isEmpty {
+                    return AIWebSearchOutcome(query: query, sources: unique, failedNetwork: false)
+                }
             }
         }
 
@@ -324,6 +335,18 @@ actor AIWebSearchService {
 
     // MARK: - China Mainland & International Public Search Providers
 
+    private func fetchCheckedData(url: URL, session: URLSession) async throws -> Data {
+        try await fetchCheckedData(request: URLRequest(url: url), session: session)
+    }
+
+    private func fetchCheckedData(request: URLRequest, session: URLSession) async throws -> Data {
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+
     private func searchBingRSS(query: String, host: String, provider: String, session: URLSession) async throws -> [AIWebSource] {
         var components = URLComponents(string: "https://\(host)/search")
         components?.queryItems = [
@@ -331,8 +354,7 @@ actor AIWebSearchService {
             URLQueryItem(name: "format", value: "rss")
         ]
         guard let url = components?.url else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(url: url, session: session)
         return Self.parseRSSResponse(data, provider: provider, limit: 3)
     }
 
@@ -349,8 +371,7 @@ actor AIWebSearchService {
             URLQueryItem(name: "bk_length", value: "360")
         ]
         guard let url = components?.url else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(url: url, session: session)
         return Self.parseBaiduBaikeResponse(data)
     }
 
@@ -363,8 +384,7 @@ actor AIWebSearchService {
             URLQueryItem(name: "ceid", value: isCJK ? "CN:zh-Hans" : "US:en")
         ]
         guard let url = components?.url else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(url: url, session: session)
         return Self.parseRSSResponse(data, provider: "Google", limit: 3)
     }
 
@@ -377,8 +397,7 @@ actor AIWebSearchService {
             URLQueryItem(name: "num", value: "4")
         ]
         guard let url = components?.url else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(url: url, session: session)
         return Self.parseGoogleCSEResponse(data)
     }
 
@@ -398,8 +417,7 @@ actor AIWebSearchService {
             URLQueryItem(name: "utf8", value: "1")
         ]
         guard let url = components?.url else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(url: url, session: session)
         return Self.parseWikipediaResponse(data, lang: lang)
     }
 
@@ -412,8 +430,7 @@ actor AIWebSearchService {
             URLQueryItem(name: "skip_disambig", value: "1")
         ]
         guard let url = components?.url else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(url: url, session: session)
         return Self.parseDuckDuckGoResponse(data)
     }
 
@@ -425,8 +442,7 @@ actor AIWebSearchService {
             URLQueryItem(name: "select", value: "display_name,doi,primary_location,publication_year,abstract_inverted_index")
         ]
         guard let url = components?.url else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(url: url, session: session)
         return Self.parseOpenAlexResponse(data)
     }
 
@@ -443,8 +459,7 @@ actor AIWebSearchService {
             "include_answer": false
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await session.data(for: req)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(request: req, session: session)
         return Self.parseTavilyResponse(data)
     }
 
@@ -457,8 +472,7 @@ actor AIWebSearchService {
         guard let url = components?.url else { return [] }
         var req = URLRequest(url: url)
         req.setValue(apiKey, forHTTPHeaderField: "X-Subscription-Token")
-        let (data, response) = try await session.data(for: req)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        let data = try await fetchCheckedData(request: req, session: session)
         return Self.parseBraveResponse(data)
     }
 
@@ -485,6 +499,16 @@ actor AIWebSearchService {
             }
 
             func parser(_ parser: XMLParser, foundCharacters string: String) {
+                append(string)
+            }
+
+            func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+                if let text = String(data: CDATABlock, encoding: .utf8) {
+                    append(text)
+                }
+            }
+
+            private func append(_ string: String) {
                 guard inItem else { return }
                 switch currentElement {
                 case "title": currentTitle += string
@@ -697,12 +721,7 @@ actor AIWebSearchService {
         return positioned.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " ")
     }
 
-    nonisolated static func deduplicateAndRank(
-        _ sources: [AIWebSource],
-        preferChinese: Bool,
-        limit: Int,
-        query: String = ""
-    ) -> [AIWebSource] {
+    nonisolated static func deduplicateSources(_ sources: [AIWebSource], limit: Int) -> [AIWebSource] {
         var seen = Set<String>()
         var seenTitles = Set<String>()
         var unique: [AIWebSource] = []
@@ -713,8 +732,19 @@ actor AIWebSearchService {
             let titleKey = item.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
             if seen.insert(key).inserted && seenTitles.insert(titleKey).inserted {
                 unique.append(item)
+                if unique.count >= limit { break }
             }
         }
+        return unique
+    }
+
+    nonisolated static func deduplicateAndRank(
+        _ sources: [AIWebSource],
+        preferChinese: Bool,
+        limit: Int,
+        query: String = ""
+    ) -> [AIWebSource] {
+        let unique = deduplicateSources(sources, limit: sources.count)
         let tokens = AIWebSearchQueryBuilder.queryTokens(for: query)
         let scored = unique.map { source -> (source: AIWebSource, points: Int, matchCount: Int) in
             let matchCount = overlapCount(source: source, tokens: tokens)

@@ -707,7 +707,7 @@ struct iOSIntelligenceView: View {
         let context: String
         if includeTasks {
             if budget.window >= 16_384 || backendStore.activeExternalProfile != nil {
-                let maxContextBytes = min(32_000, max(8_000, budget.totalPromptBytes / 3))
+                let maxContextBytes = min(32_000, max(1_024, budget.totalPromptBytes / 3))
                 context = AIContextBuilder.fullTasksJSON(tasks: snapshot, now: Date(), calendar: .current, maxBytes: maxContextBytes)
             } else {
                 context = AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current)

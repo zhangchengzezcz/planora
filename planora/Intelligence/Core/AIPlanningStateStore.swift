@@ -20,7 +20,7 @@ actor AIPlanningStateStore {
         try AIPlanningEngine.validate(proposal, currentTasks: currentTasks, calendar: calendar)
         let previous = try sessions()
         guard previous == proposal.priorAISessions,
-              proposal.sessions.allSatisfy({ $0.start >= Date() }) else { throw AIOutputError.stalePlan }
+              proposal.sessions.allSatisfy({ $0.start >= Date().addingTimeInterval(-300) }) else { throw AIOutputError.stalePlan }
         let proposedIDs = Set(proposal.sourceTasks.filter { $0.plannedDate == nil }.map(\.id))
         let retained = previous.filter {
             !AIPlanProposal.replaces($0, taskIDs: proposedIDs, from: proposal.referenceDate, until: proposal.replacementEnd)

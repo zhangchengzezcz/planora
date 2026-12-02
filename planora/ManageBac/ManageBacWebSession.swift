@@ -122,6 +122,8 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored private var schoolHost: String?
     @ObservationIgnored private let taskViews = ["upcoming", "past", "overdue"]
     @ObservationIgnored private var currentTaskViewIndex = 0
+    @ObservationIgnored private var pendingTaskIndices: [Int] = []
+    @ObservationIgnored private var usedBatchTaskNavigation = false
     private var taskPaths: [String] {
         ManageBacSyncPolicy.taskPaths(mode: syncMode, courseIDs: courses.map(\.remoteIdentifier))
     }
@@ -316,6 +318,8 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         programmeText = nil
         schoolHost = nil
         currentTaskViewIndex = 0
+        pendingTaskIndices = []
+        usedBatchTaskNavigation = false
         currentWorkspacePathIndex = 0
         completedStepCount = 0
         recoveryPhase = nil
@@ -418,9 +422,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                 completedStepCount = 3
                 phase = .loadingUnits
                 if syncMode == .quick {
-                    completedStepCount = 4
-                    phase = .loadingTasks
-                    loadStudentPath(taskPaths[0])
+                    await startLoadingTasks()
                 } else {
                     await continueCourseDetails()
                 }
@@ -481,7 +483,59 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    private func startLoadingTasks() async {
+        let generation = pageLoadGeneration
+        completedStepCount = 4
+        phase = .loadingTasks
+        let paths = taskPaths
+        guard !paths.isEmpty else {
+            readTaskInstructions()
+            return
+        }
+        usedBatchTaskNavigation = true
+        let taskRequests: [[String: Any]] = paths.enumerated().map { offset, path in
+            [
+                "index": offset,
+                "path": path,
+                "sourceView": offset < taskViews.count ? taskViews[offset] : "course"
+            ]
+        }
+        if let batchResults: [BatchTaskScanResult] = try? await decodeJavaScript(
+            Self.batchTaskScript,
+            arguments: ["taskRequests": taskRequests],
+            watchdogSeconds: 18
+        ) {
+            guard generation == pageLoadGeneration, !Task.isCancelled else { return }
+            var recognized = Set<Int>()
+            for item in batchResults.sorted(by: { $0.index < $1.index }) where item.pageRecognized {
+                recognized.insert(item.index)
+                records.append(contentsOf: item.records)
+            }
+            pendingTaskIndices = (0..<paths.count).filter { !recognized.contains($0) }
+        } else {
+            guard generation == pageLoadGeneration, !Task.isCancelled else { return }
+            pendingTaskIndices = Array(0..<paths.count)
+        }
+        if pendingTaskIndices.isEmpty {
+            readTaskInstructions()
+        } else {
+            let next = pendingTaskIndices.removeFirst()
+            currentTaskViewIndex = next
+            loadStudentPath(paths[next])
+        }
+    }
+
     private func advanceTaskPage() {
+        if usedBatchTaskNavigation {
+            if !pendingTaskIndices.isEmpty {
+                let next = pendingTaskIndices.removeFirst()
+                currentTaskViewIndex = next
+                loadStudentPath(taskPaths[next])
+            } else {
+                readTaskInstructions()
+            }
+            return
+        }
         currentTaskViewIndex += 1
         if currentTaskViewIndex < taskPaths.count {
             loadStudentPath(taskPaths[currentTaskViewIndex])
@@ -497,13 +551,13 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard !urls.isEmpty else { advanceToWorkspace(); return }
         phase = .loadingTaskInstructions
         let generation = pageLoadGeneration
-        let budget = syncMode == .quick ? 6_000 : 13_000
+        let budget = syncMode == .quick ? 5_000 : 10_000
         taskInstructionTask = Task { [weak self] in
             guard let self else { return }
             let results: [ManageBacTaskInstructions.BatchResult]? = try? await self.decodeJavaScript(
                 ManageBacTaskInstructions.batchScript,
                 arguments: ["taskURLs": urls.map(\.absoluteString), "budgetMilliseconds": budget],
-                contentWorld: .defaultClient, watchdogSeconds: budget / 1_000 + 3
+                contentWorld: .defaultClient, watchdogSeconds: budget / 1_000 + 2
             )
             guard !Task.isCancelled, self.pageLoadGeneration == generation,
                   self.phase == .loadingTaskInstructions else { return }
@@ -535,41 +589,72 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         loadStudentPath(firstPath)
     }
 
+    private func applyCourseDetail(_ detail: CourseDetailPayload, at index: Int) {
+        let course = courses[index]
+        courses[index].teacherNames = Array(Set(course.teacherNames + detail.teacherNames)).sorted()
+        if course.programmeText == nil {
+            courses[index].programmeText = detail.programmeText
+        }
+        units.append(contentsOf: detail.units)
+    }
+
     private func continueCourseDetails() async {
         let generation = pageLoadGeneration
         while currentCourseIndex < courses.count {
-            let course = courses[currentCourseIndex]
-            guard let detailURL = course.detailURL, !detailURL.isEmpty else {
-                currentCourseIndex += 1
+            let batchStart = currentCourseIndex
+            let batchEnd = min(courses.count, batchStart + 6)
+            let batchRequests: [[String: String]] = (batchStart..<batchEnd).compactMap { idx in
+                let course = courses[idx]
+                guard let detailURL = course.detailURL, !detailURL.isEmpty else { return nil }
+                return ["courseIdentifier": course.remoteIdentifier, "detailURL": detailURL]
+            }
+            if batchRequests.isEmpty {
+                currentCourseIndex = batchEnd
                 continue
             }
-            do {
-                let payloads: [CourseDetailPayload] = try await decodeJavaScript(
-                    Self.courseDetailsScript,
-                    arguments: ["courseRequests": [["courseIdentifier": course.remoteIdentifier, "detailURL": detailURL]]]
-                )
+            if let payloads: [CourseDetailPayload] = try? await decodeJavaScript(
+                Self.courseDetailsScript,
+                arguments: ["courseRequests": batchRequests]
+            ), payloads.count == batchRequests.count {
                 guard generation == pageLoadGeneration, !Task.isCancelled else { return }
-                guard let detail = payloads.first(where: { $0.courseIdentifier == course.remoteIdentifier }) else {
-                    pause(.invalidResponse)
+                let byID = Dictionary(payloads.map { ($0.courseIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+                if (batchRequests.allSatisfy { byID[$0["courseIdentifier"] ?? ""] != nil }) {
+                    for idx in batchStart..<batchEnd {
+                        let id = courses[idx].remoteIdentifier
+                        if let detail = byID[id] { applyCourseDetail(detail, at: idx) }
+                    }
+                    currentCourseIndex = batchEnd
+                    continue
+                }
+            }
+            guard generation == pageLoadGeneration, !Task.isCancelled else { return }
+            while currentCourseIndex < batchEnd {
+                let course = courses[currentCourseIndex]
+                guard let detailURL = course.detailURL, !detailURL.isEmpty else {
+                    currentCourseIndex += 1
+                    continue
+                }
+                do {
+                    let payloads: [CourseDetailPayload] = try await decodeJavaScript(
+                        Self.courseDetailsScript,
+                        arguments: ["courseRequests": [["courseIdentifier": course.remoteIdentifier, "detailURL": detailURL]]]
+                    )
+                    guard generation == pageLoadGeneration, !Task.isCancelled else { return }
+                    guard let detail = payloads.first(where: { $0.courseIdentifier == course.remoteIdentifier }) else {
+                        pause(.invalidResponse)
+                        return
+                    }
+                    applyCourseDetail(detail, at: currentCourseIndex)
+                } catch {
+                    guard generation == pageLoadGeneration else { return }
+                    pause(.pageStructureChanged)
                     return
                 }
-                courses[currentCourseIndex].teacherNames = Array(Set(course.teacherNames + detail.teacherNames)).sorted()
-                if course.programmeText == nil {
-                    courses[currentCourseIndex].programmeText = detail.programmeText
-                }
-                units.append(contentsOf: detail.units)
-            } catch {
-                guard generation == pageLoadGeneration else { return }
-                pause(.pageStructureChanged)
-                return
+                currentCourseIndex += 1
             }
-            currentCourseIndex += 1
         }
         guard generation == pageLoadGeneration, !Task.isCancelled else { return }
-        completedStepCount = 4
-        currentTaskViewIndex = 0
-        phase = .loadingTasks
-        loadStudentPath(taskPaths[0])
+        await startLoadingTasks()
     }
 
     private var encodedCourseArguments: [[String: Any]] {
@@ -707,7 +792,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         let generation = pageLoadGeneration
         pageLoadWatchdogTask?.cancel()
         pageLoadWatchdogTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(watchdogSeconds ?? (script == Self.notificationHistoryScript ? 135 : 30))) }
+            do { try await Task.sleep(for: .seconds(watchdogSeconds ?? (script == Self.notificationHistoryScript ? 55 : 30))) }
             catch { return }
             guard let self, self.pageLoadGeneration == generation else { return }
             self.handlePageLoadTimeout()
@@ -758,6 +843,12 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         var schedule: [ManageBacScheduleRecord]
         var attendanceOverview: ManageBacAttendanceOverview?
         var scheduleCoverage: ManageBacScheduleCoverage?
+    }
+
+    private struct BatchTaskScanResult: Codable {
+        var index: Int
+        var pageRecognized: Bool
+        var records: [ManageBacTaskRecord]
     }
 
     static let courseScript = #"""
@@ -919,7 +1010,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     const fetchHTML = async url => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      const timeout = setTimeout(() => controller.abort(), 5000);
       try {
         const response = await fetch(url, {
           method: 'GET',
@@ -970,13 +1061,214 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
       }
     };
 
-    const results = await Promise.all(requests.map(scanCourse));
+    const results = new Array(requests.length);
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < requests.length) {
+        const current = nextIndex++;
+        results[current] = await scanCourse(requests[current]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(6, requests.length)) }, worker));
     return JSON.stringify(results);
     """#
 
-    static let taskScript = #"""
+    private static let taskParserCore = #"""
     const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
     const absolute = value => { try { return new URL(value, location.origin).href; } catch (_) { return ''; } };
+    const parseTasksDocument = (doc, pagePathname, currentSourceView) => {
+      const main = doc.querySelector('main, #main-content');
+      if (!main || doc.querySelector('input[type="password"]')) {
+        return { records: [], pageRecognized: false };
+      }
+      const taskPath = /\/student\/classes\/([^/?#]+)\/core_tasks\/([^/?#]+)/i;
+      const candidates = [];
+      const seen = new Set();
+      const isCourseTaskList = currentSourceView === 'course'
+        && /\/student\/classes\/[^/]+\/core_tasks\/?$/.test(pagePathname);
+      const sectionHeadings = isCourseTaskList
+        ? Array.from(main.querySelectorAll('h2,h3,[role="heading"]')).filter(node =>
+            !node.closest('.short-assignment,.f-task-tile,[data-task-id],article,tr,li,nav,aside'))
+        : [];
+      const isInCompletedSection = container => {
+        if (!container) return false;
+        let heading = null;
+        for (const candidate of sectionHeadings) {
+          if (container.contains(candidate)) continue;
+          if (candidate.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING) heading = candidate;
+        }
+        return !!heading && /^completed(?:\s*\(\d+\))?$/i.test(normalize(heading.textContent));
+      };
+
+      const readableContainer = link => {
+        const preferred = link.closest('.short-assignment,.f-task-tile,[data-task-id],[data-deadline-id],article,tr,li,[class*=task-card],[class*=deadline-card]');
+        if (preferred) return preferred;
+        let node = link.parentElement;
+        for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
+          const links = Array.from(node.querySelectorAll('a[href]')).filter(item => taskPath.test(absolute(item.getAttribute('href'))));
+          const text = normalize(node.textContent);
+          if (links.length === 1 && text.length >= normalize(link.textContent).length + 6 && text.length < 1800) return node;
+        }
+        return link.parentElement;
+      };
+
+      const displayDate = container => {
+        const time = container?.querySelector('time');
+        const explicit = time?.getAttribute('datetime')
+          || container?.querySelector('[data-deadline]')?.getAttribute('data-deadline')
+          || container?.querySelector('[data-date]')?.getAttribute('data-date');
+        if (explicit) return explicit;
+
+        const parseCandidate = raw => {
+          const text = normalize(raw).replace(/^(?:due|deadline)\s*[:\-]?\s*/i, '');
+          if (!text) return null;
+          const match = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(?:(\d{4})\s*,?\s*)?(\d{1,2}:\d{2})\s*(AM|PM)/i);
+          const twentyFourHour = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(?:(\d{4})\s*,?\s*)?(\d{1,2}:\d{2})(?!\s*(?:AM|PM))/i);
+          const parts = match || twentyFourHour;
+          if (!parts) return null;
+
+          const now = new Date();
+          let year = Number(parts[3] || now.getFullYear());
+          let parsed = new Date(`${parts[1]} ${parts[2]}, ${year} ${parts[4]}${match ? ` ${parts[5]}` : ''}`);
+          if (!parts[3] && !Number.isNaN(parsed.valueOf())) {
+            const halfYear = 183 * 24 * 60 * 60 * 1000;
+            if (currentSourceView === 'upcoming' && parsed.valueOf() < now.valueOf() - halfYear) year += 1;
+            if ((currentSourceView === 'past' || currentSourceView === 'overdue') && parsed.valueOf() > now.valueOf() + halfYear) year -= 1;
+            parsed = new Date(`${parts[1]} ${parts[2]}, ${year} ${parts[4]}${match ? ` ${parts[5]}` : ''}`);
+          }
+          return Number.isNaN(parsed.valueOf()) ? null : parsed.toISOString();
+        };
+
+        const dateNodes = container?.querySelectorAll(
+          '.f-tile__description span, [class*=deadline] time, [class*=deadline] span, [class*=due] time, [class*=due] span, [class*=date] time, [class*=date] span'
+        ) || [];
+        for (const node of dateNodes) {
+          const parsed = parseCandidate(node.textContent);
+          if (parsed) return parsed;
+        }
+        const badge = container?.querySelector('.date-badge');
+        const clock = normalize(container?.querySelector('.due-date')?.textContent).match(/\d{1,2}:\d{2}\s*(?:AM|PM)/i);
+        if (badge && clock) {
+          const parsed = parseCandidate(`${normalize(badge.querySelector('.month')?.textContent)} ${normalize(badge.querySelector('.day')?.textContent)}, ${clock[0]}`);
+          if (parsed) return parsed;
+        }
+        return parseCandidate(container?.textContent);
+      };
+
+      for (const link of main.querySelectorAll('a[href]')) {
+        const href = link.getAttribute('href') || '';
+        const detailURL = absolute(href);
+        if (!detailURL || new URL(detailURL).origin !== location.origin || link.closest('nav,aside,header')) continue;
+        const match = (() => { try { return new URL(detailURL).pathname.match(taskPath); } catch (_) { return null; } })();
+        if (!match) continue;
+        const title = normalize(link.textContent);
+        if (!title || /^(tasks?|all tasks)$/i.test(title)) continue;
+        const courseIdentifier = match[1];
+        const taskIdentifier = match[2];
+        const remoteIdentifier = `${courseIdentifier}:${taskIdentifier}`;
+        if (seen.has(remoteIdentifier)) continue;
+        seen.add(remoteIdentifier);
+        const container = readableContainer(link);
+        const classLink = Array.from(container?.querySelectorAll('a[href]') || []).find(item => {
+          try { return new URL(item.getAttribute('href'), location.origin).pathname === `/student/classes/${courseIdentifier}`; } catch (_) { return false; }
+        });
+        const unitLink = container?.querySelector('a[href*="/units/"]');
+        const unitMatch = (() => { try { return new URL(unitLink?.getAttribute('href'), location.origin).pathname.match(/\/units\/([^/?#]+)/); } catch (_) { return null; } })();
+        const results = Array.from(container?.querySelectorAll('.task-score,.f-task-score') || []);
+        const gradeText = results.flatMap(result => Array.from(result.querySelectorAll('.grade,h1,h2,h3,h4,h5,h6,[class*=grade]')))
+          .map(node => normalize(node.textContent)).find(text => text && !/^(N\/A|not assessed yet)$/i.test(text)) || null;
+        const pointsMatch = results.flatMap(result => Array.from(result.querySelectorAll('.points,p,[class*=points],[class*=score-value]')))
+          .map(node => normalize(node.textContent).match(/(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)/)).find(Boolean);
+        const binaryComplete = results.some(result => Array.from([result, ...result.querySelectorAll('span,div,p,strong')]).some(node =>
+          !node.closest('a,button,h1,h2,h3,h4,h5,h6') &&
+          /^(complete|completed)$/i.test(normalize(node.textContent))
+        )) || (results.length === 0 && Array.from(container?.querySelectorAll('span,div,p,strong') || []).some(node =>
+          !node.children.length && !node.closest('a,button,h1,h2,h3,h4,h5,h6,[class*=comment]') &&
+          /^(complete|completed)$/i.test(normalize(node.textContent))
+        ));
+        const explicitIncomplete = currentSourceView === 'course' && results.some(result =>
+          /^(incomplete|not submitted|missing)$/i.test(normalize(result.textContent)));
+        const explicitUngraded = currentSourceView === 'course' && results.some(result =>
+          /^(not assessed yet|not assessed|ungraded|N\/A)$/i.test(normalize(result.textContent)));
+        const completed = binaryComplete || isInCompletedSection(container);
+        const instructionsNode = container?.querySelector('[data-task-description], [data-task-instructions], .task-description, .assignment-description');
+        const instructions = ((instructionsNode?.innerText ?? instructionsNode?.textContent) ?? '').trim();
+        candidates.push({
+          remoteIdentifier,
+          title,
+          subject: normalize(classLink?.textContent) || (currentSourceView === 'course' ? normalize(main.querySelector('h1')?.textContent) : ''),
+          deadlineText: displayDate(container),
+          detailURL,
+          sourceView: currentSourceView,
+          courseIdentifier,
+          unitIdentifier: unitMatch?.[1] || null,
+          remoteStatus: completed ? 'completed' : (explicitIncomplete ? 'incomplete' : (['upcoming','past','overdue'].includes(currentSourceView) ? currentSourceView : 'unknown')),
+          statusIsAuthoritative: currentSourceView === 'course' && (completed || explicitIncomplete),
+          assessmentIsAuthoritative: currentSourceView === 'course' && (explicitUngraded || Boolean(gradeText || pointsMatch)),
+          instructions: instructions && instructions.length <= 12000 ? instructions : null,
+          remoteGradeText: gradeText,
+          remoteScoreEarned: pointsMatch ? Number(pointsMatch[1]) : null,
+          remoteScorePossible: pointsMatch ? Number(pointsMatch[2]) : null
+        });
+      }
+      const text = normalize(main?.innerText || main?.textContent).toLowerCase();
+      const emptyState = /no\s+(upcoming|past|overdue|tasks?)/.test(text);
+      const coursePage = currentSourceView === 'course' && /\/student\/classes\/[^/]+\/core_tasks\/?$/.test(pagePathname)
+        && Array.from(main.querySelectorAll('h2')).some(node => /^all tasks$/i.test(normalize(node.textContent)));
+      const pageRecognized = emptyState || candidates.length > 0 || coursePage;
+      return { records: candidates, pageRecognized };
+    };
+    """#
+
+    static let batchTaskScript = taskParserCore + #"""
+    const requests = Array.isArray(taskRequests) ? taskRequests : [];
+    const results = new Array(requests.length);
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < requests.length) {
+        const current = nextIndex++;
+        const item = requests[current];
+        const fallback = { index: item.index, pageRecognized: false, records: [] };
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        try {
+          const target = new URL(item.path, location.origin);
+          if (target.origin !== location.origin) {
+            results[current] = fallback;
+            continue;
+          }
+          const response = await fetch(target.href, {
+            method: 'GET',
+            credentials: 'same-origin',
+            redirect: 'follow',
+            signal: controller.signal,
+            headers: { 'Accept': 'text/html,application/xhtml+xml' }
+          });
+          if (!response.ok) {
+            results[current] = fallback;
+            continue;
+          }
+          const finalURL = new URL(response.url || target.href, location.origin);
+          if (finalURL.origin !== location.origin || !finalURL.pathname.startsWith('/student/')) {
+            results[current] = fallback;
+            continue;
+          }
+          const html = await response.text();
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          const parsed = parseTasksDocument(doc, finalURL.pathname, String(item.sourceView || '').toLowerCase());
+          results[current] = { index: item.index, pageRecognized: parsed.pageRecognized, records: parsed.records };
+        } catch (_) {
+          results[current] = fallback;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(6, requests.length)) }, worker));
+    return JSON.stringify(results);
+    """#
+
+    static let taskScript = taskParserCore + #"""
     const currentSourceView = String(sourceView || '').toLowerCase();
     const main = document.querySelector('main, #main-content');
     if (!main || document.querySelector('input[type="password"]')) {
@@ -993,146 +1285,7 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
       previousResults = currentResults;
       if (stableResults >= 3) break;
     }
-    const taskPath = /\/student\/classes\/([^/?#]+)\/core_tasks\/([^/?#]+)/i;
-    const candidates = [];
-    const seen = new Set();
-    const isCourseTaskList = currentSourceView === 'course'
-      && /\/student\/classes\/[^/]+\/core_tasks\/?$/.test(location.pathname);
-    const sectionHeadings = isCourseTaskList
-      ? Array.from(main.querySelectorAll('h2,h3,[role="heading"]')).filter(node =>
-          !node.closest('.short-assignment,.f-task-tile,[data-task-id],article,tr,li,nav,aside'))
-      : [];
-    const isInCompletedSection = container => {
-      if (!container) return false;
-      let heading = null;
-      for (const candidate of sectionHeadings) {
-        if (container.contains(candidate)) continue;
-        if (candidate.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING) heading = candidate;
-      }
-      return !!heading && /^completed(?:\s*\(\d+\))?$/i.test(normalize(heading.textContent));
-    };
-
-    const readableContainer = link => {
-      const preferred = link.closest('.short-assignment,.f-task-tile,[data-task-id],[data-deadline-id],article,tr,li,[class*=task-card],[class*=deadline-card]');
-      if (preferred) return preferred;
-      let node = link.parentElement;
-      for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
-        const links = Array.from(node.querySelectorAll('a[href]')).filter(item => taskPath.test(absolute(item.getAttribute('href'))));
-        const text = normalize(node.textContent);
-        if (links.length === 1 && text.length >= normalize(link.textContent).length + 6 && text.length < 1800) return node;
-      }
-      return link.parentElement;
-    };
-
-    const displayDate = container => {
-      const time = container?.querySelector('time');
-      const explicit = time?.getAttribute('datetime')
-        || container?.querySelector('[data-deadline]')?.getAttribute('data-deadline')
-        || container?.querySelector('[data-date]')?.getAttribute('data-date');
-      if (explicit) return explicit;
-
-      const parseCandidate = raw => {
-        const text = normalize(raw).replace(/^(?:due|deadline)\s*[:\-]?\s*/i, '');
-        if (!text) return null;
-        const match = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(?:(\d{4})\s*,?\s*)?(\d{1,2}:\d{2})\s*(AM|PM)/i);
-        const twentyFourHour = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(?:(\d{4})\s*,?\s*)?(\d{1,2}:\d{2})(?!\s*(?:AM|PM))/i);
-        const parts = match || twentyFourHour;
-        if (!parts) return null;
-
-        const now = new Date();
-        let year = Number(parts[3] || now.getFullYear());
-        let parsed = new Date(`${parts[1]} ${parts[2]}, ${year} ${parts[4]}${match ? ` ${parts[5]}` : ''}`);
-        if (!parts[3] && !Number.isNaN(parsed.valueOf())) {
-          const halfYear = 183 * 24 * 60 * 60 * 1000;
-          if (currentSourceView === 'upcoming' && parsed.valueOf() < now.valueOf() - halfYear) year += 1;
-          if ((currentSourceView === 'past' || currentSourceView === 'overdue') && parsed.valueOf() > now.valueOf() + halfYear) year -= 1;
-          parsed = new Date(`${parts[1]} ${parts[2]}, ${year} ${parts[4]}${match ? ` ${parts[5]}` : ''}`);
-        }
-        return Number.isNaN(parsed.valueOf()) ? null : parsed.toISOString();
-      };
-
-      const dateNodes = container?.querySelectorAll(
-        '.f-tile__description span, [class*=deadline] time, [class*=deadline] span, [class*=due] time, [class*=due] span, [class*=date] time, [class*=date] span'
-      ) || [];
-      for (const node of dateNodes) {
-        const parsed = parseCandidate(node.textContent);
-        if (parsed) return parsed;
-      }
-      const badge = container?.querySelector('.date-badge');
-      const clock = normalize(container?.querySelector('.due-date')?.textContent).match(/\d{1,2}:\d{2}\s*(?:AM|PM)/i);
-      if (badge && clock) {
-        const parsed = parseCandidate(`${normalize(badge.querySelector('.month')?.textContent)} ${normalize(badge.querySelector('.day')?.textContent)}, ${clock[0]}`);
-        if (parsed) return parsed;
-      }
-      return parseCandidate(container?.textContent);
-    };
-
-    for (const link of main.querySelectorAll('a[href]')) {
-      const href = link.getAttribute('href') || '';
-      const detailURL = absolute(href);
-      if (!detailURL || new URL(detailURL).origin !== location.origin || link.closest('nav,aside,header')) continue;
-      const match = (() => { try { return new URL(detailURL).pathname.match(taskPath); } catch (_) { return null; } })();
-      if (!match) continue;
-      const title = normalize(link.textContent);
-      if (!title || /^(tasks?|all tasks)$/i.test(title)) continue;
-      const courseIdentifier = match[1];
-      const taskIdentifier = match[2];
-      const remoteIdentifier = `${courseIdentifier}:${taskIdentifier}`;
-      if (seen.has(remoteIdentifier)) continue;
-      seen.add(remoteIdentifier);
-      const container = readableContainer(link);
-      const classLink = Array.from(container?.querySelectorAll('a[href]') || []).find(item => {
-        try { return new URL(item.getAttribute('href'), location.origin).pathname === `/student/classes/${courseIdentifier}`; } catch (_) { return false; }
-      });
-      const unitLink = container?.querySelector('a[href*="/units/"]');
-      const unitMatch = (() => { try { return new URL(unitLink?.getAttribute('href'), location.origin).pathname.match(/\/units\/([^/?#]+)/); } catch (_) { return null; } })();
-      // Responsive pages may render separate desktop/mobile result cells.
-      // Inspect each result rather than stopping at an empty first copy.
-      const results = Array.from(container?.querySelectorAll('.task-score,.f-task-score') || []);
-      const gradeText = results.flatMap(result => Array.from(result.querySelectorAll('.grade,h1,h2,h3,h4,h5,h6,[class*=grade]')))
-        .map(node => normalize(node.textContent)).find(text => text && !/^(N\/A|not assessed yet)$/i.test(text)) || null;
-      const pointsMatch = results.flatMap(result => Array.from(result.querySelectorAll('.points,p,[class*=points],[class*=score-value]')))
-        .map(node => normalize(node.textContent).match(/(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)/)).find(Boolean);
-      // Completion and assessment are separate: a completed task may be unassessed.
-      // Only course-list section headings qualify; workspace Past is not completion.
-      const binaryComplete = results.some(result => Array.from([result, ...result.querySelectorAll('span,div,p,strong')]).some(node =>
-        !node.closest('a,button,h1,h2,h3,h4,h5,h6') &&
-        /^(complete|completed)$/i.test(normalize(node.textContent))
-      )) || (results.length === 0 && Array.from(container?.querySelectorAll('span,div,p,strong') || []).some(node =>
-        !node.children.length && !node.closest('a,button,h1,h2,h3,h4,h5,h6,[class*=comment]') &&
-        /^(complete|completed)$/i.test(normalize(node.textContent))
-      ));
-      const explicitIncomplete = currentSourceView === 'course' && results.some(result =>
-        /^(incomplete|not submitted|missing)$/i.test(normalize(result.textContent)));
-      const explicitUngraded = currentSourceView === 'course' && results.some(result =>
-        /^(not assessed yet|not assessed|ungraded|N\/A)$/i.test(normalize(result.textContent)));
-      const completed = binaryComplete || isInCompletedSection(container);
-      const instructionsNode = container?.querySelector('[data-task-description], [data-task-instructions], .task-description, .assignment-description');
-      const instructions = (instructionsNode?.innerText ?? '').trim();
-      candidates.push({
-        remoteIdentifier,
-        title,
-        subject: normalize(classLink?.textContent) || (currentSourceView === 'course' ? normalize(main.querySelector('h1')?.textContent) : ''),
-        deadlineText: displayDate(container),
-        detailURL,
-        sourceView: currentSourceView,
-        courseIdentifier,
-        unitIdentifier: unitMatch?.[1] || null,
-        remoteStatus: completed ? 'completed' : (explicitIncomplete ? 'incomplete' : (['upcoming','past','overdue'].includes(currentSourceView) ? currentSourceView : 'unknown')),
-        statusIsAuthoritative: currentSourceView === 'course' && (completed || explicitIncomplete),
-        assessmentIsAuthoritative: currentSourceView === 'course' && (explicitUngraded || Boolean(gradeText || pointsMatch)),
-        instructions: instructions && instructions.length <= 12000 ? instructions : null,
-        remoteGradeText: gradeText,
-        remoteScoreEarned: pointsMatch ? Number(pointsMatch[1]) : null,
-        remoteScorePossible: pointsMatch ? Number(pointsMatch[2]) : null
-      });
-    }
-    const text = normalize(main?.innerText).toLowerCase();
-    const emptyState = /no\s+(upcoming|past|overdue|tasks?)/.test(text);
-    const coursePage = currentSourceView === 'course' && /\/student\/classes\/[^/]+\/core_tasks\/?$/.test(location.pathname)
-      && Array.from(main.querySelectorAll('h2')).some(node => /^all tasks$/i.test(normalize(node.textContent)));
-    const pageRecognized = emptyState || candidates.length > 0 || coursePage;
-    return JSON.stringify({ records: candidates, pageRecognized });
+    return JSON.stringify(parseTasksDocument(document, location.pathname, currentSourceView));
     """#
 
     // The current website lazily appends Previous Notifications as this pane scrolls.
@@ -1141,27 +1294,27 @@ final class ManageBacWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     const started = Date.now();
     let pane;
-    while (Date.now() - started < 12000) {
+    while (Date.now() - started < 8000) {
       if (document.querySelector('input[type="password"]')) throw new Error('Login expired');
       pane = document.querySelector('.mn-timeline-wrapper');
       if (pane?.querySelector('a[href*="/student/notifications/"]')) break;
       const main = document.querySelector('main, #main-content');
       if (/no notifications|no messages/i.test(main?.textContent || '')) return JSON.stringify(true);
-      await pause(200);
+      await pause(120);
     }
     if (!pane?.querySelector('a[href*="/student/notifications/"]')) throw new Error('Notification list not recognized');
     const initialTop = pane.scrollTop;
     const count = () => pane.querySelectorAll('a[href*="/student/notifications/"]').length;
     try {
       for (let batch = 0; batch < 500; batch++) {
-        if (Date.now() - started > 120000) throw new Error('Notification history timed out');
+        if (Date.now() - started > 45000) throw new Error('Notification history timed out');
         const before = count();
         // Scroll only the list, never click its mark-read or star controls.
         pane.scrollTop = Math.max(0, pane.scrollHeight - pane.clientHeight);
         pane.dispatchEvent(new Event('scroll', { bubbles: true }));
         let changed = false;
-        for (let attempt = 0; attempt < 40; attempt++) {
-          await pause(200);
+        for (let attempt = 0; attempt < 25; attempt++) {
+          await pause(120);
           if (!pane.isConnected || document.querySelector('input[type="password"]')) throw new Error('Notification session changed');
           if (count() > before) { changed = true; break; }
         }

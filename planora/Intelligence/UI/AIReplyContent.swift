@@ -14,8 +14,14 @@ nonisolated struct AIReplyTable: Equatable {
     let alignments: [AITableAlignment]
     let rows: [[String]]
 
+    private static func escapeCell(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "|", with: "\\|")
+            .replacingOccurrences(of: "\r\n", with: "<br>")
+            .replacingOccurrences(of: "\n", with: "<br>")
+    }
+
     var markdown: String {
-        let headerLine = "| " + headers.joined(separator: " | ") + " |"
+        let headerLine = "| " + headers.map(Self.escapeCell).joined(separator: " | ") + " |"
         let sepLine = "| " + alignments.map { align in
             switch align {
             case .leading: ":---"
@@ -24,7 +30,7 @@ nonisolated struct AIReplyTable: Equatable {
             }
         }.joined(separator: " | ") + " |"
         let bodyLines = rows.map { row in
-            "| " + row.joined(separator: " | ") + " |"
+            "| " + row.map(Self.escapeCell).joined(separator: " | ") + " |"
         }
         return ([headerLine, sepLine] + bodyLines).joined(separator: "\n")
     }
@@ -57,7 +63,27 @@ nonisolated enum AIReplyBlock: Equatable {
         }
     }
 
-    static func parse(_ text: String) -> [AIReplyBlock] {
+    static func stripHiddenThinkingTags(_ raw: String) -> String {
+        var text = raw
+        for tag in ["think", "thought"] {
+            let pattern = "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>"
+            text = text.replacingOccurrences(
+                of: pattern,
+                with: "",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            if let openRange = text.range(of: "<\(tag)", options: [.caseInsensitive]) {
+                let tail = String(text[openRange.lowerBound...])
+                if !tail.contains("</\(tag)>") {
+                    text = String(text[..<openRange.lowerBound])
+                }
+            }
+        }
+        return text
+    }
+
+    static func parse(_ rawText: String) -> [AIReplyBlock] {
+        let text = stripHiddenThinkingTags(rawText)
         var blocks: [AIReplyBlock] = []
         var proseLines: [String] = []
         var quoteLines: [String] = []
@@ -66,6 +92,8 @@ nonisolated enum AIReplyBlock: Equatable {
 
         var codeLanguage = ""
         var codeLines: [String] = []
+        var codeFenceChar: Character = "`"
+        var codeFenceLength = 3
         var inCode = false
         var mathLines: [String] = []
         var mathCloser = ""
@@ -104,13 +132,44 @@ nonisolated enum AIReplyBlock: Equatable {
             flushNumbered()
         }
 
+        func parseOpeningFence(_ trimmed: String) -> (char: Character, length: Int, info: String)? {
+            guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
+            let count = trimmed.prefix(while: { $0 == first }).count
+            guard count >= 3 else { return nil }
+            let rest = String(trimmed.dropFirst(count))
+            if first == "`", rest.contains(String(repeating: "`", count: count)) {
+                return nil // handled as single-line inline/fence block
+            }
+            return (first, count, rest.trimmingCharacters(in: .whitespaces))
+        }
+
+        func parseSingleLineFence(_ trimmed: String) -> (language: String, code: String)? {
+            guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
+            let count = trimmed.prefix(while: { $0 == first }).count
+            guard count >= 3 else { return nil }
+            let fence = String(repeating: String(first), count: count)
+            let afterOpen = String(trimmed.dropFirst(count))
+            guard afterOpen.hasSuffix(fence) else { return nil }
+            let inner = String(afterOpen.dropLast(count)).trimmingCharacters(in: .whitespaces)
+            guard !inner.isEmpty else { return nil }
+            if let space = inner.firstIndex(where: { $0 == " " || $0 == "\t" }) {
+                let maybeLang = String(inner[..<space])
+                let maybeCode = String(inner[space...]).trimmingCharacters(in: .whitespaces)
+                if maybeLang.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) && !maybeCode.isEmpty {
+                    return (maybeLang, maybeCode)
+                }
+            }
+            return ("", inner)
+        }
+
         var idx = 0
         while idx < lines.count {
             let line = lines[idx]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             if inCode {
-                if trimmed.hasPrefix("```") {
+                let closePrefix = trimmed.prefix(while: { $0 == codeFenceChar })
+                if closePrefix.count >= codeFenceLength && trimmed.dropFirst(closePrefix.count).trimmingCharacters(in: .whitespaces).isEmpty {
                     blocks.append(.code(language: codeLanguage, text: codeLines.joined(separator: "\n")))
                     codeLanguage = ""
                     codeLines.removeAll()
@@ -123,14 +182,16 @@ nonisolated enum AIReplyBlock: Equatable {
             }
 
             if inMath {
-                if trimmed == mathCloser || trimmed.hasSuffix(mathCloser) {
-                    let tail = trimmed == mathCloser ? "" : String(trimmed.dropLast(mathCloser.count)).trimmingCharacters(in: .whitespaces)
-                    if !tail.isEmpty { mathLines.append(tail) }
+                if let closeRange = line.range(of: mathCloser) {
+                    let before = String(line[..<closeRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    if !before.isEmpty { mathLines.append(before) }
                     let formula = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                     if !formula.isEmpty { blocks.append(.mathBlock(formula)) }
                     mathLines.removeAll()
                     mathCloser = ""
                     inMath = false
+                    let trailing = String(line[closeRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    if !trailing.isEmpty { proseLines.append(trailing) }
                 } else {
                     mathLines.append(line)
                 }
@@ -138,9 +199,18 @@ nonisolated enum AIReplyBlock: Equatable {
                 continue
             }
 
-            if trimmed.hasPrefix("```") {
+            if let single = parseSingleLineFence(trimmed) {
                 flushNonCode()
-                codeLanguage = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                blocks.append(.code(language: single.language, text: single.code))
+                idx += 1
+                continue
+            }
+
+            if let opener = parseOpeningFence(trimmed) {
+                flushNonCode()
+                codeFenceChar = opener.char
+                codeFenceLength = opener.length
+                codeLanguage = opener.info
                 inCode = true
                 idx += 1
                 continue
@@ -151,9 +221,11 @@ nonisolated enum AIReplyBlock: Equatable {
                 let isBracket = trimmed.hasPrefix("\\[")
                 let closer = isBracket ? "\\]" : "$$"
                 let after = String(trimmed.dropFirst(2))
-                if after.hasSuffix(closer), after.count >= 2 {
-                    let single = String(after.dropLast(2)).trimmingCharacters(in: .whitespaces)
+                if let closeRange = after.range(of: closer) {
+                    let single = String(after[..<closeRange.lowerBound]).trimmingCharacters(in: .whitespaces)
                     if !single.isEmpty { blocks.append(.mathBlock(single)) }
+                    let trailing = String(after[closeRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    if !trailing.isEmpty { proseLines.append(trailing) }
                 } else {
                     let first = after.trimmingCharacters(in: .whitespaces)
                     if !first.isEmpty { mathLines.append(first) }
@@ -268,11 +340,100 @@ nonisolated enum AIReplyBlock: Equatable {
     }
 
     static func inlineMarkdown(_ text: String) -> AttributedString {
+        let protected = protectInlineMath(text)
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        if let parsed = try? AttributedString(markdown: text, options: options) {
+        if var parsed = try? AttributedString(markdown: protected.text, options: options) {
+            for (token, math) in protected.replacements {
+                while let range = parsed.range(of: token) {
+                    var replacement = AttributedString(math)
+                    replacement.font = .system(.body, design: .monospaced)
+                    parsed.replaceSubrange(range, with: replacement)
+                }
+            }
             return parsed
         }
         return AttributedString(text)
+    }
+
+    private static func protectInlineMath(_ input: String) -> (text: String, replacements: [(String, String)]) {
+        var out = ""
+        var replacements: [(String, String)] = []
+        var i = input.startIndex
+        var tokenIndex = 0
+
+        func makeToken(_ rawMath: String) -> String {
+            let token = "ZZMATHTOKEN\(tokenIndex)ZZ"
+            tokenIndex += 1
+            replacements.append((token, rawMath))
+            return token
+        }
+
+        while i < input.endIndex {
+            let ch = input[i]
+            // Inline code passes through verbatim
+            if ch == "`" {
+                let endTicks = input[i...].firstIndex(where: { $0 != "`" }) ?? input.endIndex
+                let ticks = String(input[i..<endTicks])
+                out.append(ticks)
+                i = endTicks
+                if let close = input[i...].range(of: ticks) {
+                    out.append(contentsOf: input[i..<close.upperBound])
+                    i = close.upperBound
+                }
+                continue
+            }
+            // Protect \( ... \)
+            if ch == "\\", input.index(after: i) < input.endIndex, input[input.index(after: i)] == "(" {
+                let searchStart = input.index(i, offsetBy: 2)
+                if let close = input[searchStart...].range(of: "\\)") {
+                    let mathBody = String(input[searchStart..<close.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    if !mathBody.isEmpty {
+                        out.append(makeToken(mathBody))
+                        i = close.upperBound
+                        continue
+                    }
+                }
+            }
+            // Protect $ ... $ (but not $$ or currency like "$100")
+            if ch == "$" {
+                let next = input.index(after: i)
+                let prevIsEscape = i > input.startIndex && input[input.index(before: i)] == "\\"
+                let nextIsDollar = next < input.endIndex && input[next] == "$"
+                if !prevIsEscape && !nextIsDollar && next < input.endIndex && !input[next].isWhitespace {
+                    var scan = next
+                    var foundClose: String.Index?
+                    while scan < input.endIndex {
+                        if input[scan] == "\\", input.index(after: scan) < input.endIndex {
+                            scan = input.index(scan, offsetBy: 2)
+                            continue
+                        }
+                        if input[scan] == "\n" { break }
+                        if input[scan] == "$" {
+                            let beforeDollar = input[input.index(before: scan)]
+                            let afterDollar = input.index(after: scan)
+                            let afterIsDigit = afterDollar < input.endIndex && input[afterDollar].isNumber
+                            if !beforeDollar.isWhitespace && !afterIsDigit {
+                                foundClose = scan
+                            }
+                            break
+                        }
+                        scan = input.index(after: scan)
+                    }
+                    if let closeIdx = foundClose {
+                        let mathBody = String(input[next..<closeIdx])
+                        let looksCurrency = mathBody.allSatisfy { $0.isNumber || $0 == "," || $0 == "." }
+                        if !mathBody.isEmpty && !looksCurrency {
+                            out.append(makeToken(mathBody))
+                            i = input.index(after: closeIdx)
+                            continue
+                        }
+                    }
+                }
+            }
+            out.append(ch)
+            i = input.index(after: i)
+        }
+        return (out, replacements)
     }
 
     static func prettyJSON(_ raw: String) -> String? {
@@ -286,22 +447,57 @@ nonisolated enum AIReplyBlock: Equatable {
     private static func splitTableRow(_ line: String) -> [String] {
         var working = line.trimmingCharacters(in: .whitespaces)
         if working.hasPrefix("|") { working.removeFirst() }
-        if working.hasSuffix("|") && !working.hasSuffix("\\|") { working.removeLast() }
+        if working.hasSuffix("|") {
+            var slashCount = 0
+            var probe = working.index(before: working.endIndex)
+            while probe > working.startIndex {
+                let prev = working.index(before: probe)
+                if working[prev] == "\\" {
+                    slashCount += 1
+                    probe = prev
+                } else {
+                    break
+                }
+            }
+            if slashCount.isMultiple(of: 2) {
+                working.removeLast()
+            }
+        }
         var cells: [String] = []
         var current = ""
-        var escaped = false
-        for ch in working {
-            if escaped {
-                current.append(ch)
-                escaped = false
-            } else if ch == "\\" {
-                escaped = true
-            } else if ch == "|" {
+        var codeFenceTicks = 0
+        var i = working.startIndex
+        while i < working.endIndex {
+            let ch = working[i]
+            if ch == "`" {
+                let endTicks = working[i...].firstIndex(where: { $0 != "`" }) ?? working.endIndex
+                let count = working.distance(from: i, to: endTicks)
+                if codeFenceTicks == 0 {
+                    codeFenceTicks = count
+                } else if count == codeFenceTicks {
+                    codeFenceTicks = 0
+                }
+                current.append(contentsOf: working[i..<endTicks])
+                i = endTicks
+                continue
+            }
+            if codeFenceTicks == 0, ch == "\\", working.index(after: i) < working.endIndex {
+                let nextIdx = working.index(after: i)
+                let nextChar = working[nextIdx]
+                if nextChar == "|" || nextChar == "\\" {
+                    current.append(nextChar)
+                    i = working.index(after: nextIdx)
+                    continue
+                }
+            }
+            if codeFenceTicks == 0, ch == "|" {
                 cells.append(current.trimmingCharacters(in: .whitespaces))
                 current = ""
-            } else {
-                current.append(ch)
+                i = working.index(after: i)
+                continue
             }
+            current.append(ch)
+            i = working.index(after: i)
         }
         cells.append(current.trimmingCharacters(in: .whitespaces))
         return cells.map { normalizeTableCell($0) }
@@ -382,7 +578,6 @@ nonisolated enum AIReplyBlock: Equatable {
 
 struct AIReplyContent: View {
     let message: AIChatMessage
-    @State private var copied = false
     @State private var isReasoningExpanded = false
     private let t = AILocalized.text
 
@@ -522,9 +717,10 @@ struct AIReplyContent: View {
                                 .foregroundStyle(.primary)
                                 .multilineTextAlignment(swiftUIAlignment(align))
                                 .fixedSize(horizontal: false, vertical: true)
-                                .frame(width: widths[col], alignment: frameAlignment(align))
+                                .frame(maxWidth: .infinity, alignment: frameAlignment(align))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 9)
+                                .frame(width: widths[col], alignment: frameAlignment(align))
                                 .overlay(alignment: .trailing) {
                                     if col < table.headers.count - 1 {
                                         Rectangle()
@@ -550,9 +746,10 @@ struct AIReplyContent: View {
                                     .foregroundStyle(.primary.opacity(0.92))
                                     .multilineTextAlignment(swiftUIAlignment(align))
                                     .fixedSize(horizontal: false, vertical: true)
-                                    .frame(width: widths[col], alignment: frameAlignment(align))
+                                    .frame(maxWidth: .infinity, alignment: frameAlignment(align))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 8)
+                                    .frame(width: widths[col], alignment: frameAlignment(align))
                                     .overlay(alignment: .trailing) {
                                         if col < widths.count - 1 {
                                             Rectangle()
@@ -676,6 +873,16 @@ struct AIReplyContent: View {
     }
 
     private func copyButton(_ value: String) -> some View {
+        CopyBlockButton(value: value)
+    }
+}
+
+private struct CopyBlockButton: View {
+    let value: String
+    @State private var copied = false
+    private let t = AILocalized.text
+
+    var body: some View {
         Button {
             #if os(macOS)
             NSPasteboard.general.clearContents()

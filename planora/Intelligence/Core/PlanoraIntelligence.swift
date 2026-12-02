@@ -290,6 +290,7 @@ final class PlanoraIntelligence {
                         apiKey: store.apiKey(for: profile.id),
                         displayName: profile.name,
                         providerKind: profile.preset.providerKind,
+                        preset: profile.preset,
                         usesProxy: profile.usesProxy,
                         thinking: profile.effectiveThinking
                     )

@@ -126,4 +126,70 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+    'manageBacTaskDetailUrl accepts completed class/global task URLs and selectManageBacInstructionUrls skips completed/past tasks',
+    () {
+      expect(
+        manageBacTaskDetailUrl(
+          'https://$school/student/classes/19/tasks/88/',
+          school,
+        )?.toString(),
+        'https://$school/student/classes/19/tasks/88',
+      );
+      expect(
+        manageBacTaskDetailUrl(
+          'https://$school/student/tasks/77?tab=desc',
+          school,
+        )?.toString(),
+        'https://$school/student/tasks/77',
+      );
+      expect(
+        manageBacTaskDetailUrl(
+          'https://other.managebac.cn/student/tasks/77',
+          school,
+        ),
+        isNull,
+      );
+
+      final urls = selectManageBacInstructionUrls(
+        [
+          {
+            'externalURLString': 'https://$school/student/tasks/1',
+            'isCompleted': false,
+            'remoteStatus': 'upcoming',
+            'deadline': '2026-12-10T10:00:00Z',
+          },
+          {
+            'externalURLString': 'https://$school/student/tasks/2',
+            'isCompleted': true,
+            'remoteStatus': 'completed',
+          },
+          {
+            'externalURLString': 'https://$school/student/tasks/3',
+            'isCompleted': false,
+            'remoteStatus': 'past',
+          },
+          {
+            'externalURLString': 'https://$school/student/tasks/4',
+            'isCompleted': false,
+            'remoteStatus': 'upcoming',
+            'remoteInstructions': 'Already cached',
+          },
+          {
+            'externalURLString': 'https://$school/student/tasks/5',
+            'isCompleted': false,
+            'remoteStatus': 'overdue',
+            'deadline': '2026-12-01T10:00:00Z',
+          },
+        ],
+        school,
+        mode: ManageBacSyncMode.full,
+      );
+      expect(urls, [
+        'https://$school/student/tasks/1',
+        'https://$school/student/tasks/5',
+      ]);
+    },
+  );
 }

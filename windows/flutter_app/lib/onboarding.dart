@@ -111,7 +111,7 @@ class _PlanoraWelcomeScreenState extends State<PlanoraWelcomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final canProceed = widget.isUpgrade || _hasAgreed;
@@ -321,7 +321,7 @@ class PlanoraAgreementDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
     return AlertDialog(
       title: Text(
         privacy
@@ -439,7 +439,7 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
 
   Future<void> _addCustomItem({required bool isExtra}) async {
     final ctrl = TextEditingController();
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
     final added = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -511,7 +511,7 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
 
   @override
   Widget build(BuildContext context) {
-    final t = (String en, String zh) => _tr(context, en, zh);
+    String t(String en, String zh) => _tr(context, en, zh);
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = dark ? const Color(0xff191a1d) : const Color(0xfff5f6f8);

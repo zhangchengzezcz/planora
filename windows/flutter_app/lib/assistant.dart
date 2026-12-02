@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'glass.dart';
 import 'glyphs.dart';
 import 'local_ai.dart';
+import 'windows_updater.dart';
 import 'workspace.dart';
 
 String _t(BuildContext context, String en, String zh) =>
@@ -84,16 +85,18 @@ Uri endpoint(String value) {
       !schemeOk ||
       host.isEmpty ||
       uri.userInfo.isNotEmpty ||
-      uri.hasQuery ||
       uri.hasFragment) {
     throw const FormatException(
-      'Enter an HTTPS endpoint (or local http://127.0.0.1 for Ollama) without credentials, query or fragment.',
+      'Enter an HTTPS endpoint (or local http://127.0.0.1 for Ollama) without credentials or fragment.',
     );
   }
-  final path = uri.path.replaceFirst(RegExp(r'/+$'), '');
-  return uri.replace(
-    path: path.endsWith('/chat/completions') ? path : '$path/chat/completions',
-  );
+  final cleanPath = uri.path.replaceFirst(RegExp(r'/+$'), '');
+  final resolvedPath = cleanPath.isEmpty
+      ? '/v1/chat/completions'
+      : cleanPath.endsWith('/chat/completions')
+      ? cleanPath
+      : '$cleanPath/chat/completions';
+  return uri.replace(path: resolvedPath);
 }
 
 RecordData role(String role, String text) => {'role': role, 'content': text};
@@ -137,6 +140,7 @@ class WebQueryBuilder {
     return lower.startsWith('/web ') ||
         lower == '/web' ||
         lower.startsWith('/search ') ||
+        lower == '/search' ||
         lower.contains(' /web ') ||
         lower.startsWith('@联网') ||
         lower.startsWith('@搜索') ||
@@ -147,22 +151,17 @@ class WebQueryBuilder {
 
   static String stripExplicitWebTrigger(String raw) {
     var text = raw.trim();
-    for (final prefix in const [
-      '/web ',
-      '/Web ',
-      '/WEB ',
-      '/search ',
-      '/Search ',
-      '@联网 ',
-      '@联网',
-      '@搜索 ',
-      '@搜索',
+    for (final pattern in [
+      RegExp(r'^(?:/web|/search)(?:\s+|$)', caseSensitive: false),
+      RegExp(r'^(?:@联网|@搜索)\s*'),
+      RegExp(r'\s+/web(?:\s+|$)', caseSensitive: false),
     ]) {
-      if (text.startsWith(prefix)) {
-        text = text.substring(prefix.length).trim();
-      }
+      text = text.replaceFirst(pattern, ' ');
     }
-    return text;
+    for (final phrase in const ['联网搜索', '上网查', '网上查']) {
+      text = text.replaceAll(phrase, ' ');
+    }
+    return text.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
   }
 
   static String sanitize(String raw) {
@@ -575,7 +574,7 @@ class WebSearchService {
 
   static Future<String?> _getText(HttpClient client, Uri uri) async {
     final req = await client.getUrl(uri);
-    req.headers.set(HttpHeaders.userAgentHeader, 'Planora/2.4.8');
+    req.headers.set(HttpHeaders.userAgentHeader, 'Planora/$kWindowsAppVersion');
     final res = await req.close();
     if (res.statusCode < 200 || res.statusCode >= 300) {
       await res.drain<void>();
@@ -584,7 +583,11 @@ class WebSearchService {
     return utf8.decoder.bind(res).join();
   }
 
-  static String _stripTags(String raw) => raw
+  static String _decodeCdata(String raw) => raw
+      .replaceAll('<![CDATA[', '')
+      .replaceAll(']]>', '');
+
+  static String _stripTags(String raw) => _decodeCdata(raw)
       .replaceAll(RegExp(r'<[^>]+>'), ' ')
       .replaceAll('&amp;', '&')
       .replaceAll('&quot;', '"')
@@ -710,9 +713,9 @@ class WebSearchService {
       final title = _stripTags(
         RegExp(r'<title>([\s\S]*?)</title>').firstMatch(block)?.group(1) ?? '',
       );
-      final link =
-          RegExp(r'<link>([\s\S]*?)</link>').firstMatch(block)?.group(1)?.trim() ??
-          '';
+      final link = _decodeCdata(
+        RegExp(r'<link>([\s\S]*?)</link>').firstMatch(block)?.group(1) ?? '',
+      ).replaceAll('&amp;', '&').trim();
       final desc = _stripTags(
         RegExp(
               r'<description>([\s\S]*?)</description>',
@@ -1088,8 +1091,13 @@ class AiData {
   Future<String> request(
     List<RecordData> messages, {
     bool structured = false,
+    bool forceExternal = false,
   }) async {
-    final res = await streamRequest(messages, structured: structured);
+    final res = await streamRequest(
+      messages,
+      structured: structured,
+      forceExternal: forceExternal,
+    );
     return res.text;
   }
 
@@ -1146,14 +1154,105 @@ class AiData {
     }
   }
 
+  static bool isOpenAIReasoningModel(String model) {
+    final lower = model.trim().toLowerCase();
+    return lower.startsWith('o1') ||
+        lower.startsWith('o3') ||
+        lower.startsWith('o4') ||
+        lower.startsWith('gpt-5');
+  }
+
+  static RecordData buildChatPayload({
+    required List<RecordData> messages,
+    required String model,
+    required String preset,
+    required bool structured,
+    required bool stream,
+    required String effort,
+    required bool deepseek,
+    required bool isLocalOllama,
+  }) {
+    final effectiveEffort =
+        !structured && const ['low', 'high', 'max'].contains(effort)
+        ? effort
+        : 'off';
+    final thinkingEnabled = effectiveEffort != 'off';
+    final lowerModel = model.trim().toLowerCase();
+    final openAIReasoning = preset == 'OpenAI' && isOpenAIReasoningModel(lowerModel);
+    final rawBudget = structured
+        ? 2048
+        : thinkingEnabled
+        ? 8192
+        : 4096;
+    final body = <String, dynamic>{
+      'model': model,
+      'messages': messages,
+      'stream': stream,
+    };
+    if (openAIReasoning) {
+      final reserve = thinkingEnabled ? (effectiveEffort == 'low' ? 1024 : 4096) : 0;
+      body['max_completion_tokens'] = math.min(16384, rawBudget + reserve);
+      if (thinkingEnabled) {
+        body['reasoning_effort'] = effectiveEffort == 'max' ? 'high' : effectiveEffort;
+      }
+      if (structured) body['response_format'] = {'type': 'json_object'};
+      return body;
+    }
+
+    body['max_tokens'] = deepseek ? math.min(8192, rawBudget) : rawBudget;
+    if (deepseek) {
+      body['thinking'] = {'type': thinkingEnabled ? 'enabled' : 'disabled'};
+      if (thinkingEnabled) {
+        body['reasoning_effort'] = effectiveEffort == 'max' ? 'high' : effectiveEffort;
+      }
+      if (structured) body['response_format'] = {'type': 'json_object'};
+    } else if (preset == 'Qwen') {
+      if (!lowerModel.startsWith('qwq')) {
+        body['enable_thinking'] = thinkingEnabled;
+      }
+      if (thinkingEnabled) {
+        body['thinking_budget'] = effectiveEffort == 'low' ? 1024 : 4096;
+      }
+    } else if (preset == 'Ollama' || isLocalOllama) {
+      body['think'] = thinkingEnabled;
+    } else if (thinkingEnabled &&
+        (preset == 'Kimi' || preset == 'Z.AI / GLM' || preset == 'Custom')) {
+      body['thinking'] = {'type': 'enabled'};
+    }
+    return body;
+  }
+
+  static String _parseHttpErrorMessage(String body, int statusCode) {
+    final trimmed = body.trim();
+    if (trimmed.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) {
+          final err = decoded['error'];
+          if (err is Map && err['message'] is String && (err['message'] as String).isNotEmpty) {
+            return 'HTTP $statusCode: ${(err['message'] as String).trim()}';
+          }
+          if (decoded['message'] is String && (decoded['message'] as String).isNotEmpty) {
+            return 'HTTP $statusCode: ${(decoded['message'] as String).trim()}';
+          }
+        }
+      } catch (_) {}
+      final preview = trimmed.length > 180 ? trimmed.substring(0, 180) : trimmed;
+      return 'Provider returned HTTP $statusCode: $preview';
+    }
+    return 'Provider returned HTTP $statusCode.';
+  }
+
   Future<({String text, String? reasoning})> streamRequest(
     List<RecordData> messages, {
     bool structured = false,
+    bool forceExternal = false,
     void Function(String)? onPartial,
     void Function(String)? onPartialReasoning,
     bool Function()? isCancelled,
+    void Function(VoidCallback cancel)? onRegisterCancel,
   }) async {
-    if (useLocalBackend) {
+    if (useLocalBackend && !forceExternal) {
       final local = localAi;
       if (local == null || !local.isReady) {
         throw StateError(
@@ -1168,11 +1267,20 @@ class AiData {
             local.cancelActiveGeneration();
             return;
           }
-          if (accContent.isNotEmpty) onPartial?.call(accContent);
-          if (accReasoning.isNotEmpty) onPartialReasoning?.call(accReasoning);
+          final clean = _stripThinkTags(accContent, trimPartialPrefix: true);
+          if (clean.isNotEmpty) onPartial?.call(clean);
+          final reason = accReasoning.trim().isNotEmpty
+              ? accReasoning.trim()
+              : _extractInlineThink(accContent);
+          if (reason.isNotEmpty) onPartialReasoning?.call(reason);
         },
       );
-      return (text: content.trim(), reasoning: null);
+      final cleaned = _stripThinkTags(content);
+      final inlineReason = _extractInlineThink(content);
+      return (
+        text: cleaned,
+        reasoning: inlineReason.isEmpty ? null : inlineReason,
+      );
     }
     final profile = activeProfile();
     final urlStr = profile?.baseUrl ?? string(db.preferences, 'apiUrl');
@@ -1193,105 +1301,102 @@ class AiData {
     }
 
     final deepseek = url.origin == 'https://api.deepseek.com';
-    final effectiveEffort =
-        !structured && const ['low', 'high', 'max'].contains(effort)
-        ? effort
-        : 'off';
-    final thinkingEnabled = effectiveEffort != 'off';
     final stream = onPartial != null && !structured;
+    final body = buildChatPayload(
+      messages: messages,
+      model: model,
+      preset: preset,
+      structured: structured,
+      stream: stream,
+      effort: effort,
+      deepseek: deepseek,
+      isLocalOllama: isLocalOllama,
+    );
 
-    final body = <String, dynamic>{
-      'model': model,
-      'messages': messages,
-      'stream': stream,
-      'max_tokens': structured
-          ? 2048
-          : thinkingEnabled
-          ? 8192
-          : 4096,
-    };
-    if (deepseek) {
-      body['thinking'] = {'type': thinkingEnabled ? 'enabled' : 'disabled'};
-      if (thinkingEnabled) body['reasoning_effort'] = effectiveEffort;
-      if (structured) body['response_format'] = {'type': 'json_object'};
-    } else if (preset == 'Qwen') {
-      body['enable_thinking'] = thinkingEnabled;
-      if (thinkingEnabled) {
-        body['thinking_budget'] = effectiveEffort == 'low' ? 1024 : 4096;
+    final reqClient = HttpClient()..connectionTimeout = const Duration(seconds: 25);
+    var aborted = false;
+    onRegisterCancel?.call(() {
+      aborted = true;
+      reqClient.close(force: true);
+    });
+
+    try {
+      final req = await reqClient.postUrl(url).timeout(const Duration(seconds: 25));
+      req.followRedirects = false;
+      if (secret.isNotEmpty) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
       }
-    } else if (preset == 'OpenAI' &&
-        (model.startsWith('o1') ||
-            model.startsWith('o3') ||
-            model.startsWith('o4') ||
-            model.startsWith('gpt-5'))) {
-      if (thinkingEnabled) body['reasoning_effort'] = effectiveEffort;
-    } else if (thinkingEnabled &&
-        (preset == 'Kimi' || preset == 'Z.AI / GLM' || preset == 'Custom')) {
-      body['thinking'] = {'type': 'enabled'};
-    }
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(body));
 
-    final req = await client.postUrl(url).timeout(const Duration(seconds: 25));
-    req.followRedirects = false;
-    if (secret.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
-    }
-    req.headers.contentType = ContentType.json;
-    req.write(jsonEncode(body));
-
-    final response = await req.close().timeout(const Duration(minutes: 3));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      await response.drain<void>();
-      throw HttpException('Provider returned HTTP ${response.statusCode}.');
-    }
-
-    if (!stream) {
-      final raw = await utf8.decoder
-          .bind(response)
-          .timeout(const Duration(seconds: 45))
-          .fold<StringBuffer>(StringBuffer(), (out, part) {
-            if (out.length + part.length > 2 * 1024 * 1024) {
-              throw const FormatException('Provider response exceeds 2 MB.');
-            }
-            return out..write(part);
-          });
-      final choice = records(
-        jsonDecode(raw.toString()) as RecordData,
-        'choices',
-      ).firstOrNull;
-      final message = choice?['message'];
-      final rawContent = message is RecordData ? string(message, 'content') : '';
-      final explicitReason = message is RecordData
-          ? string(
-              message,
-              'reasoning_content',
-              string(message, 'reasoning'),
-            ).trim()
-          : '';
-      final cleanText = _stripThinkTags(rawContent);
-      final inlineReason = _extractInlineThink(rawContent);
-      final reason = explicitReason.isNotEmpty ? explicitReason : inlineReason;
-      if (cleanText.isEmpty ||
-          (structured && choice?['finish_reason'] == 'length')) {
-        throw const FormatException(
-          'The provider did not return a complete result.',
-        );
+      final response = await req.close().timeout(const Duration(minutes: 3));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final errBody = await utf8.decoder
+            .bind(response)
+            .take(40)
+            .join()
+            .catchError((_) => '');
+        throw HttpException(_parseHttpErrorMessage(errBody, response.statusCode));
       }
-      return (text: cleanText, reasoning: reason.isEmpty ? null : reason);
-    }
 
-    final contentBuf = StringBuffer();
-    final reasonBuf = StringBuffer();
-    await for (final line
-        in response
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())) {
-      if (isCancelled?.call() == true) break;
-      final trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      final payload = trimmed.substring(5).trim();
-      if (payload.isEmpty || payload == '[DONE]') continue;
-      try {
-        final chunk = jsonDecode(payload) as RecordData;
+      if (!stream) {
+        final raw = await utf8.decoder
+            .bind(response)
+            .timeout(const Duration(seconds: 45))
+            .fold<StringBuffer>(StringBuffer(), (out, part) {
+              if (out.length + part.length > 2 * 1024 * 1024) {
+                throw const FormatException('Provider response exceeds 2 MB.');
+              }
+              return out..write(part);
+            });
+        final choice = records(
+          jsonDecode(raw.toString()) as RecordData,
+          'choices',
+        ).firstOrNull;
+        final message = choice?['message'];
+        final rawContent = message is RecordData ? string(message, 'content') : '';
+        final explicitReason = message is RecordData
+            ? string(
+                message,
+                'reasoning_content',
+                string(message, 'reasoning'),
+              ).trim()
+            : '';
+        final cleanText = _stripThinkTags(rawContent);
+        final inlineReason = _extractInlineThink(rawContent);
+        final reason = explicitReason.isNotEmpty ? explicitReason : inlineReason;
+        if (cleanText.isEmpty ||
+            (structured && choice?['finish_reason'] == 'length')) {
+          throw const FormatException(
+            'The provider did not return a complete result.',
+          );
+        }
+        return (text: cleanText, reasoning: reason.isEmpty ? null : reason);
+      }
+
+      final contentBuf = StringBuffer();
+      final reasonBuf = StringBuffer();
+      await for (final line
+          in response
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (aborted || isCancelled?.call() == true) break;
+        final trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        final payload = trimmed.substring(5).trim();
+        if (payload.isEmpty) continue;
+        if (payload == '[DONE]') break;
+        Map<String, dynamic>? chunk;
+        try {
+          chunk = jsonDecode(payload) as RecordData;
+        } catch (_) {
+          continue;
+        }
+        final errObj = chunk['error'];
+        if (errObj is Map) {
+          final msg = string(Map<String, dynamic>.from(errObj), 'message');
+          if (msg.isNotEmpty) throw StateError(msg);
+        }
         final choice = records(chunk, 'choices').firstOrNull;
         if (choice == null) continue;
         final delta =
@@ -1307,51 +1412,67 @@ class AiData {
         if (cDelta is String && cDelta.isNotEmpty) {
           contentBuf.write(cDelta);
           final rawNow = contentBuf.toString();
-          final cleanNow = _stripThinkTags(rawNow);
+          final cleanNow = _stripThinkTags(rawNow, trimPartialPrefix: true);
           if (cleanNow.isNotEmpty) onPartial(cleanNow);
           if (reasonBuf.isEmpty) {
             final inlineNow = _extractInlineThink(rawNow);
             if (inlineNow.isNotEmpty) onPartialReasoning?.call(inlineNow);
           }
         }
-      } catch (_) {
-        // Ignore partial non-JSON SSE keepalive frames.
       }
-    }
 
-    final rawFinal = contentBuf.toString();
-    final cleanFinal = _stripThinkTags(rawFinal);
-    final explicitReason = reasonBuf.toString().trim();
-    final inlineReason = _extractInlineThink(rawFinal);
-    final finalReason = explicitReason.isNotEmpty ? explicitReason : inlineReason;
-    if (cleanFinal.isEmpty && isCancelled?.call() != true) {
-      throw const FormatException(
-        'The provider returned no text content.',
+      final rawFinal = contentBuf.toString();
+      final cleanFinal = _stripThinkTags(rawFinal);
+      final explicitReason = reasonBuf.toString().trim();
+      final inlineReason = _extractInlineThink(rawFinal);
+      final finalReason = explicitReason.isNotEmpty ? explicitReason : inlineReason;
+      if (cleanFinal.isEmpty && !aborted && isCancelled?.call() != true) {
+        throw const FormatException(
+          'The provider returned no text content.',
+        );
+      }
+      return (
+        text: cleanFinal,
+        reasoning: finalReason.isEmpty ? null : finalReason,
       );
+    } finally {
+      reqClient.close(force: true);
     }
-    return (
-      text: cleanFinal,
-      reasoning: finalReason.isEmpty ? null : finalReason,
-    );
   }
 
-  static String _stripThinkTags(String raw) {
-    var text = raw.replaceAll(
-      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
-      '',
-    );
-    final openIdx = text.toLowerCase().indexOf('<think>');
-    if (openIdx >= 0) text = text.substring(0, openIdx);
+  static String _stripThinkTags(String raw, {bool trimPartialPrefix = false}) {
+    var text = raw;
+    for (final tag in const ['think', 'thought']) {
+      text = text.replaceAll(
+        RegExp('<$tag\\b[^>]*>[\\s\\S]*?</$tag>', caseSensitive: false),
+        '',
+      );
+      final openIdx = text.toLowerCase().indexOf('<$tag');
+      if (openIdx >= 0) text = text.substring(0, openIdx);
+    }
+    if (trimPartialPrefix) {
+      final lastLt = text.lastIndexOf('<');
+      if (lastLt >= 0) {
+        final tail = text.substring(lastLt).toLowerCase();
+        if (const ['<think', '</think', '<thought', '</thought']
+            .any((tag) => tag.startsWith(tail))) {
+          text = text.substring(0, lastLt);
+        }
+      }
+    }
     return text.trim();
   }
 
   static String _extractInlineThink(String raw) {
-    final open = RegExp(r'<think>', caseSensitive: false).firstMatch(raw);
-    if (open == null) return '';
-    final rest = raw.substring(open.end);
-    final close = RegExp(r'</think>', caseSensitive: false).firstMatch(rest);
-    final inside = close == null ? rest : rest.substring(0, close.start);
-    return inside.trim();
+    for (final tag in const ['think', 'thought']) {
+      final open = RegExp('<$tag\\b[^>]*>', caseSensitive: false).firstMatch(raw);
+      if (open == null) continue;
+      final rest = raw.substring(open.end);
+      final close = RegExp('</$tag>', caseSensitive: false).firstMatch(rest);
+      final inside = close == null ? rest : rest.substring(0, close.start);
+      if (inside.trim().isNotEmpty) return inside.trim();
+    }
+    return '';
   }
 
   void dispose() => _client?.close(force: true);
@@ -1577,7 +1698,7 @@ class _ProviderForm extends State<ProviderForm> {
                         await save();
                         final reply = await widget.data.request([
                           role('user', 'Reply with OK.'),
-                        ]);
+                        ], forceExternal: true);
                         if (mounted) {
                           setState(() {
                             status =
@@ -1643,14 +1764,18 @@ class ParsedTable {
   });
 
   String get markdown {
-    final head = '| ${headers.join(' | ')} |';
+    String escapeCell(String s) =>
+        s.replaceAll('|', r'\|').replaceAll('\n', '<br>');
+    final head = '| ${headers.map(escapeCell).join(' | ')} |';
     final sep =
         '| ${alignments.map((a) => switch (a) {
           TableAlign.leading => ':---',
           TableAlign.center => ':---:',
           TableAlign.trailing => '---:',
         }).join(' | ')} |';
-    final body = [for (final r in rows) '| ${r.join(' | ')} |'];
+    final body = [
+      for (final r in rows) '| ${r.map(escapeCell).join(' | ')} |',
+    ];
     return [head, sep, ...body].join('\n');
   }
 }
@@ -1714,13 +1839,16 @@ class ReplyParser {
     final numberedItems = <(String, String)>[];
 
     var codeLang = '';
+    var codeFenceChar = '`';
+    var codeFenceLen = 3;
     final codeLines = <String>[];
     var inCode = false;
     final mathLines = <String>[];
     var mathCloser = '';
     var inMath = false;
 
-    final lines = source.replaceAll('\r\n', '\n').split('\n');
+    final cleaned = AiData._stripThinkTags(source);
+    final lines = cleaned.replaceAll('\r\n', '\n').split('\n');
 
     void flushProse() {
       final text = proseLines.join('\n').trim();
@@ -1761,9 +1889,13 @@ class ReplyParser {
       final trimmed = line.trim();
 
       if (inCode) {
-        if (trimmed.startsWith('```')) {
+        final closeMatch = RegExp(
+          '^${RegExp.escape(codeFenceChar)}{$codeFenceLen,}\\s*\$',
+        ).hasMatch(trimmed);
+        if (closeMatch) {
           blocks.add(CodeBlock(codeLang, codeLines.join('\n')));
           codeLang = '';
+          codeFenceLen = 3;
           codeLines.clear();
           inCode = false;
         } else {
@@ -1774,18 +1906,17 @@ class ReplyParser {
       }
 
       if (inMath) {
-        if (trimmed == mathCloser || trimmed.endsWith(mathCloser)) {
-          final tail = trimmed == mathCloser
-              ? ''
-              : trimmed
-                    .substring(0, trimmed.length - mathCloser.length)
-                    .trim();
+        final closeIdx = trimmed.indexOf(mathCloser);
+        if (closeIdx >= 0) {
+          final tail = trimmed.substring(0, closeIdx).trim();
+          final after = trimmed.substring(closeIdx + mathCloser.length).trim();
           if (tail.isNotEmpty) mathLines.add(tail);
           final formula = mathLines.join('\n').trim();
           if (formula.isNotEmpty) blocks.add(MathBlock(formula));
           mathLines.clear();
           mathCloser = '';
           inMath = false;
+          if (after.isNotEmpty) proseLines.add(after);
         } else {
           mathLines.add(line);
         }
@@ -1793,12 +1924,20 @@ class ReplyParser {
         continue;
       }
 
-      if (trimmed.startsWith('```')) {
-        flushAllText();
-        codeLang = trimmed.substring(3).trim();
-        inCode = true;
-        idx++;
-        continue;
+      final openFence = RegExp(r'^(`{3,}|~{3,})(.*)$').firstMatch(trimmed);
+      if (openFence != null) {
+        final marker = openFence.group(1)!;
+        final rest = openFence.group(2)!.trim();
+        final fenceChar = marker[0];
+        if (!rest.contains(fenceChar)) {
+          flushAllText();
+          codeFenceChar = fenceChar;
+          codeFenceLen = marker.length;
+          codeLang = rest;
+          inCode = true;
+          idx++;
+          continue;
+        }
       }
 
       if (trimmed.startsWith(r'$$') || trimmed.startsWith(r'\[')) {
@@ -1938,20 +2077,30 @@ class ReplyParser {
   static List<String> splitTableRow(String line) {
     var working = line.trim();
     if (working.startsWith('|')) working = working.substring(1);
-    if (working.endsWith('|') && !working.endsWith(r'\|')) {
-      working = working.substring(0, working.length - 1);
+    if (working.endsWith('|')) {
+      var backslashes = 0;
+      for (var i = working.length - 2; i >= 0 && working[i] == r'\'; i--) {
+        backslashes++;
+      }
+      if (backslashes.isEven) {
+        working = working.substring(0, working.length - 1);
+      }
     }
     final cells = <String>[];
     final current = StringBuffer();
-    var escaped = false;
-    for (final rune in working.runes) {
-      final ch = String.fromCharCode(rune);
-      if (escaped) {
+    var inCode = false;
+    for (var i = 0; i < working.length; i++) {
+      final ch = working[i];
+      if (ch == '`') {
+        inCode = !inCode;
         current.write(ch);
-        escaped = false;
-      } else if (ch == r'\') {
-        escaped = true;
-      } else if (ch == '|') {
+      } else if (!inCode &&
+          ch == r'\' &&
+          i + 1 < working.length &&
+          working[i + 1] == '|') {
+        current.write('|');
+        i++;
+      } else if (!inCode && ch == '|') {
         cells.add(_normalizeCell(current.toString()));
         current.clear();
       } else {
@@ -2035,6 +2184,8 @@ class _Assistant extends State<Assistant> {
   List<RecordData> threads = [];
   RecordData? current;
   bool busy = false, drawer = true, planningMode = false, cancelled = false;
+  int _sendGeneration = 0;
+  VoidCallback? _cancelActiveExternal;
   bool searchingWeb = false;
   String? activeSearchQuery;
   String partialText = '', partialReasoning = '', error = '';
@@ -2143,6 +2294,8 @@ class _Assistant extends State<Assistant> {
               'STRICT GROUNDING: Mention only task titles, subjects, deadlines, details, and teacher instructions present in Saved tasks JSON below.\n\n'
               'Saved tasks: $taskContext';
 
+    final gen = ++_sendGeneration;
+    _cancelActiveExternal = null;
     setState(() {
       busy = true;
       cancelled = false;
@@ -2170,7 +2323,7 @@ class _Assistant extends State<Assistant> {
           final decision = await widget.data.decideWebSearch(effectiveQuestion);
           if (decision.shouldSearch) {
             resolvedQuery = decision.query;
-            if (mounted) {
+            if (mounted && gen == _sendGeneration) {
               setState(() {
                 searchingWeb = true;
                 activeSearchQuery = resolvedQuery;
@@ -2179,17 +2332,24 @@ class _Assistant extends State<Assistant> {
           }
       }
 
-      if (resolvedQuery != null && resolvedQuery.isNotEmpty && !cancelled) {
-        if (mounted) setState(() => activeSearchQuery = resolvedQuery);
+      if (resolvedQuery != null &&
+          resolvedQuery.isNotEmpty &&
+          !cancelled &&
+          gen == _sendGeneration) {
+        if (mounted && gen == _sendGeneration) {
+          setState(() => activeSearchQuery = resolvedQuery);
+        }
         webSources = await WebSearchService.search(
           resolvedQuery,
           prefs: widget.data.db.preferences,
         );
         webContext = WebSearchService.formatContext(webSources);
-        if (mounted) setState(() => searchingWeb = false);
+      }
+      if (mounted && gen == _sendGeneration && searchingWeb) {
+        setState(() => searchingWeb = false);
       }
 
-      if (cancelled) return;
+      if (cancelled || gen != _sendGeneration) return;
 
       final sysWithWeb = webContext.isEmpty
           ? systemText
@@ -2214,19 +2374,23 @@ class _Assistant extends State<Assistant> {
       final result = await widget.data.streamRequest(
         [role('system', sysWithWeb), ...history, role('user', effectiveQuestion)],
         onPartial: (text) {
-          if (mounted && !cancelled) {
+          if (mounted && !cancelled && gen == _sendGeneration) {
             setState(() => partialText = text);
             _scrollToBottom();
           }
         },
         onPartialReasoning: (reason) {
-          if (mounted && !cancelled) {
+          if (mounted && !cancelled && gen == _sendGeneration) {
             setState(() => partialReasoning = reason);
           }
         },
-        isCancelled: () => cancelled,
+        isCancelled: () => cancelled || gen != _sendGeneration,
+        onRegisterCancel: (cb) {
+          if (gen == _sendGeneration) _cancelActiveExternal = cb;
+        },
       );
 
+      if (gen != _sendGeneration) return;
       final replyText = result.text.isEmpty ? partialText.trim() : result.text;
       if (replyText.isEmpty) return;
 
@@ -2252,7 +2416,7 @@ class _Assistant extends State<Assistant> {
         },
       ];
       await widget.data.persist();
-      if (mounted) {
+      if (mounted && gen == _sendGeneration) {
         setState(() {
           current = thread;
           if (overridePrompt == null) composer.clear();
@@ -2261,9 +2425,12 @@ class _Assistant extends State<Assistant> {
         _scrollToBottom();
       }
     } catch (e) {
-      if (mounted && !cancelled) setState(() => error = e.toString());
+      if (mounted && !cancelled && gen == _sendGeneration) {
+        setState(() => error = e.toString());
+      }
     } finally {
-      if (mounted) {
+      if (mounted && gen == _sendGeneration) {
+        _cancelActiveExternal = null;
         setState(() {
           busy = false;
           searchingWeb = false;
@@ -2350,8 +2517,11 @@ class _Assistant extends State<Assistant> {
   Future<void> _applyGeneratedSchedule() async {
     if (widget.onApplySchedule == null || generatedPlan.isEmpty) return;
     final updates = <RecordData>[];
+    final seenTaskIds = <Object?>{};
     for (final (day, items) in generatedPlan) {
       for (final (task, _) in items) {
+        final taskId = task['id'];
+        if (taskId != null && !seenTaskIds.add(taskId)) continue;
         updates.add({
           ...task,
           'plannedDate': iso(DateTime(day.year, day.month, day.day, 12)),
@@ -2380,18 +2550,22 @@ class _Assistant extends State<Assistant> {
   }
 
   Future<void> _openExternalUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) return;
     try {
-      await const MethodChannel('planora/window').invokeMethod<bool>(
-        'openSchoolPage',
-        url,
+      final ok = await const MethodChannel('planora/window').invokeMethod<bool>(
+        'openExternalUrl',
+        uri.toString(),
       );
-    } catch (_) {
-      await Clipboard.setData(ClipboardData(text: url));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t('Link copied: $url', '已复制链接：$url'))),
-        );
-      }
+      if (ok == true) return;
+    } catch (_) {}
+    await Clipboard.setData(ClipboardData(text: uri.toString()));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(t('Link copied: ${uri.toString()}', '已复制链接：${uri.toString()}')),
+        ),
+      );
     }
   }
 
@@ -3729,10 +3903,14 @@ class _Assistant extends State<Assistant> {
                 ),
                 onPressed: busy
                     ? () {
+                        _sendGeneration++;
+                        _cancelActiveExternal?.call();
+                        _cancelActiveExternal = null;
                         widget.data.localAi?.cancelActiveGeneration();
                         setState(() {
                           cancelled = true;
                           busy = false;
+                          searchingWeb = false;
                         });
                       }
                     : () => send(),
@@ -4280,6 +4458,12 @@ class _RichReply extends StatefulWidget {
 class _RichReplyState extends State<_RichReply> {
   bool showReasoning = false;
 
+  Color _surfaceTint(BuildContext context, double darkAlpha, double lightAlpha) {
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return colors.onSurface.withValues(alpha: isDark ? darkAlpha : lightAlpha);
+  }
+
   @override
   Widget build(BuildContext context) {
     final blocks = ReplyParser.parse(widget.source);
@@ -4291,9 +4475,9 @@ class _RichReplyState extends State<_RichReply> {
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .05),
+              color: _surfaceTint(context, .05, .04),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white.withValues(alpha: .09)),
+              border: Border.all(color: _surfaceTint(context, .09, .10)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -4403,7 +4587,7 @@ class _RichReplyState extends State<_RichReply> {
     BlockquoteBlock(:final text) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .04),
+        color: _surfaceTint(context, .04, .035),
         borderRadius: BorderRadius.circular(8),
         border: Border(
           left: BorderSide(
@@ -4416,7 +4600,7 @@ class _RichReplyState extends State<_RichReply> {
     ),
     DividerBlock() => Divider(
       height: 8,
-      color: Colors.white.withValues(alpha: .16),
+      color: _surfaceTint(context, .16, .14),
     ),
     TableBlock(:final table) => _buildTable(context, table),
     MathBlock(:final formula) => _buildCard(
@@ -4465,9 +4649,9 @@ class _RichReplyState extends State<_RichReply> {
     width: double.infinity,
     padding: const EdgeInsets.all(10),
     decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: .05),
+      color: _surfaceTint(context, .05, .04),
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: Colors.white.withValues(alpha: .10)),
+      border: Border.all(color: _surfaceTint(context, .10, .12)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4532,12 +4716,12 @@ class _RichReplyState extends State<_RichReply> {
   Widget _buildTable(BuildContext context, ParsedTable table) {
     final widths = _columnWidths(table);
     final totalWidth = widths.fold<double>(0, (a, b) => a + b);
-    final hairline = Colors.white.withValues(alpha: .12);
+    final hairline = _surfaceTint(context, .12, .14);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .04),
+        color: _surfaceTint(context, .04, .03),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: .14)),
+        border: Border.all(color: _surfaceTint(context, .14, .15)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -4545,7 +4729,7 @@ class _RichReplyState extends State<_RichReply> {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            color: Colors.white.withValues(alpha: .05),
+            color: _surfaceTint(context, .05, .05),
             child: Row(
               children: [
                 Text(
@@ -4578,7 +4762,7 @@ class _RichReplyState extends State<_RichReply> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    color: Colors.white.withValues(alpha: .07),
+                    color: _surfaceTint(context, .07, .06),
                     child: IntrinsicHeight(
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4600,7 +4784,7 @@ class _RichReplyState extends State<_RichReply> {
                     Container(width: totalWidth, height: 1, color: hairline),
                     Container(
                       color: rIdx.isOdd
-                          ? Colors.white.withValues(alpha: .025)
+                          ? _surfaceTint(context, .025, .025)
                           : Colors.transparent,
                       child: IntrinsicHeight(
                         child: Row(
@@ -4667,8 +4851,13 @@ class _RichReplyState extends State<_RichReply> {
     double fontSize = 13.5,
     FontWeight weight = FontWeight.w400,
   }) {
+    final colors = Theme.of(context).colorScheme;
+    final codeBg = _surfaceTint(context, .14, .09);
+    final mathBg = _surfaceTint(context, .10, .06);
     final spans = <InlineSpan>[];
-    final pattern = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`)');
+    final pattern = RegExp(
+      r'(\*\*[^*]+\*\*|`[^`]+`|\\\([\s\S]+?\\\)|\$(?!\d)(?:[^$\n]+?)\$)',
+    );
     var cursor = 0;
     for (final match in pattern.allMatches(text)) {
       if (match.start > cursor) {
@@ -4686,9 +4875,24 @@ class _RichReplyState extends State<_RichReply> {
         spans.add(
           TextSpan(
             text: token.substring(1, token.length - 1),
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'Consolas',
-              backgroundColor: Color(0x28808080),
+              color: colors.onSurface,
+              backgroundColor: codeBg,
+            ),
+          ),
+        );
+      } else if ((token.startsWith(r'\(') && token.endsWith(r'\)')) ||
+          (token.startsWith(r'$') && token.endsWith(r'$'))) {
+        final inner = token.substring(token.startsWith(r'\(') ? 2 : 1, token.length - (token.startsWith(r'\(') ? 2 : 1)).trim();
+        spans.add(
+          TextSpan(
+            text: inner,
+            style: TextStyle(
+              fontFamily: 'Consolas',
+              fontStyle: FontStyle.italic,
+              color: colors.onSurface,
+              backgroundColor: mathBg,
             ),
           ),
         );
@@ -4700,7 +4904,12 @@ class _RichReplyState extends State<_RichReply> {
     }
     return SelectableText.rich(
       TextSpan(
-        style: TextStyle(fontSize: fontSize, fontWeight: weight, height: 1.48),
+        style: TextStyle(
+          fontSize: fontSize,
+          fontWeight: weight,
+          height: 1.48,
+          color: colors.onSurface,
+        ),
         children: spans,
       ),
     );

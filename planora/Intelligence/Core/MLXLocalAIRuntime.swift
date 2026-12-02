@@ -277,7 +277,14 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                     if firstTokenTime == nil, !tokens.isEmpty { firstTokenTime = now }
                     if let publish = request.onPartial, tokens.count == 4 || tokens.count.isMultiple(of: 8) {
                         let text = context.tokenizer.decode(tokens: tokens)
-                        if !text.hasSuffix("\u{FFFD}") { publish(text) }
+                        if !text.hasSuffix("\u{FFFD}") {
+                            if let onReasoning = request.onPartialReasoning,
+                               let inlineReasoning = OpenAICompatibleClient.extractInlineReasoning(text) {
+                                onReasoning(inlineReasoning)
+                            }
+                            let visible = OpenAICompatibleClient.stripReasoningTags(text, trimPartialPrefix: true)
+                            if !visible.isEmpty { publish(visible) }
+                        }
                         let genStart = firstTokenTime ?? requestStart
                         let elapsed = max(0.01, now - genStart)
                         let liveTPS = tokens.count > 1 ? Double(tokens.count - 1) / elapsed : Double(tokens.count) / max(0.01, now - requestStart)
@@ -298,7 +305,12 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                 if isChatStream {
                     await MainActor.run { MLXLiveTelemetry.shared.finishChatGeneration(diag) }
                 }
-                return (result.output, diag)
+                if let onReasoning = request.onPartialReasoning,
+                   let inlineReasoning = OpenAICompatibleClient.extractInlineReasoning(result.output) {
+                    onReasoning(inlineReasoning)
+                }
+                let cleaned = OpenAICompatibleClient.stripReasoningTags(result.output)
+                return (cleaned.isEmpty ? result.output : cleaned, diag)
             }
         }
         generating = worker

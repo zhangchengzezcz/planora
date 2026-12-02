@@ -8,8 +8,8 @@ import 'glyphs.dart';
 import 'local_ai.dart';
 import 'workspace.dart';
 
-const kWindowsAppVersion = '2.4.8';
-const kWindowsBuildNumber = 61;
+const kWindowsAppVersion = '2.4.9';
+const kWindowsBuildNumber = 62;
 const kWindowsReleaseRepo = 'zhangchengzezcz/planora';
 
 class WindowsUpdateRelease {
@@ -52,8 +52,12 @@ class WindowsUpdateService {
     caseSensitive: false,
   );
   static final _leadingV = RegExp(r'^v', caseSensitive: false);
-  static final _exePattern = RegExp(
+  static final _x64Pattern = RegExp(
     r'Planora-.*Windows-x64-Setup\.exe$',
+    caseSensitive: false,
+  );
+  static final _arm64Pattern = RegExp(
+    r'Planora-.*Windows-arm64-Setup\.exe$',
     caseSensitive: false,
   );
   static final _anyWindowsExe = RegExp(
@@ -62,11 +66,23 @@ class WindowsUpdateService {
   );
   static final _verInFilename = RegExp(r'(\d+\.\d+(?:\.\d+)?)');
 
+  static bool get _isArm64Host {
+    final arch =
+        (Platform.environment['PROCESSOR_ARCHITECTURE'] ?? '').toLowerCase();
+    final wow =
+        (Platform.environment['PROCESSOR_ARCHITEW6432'] ?? '').toLowerCase();
+    return arch.contains('arm64') || wow.contains('arm64');
+  }
+
   /// Extracts strictly Windows-specific releases from GitHub Releases JSON,
   /// ignoring macOS-only `.dmg` / Apple releases so Windows updates stay independent.
   static WindowsUpdateRelease? parseWindowsRelease(
-    List<RecordData> releases,
-  ) {
+    List<RecordData> releases, {
+    bool? preferArm64,
+  }) {
+    final isArm64 = preferArm64 ?? _isArm64Host;
+    final preferredPattern = isArm64 ? _arm64Pattern : _x64Pattern;
+    final secondaryPattern = isArm64 ? _x64Pattern : _arm64Pattern;
     WindowsUpdateRelease? best;
     for (final rel in releases) {
       if (rel['draft'] == true) continue;
@@ -77,12 +93,15 @@ class WindowsUpdateService {
           : const <RecordData>[];
 
       RecordData? winAsset;
-      for (final a in assets) {
-        final name = string(a, 'name');
-        if (_exePattern.hasMatch(name)) {
-          winAsset = a;
-          break;
+      for (final pattern in [preferredPattern, secondaryPattern]) {
+        for (final a in assets) {
+          final name = string(a, 'name');
+          if (pattern.hasMatch(name)) {
+            winAsset = a;
+            break;
+          }
         }
+        if (winAsset != null) break;
       }
       if (winAsset == null) {
         for (final a in assets) {

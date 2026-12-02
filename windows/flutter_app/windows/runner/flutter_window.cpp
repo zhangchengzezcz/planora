@@ -146,6 +146,21 @@ bool FlutterWindow::OnCreate() {
       result->Success(
           flutter::EncodableValue(reinterpret_cast<INT_PTR>(opened) > 32));
       return;
+    } else if (call.method_name() == "openExternalUrl") {
+      const auto* raw_url = call.arguments()
+                                ? std::get_if<std::string>(call.arguments())
+                                : nullptr;
+      if (!raw_url ||
+          (raw_url->rfind("https://", 0) != 0 &&
+           raw_url->rfind("http://", 0) != 0)) {
+        result->Error("invalid_url");
+        return;
+      }
+      const auto opened = ShellExecuteA(hwnd, "open", raw_url->c_str(), nullptr,
+                                        nullptr, SW_SHOWNORMAL);
+      result->Success(
+          flutter::EncodableValue(reinterpret_cast<INT_PTR>(opened) > 32));
+      return;
     } else if (call.method_name() == "drag") {
       POINT cursor{};
       GetCursorPos(&cursor);

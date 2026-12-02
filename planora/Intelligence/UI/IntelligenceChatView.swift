@@ -51,6 +51,7 @@ struct IntelligenceChatView: View {
     @AppStorage(AIChatContextMode.storageKey) private var contextModeRaw = AIChatContextMode.automatic.rawValue
     @AppStorage(AIWebSearchMode.storageKey) private var webSearchModeRaw = AIWebSearchMode.automatic.rawValue
     @State private var importKind: ImportKind?
+    @State private var lastRequestedImportKind: ImportKind?
     @State private var isExtractingAttachment = false
     @State private var attachment: ExtractedAttachment?
     @State private var attachmentError: String?
@@ -124,10 +125,11 @@ struct IntelligenceChatView: View {
         .sheet(isPresented: $showsModels) { IntelligenceModelSheet() }
         .fileImporter(
             isPresented: Binding(get: { importKind != nil }, set: { if !$0 { importKind = nil } }),
-            allowedContentTypes: importKind?.contentTypes ?? [.image, .pdf, .plainText]
+            allowedContentTypes: (importKind ?? lastRequestedImportKind)?.contentTypes ?? [.image, .pdf, .plainText]
         ) { result in
-            let kind = importKind
+            let kind = importKind ?? lastRequestedImportKind
             importKind = nil
+            lastRequestedImportKind = nil
             handleImportedFile(result, isOCR: kind == .image)
         }
         .alert(
@@ -758,6 +760,7 @@ struct IntelligenceChatView: View {
     private var attachOCRButton: some View {
         Menu {
             Button(t("OCR Text from Image…", "识别图片文字（OCR）…"), systemImage: "text.viewfinder") {
+                lastRequestedImportKind = .image
                 importKind = .image
             }
             Button(t("OCR Image from Clipboard", "识别剪贴板图片文字（OCR）"), systemImage: "doc.on.clipboard") {
@@ -765,6 +768,7 @@ struct IntelligenceChatView: View {
             }
             Divider()
             Button(t("Extract Text from PDF / File…", "提取 PDF / 文本文件文字…"), systemImage: "doc.text") {
+                lastRequestedImportKind = .document
                 importKind = .document
             }
             if !researchCandidateTasks.isEmpty {
@@ -1410,7 +1414,7 @@ struct IntelligenceChatView: View {
         let context: String
         if includeTasks {
             if budget.window >= 16_384 || backendStore.activeExternalProfile != nil {
-                let maxContextBytes = min(32_000, max(8_000, budget.totalPromptBytes / 3))
+                let maxContextBytes = min(32_000, max(1_024, budget.totalPromptBytes / 3))
                 context = AIContextBuilder.fullTasksJSON(tasks: snapshot, now: Date(), calendar: .current, maxBytes: maxContextBytes)
             } else {
                 context = AIContextBuilder.chatSummary(tasks: snapshot, now: Date(), calendar: .current)
