@@ -1,0 +1,24 @@
+name: planora
+description: Planora native Flutter desktop workspace
+publish_to: none
+version: 2.4.8+61
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_inappwebview: 6.1.5
+  file_selector: ^1.0.3
+  ffi: ^2.1.4
+  intl: any
+  material_ui: ^1.1.0
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: false
+  assets:
+    - assets/planora.png

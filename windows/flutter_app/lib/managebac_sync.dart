@@ -1,0 +1,1576 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'glass.dart';
+import 'glyphs.dart';
+import 'managebac.dart';
+import 'workspace.dart';
+
+enum ManageBacSyncPhase {
+  idle,
+  authenticating,
+  verifying,
+  loadingCourses,
+  loadingUnits,
+  loadingTasks,
+  loadingTaskInstructions,
+  loadingWorkspace,
+  importing,
+  completed,
+  needsLogin,
+  failed,
+}
+
+String _tr(BuildContext context, String en, String zh) =>
+    Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
+
+/// Native Mac-parity ManageBac connection & silent sync dialog.
+/// - Connect mode loads `https://signin.managebac.com/` without manual school domain entry.
+/// - Quick/Full Sync mode keeps WebView2 hidden while cookies are valid and only
+///   reveals login if the session expired.
+class ManageBacConnectionFlowDialog extends StatefulWidget {
+  final Workspace db;
+  final ManageBacSyncMode syncMode;
+  final String? initialSchoolHost;
+  final VoidCallback onWorkspaceUpdated;
+  final bool allowSkip;
+  final VoidCallback? onSkip;
+
+  const ManageBacConnectionFlowDialog({
+    super.key,
+    required this.db,
+    this.syncMode = ManageBacSyncMode.full,
+    this.initialSchoolHost,
+    required this.onWorkspaceUpdated,
+    this.allowSkip = false,
+    this.onSkip,
+  });
+
+  @override
+  State<ManageBacConnectionFlowDialog> createState() =>
+      _ManageBacConnectionFlowDialogState();
+}
+
+class _ManageBacConnectionFlowDialogState
+    extends State<ManageBacConnectionFlowDialog> {
+  final GlobalKey _webViewKey = GlobalKey();
+  WebViewEnvironment? _env;
+  InAppWebViewController? _controller;
+  Timer? _probeTimer;
+  Timer? _watchdog;
+
+  late final bool _isConnect =
+      widget.initialSchoolHost == null || widget.initialSchoolHost!.isEmpty;
+  late ManageBacSyncPhase _phase =
+      _isConnect ? ManageBacSyncPhase.authenticating : ManageBacSyncPhase.verifying;
+  late final URLRequest _initialRequest = URLRequest(
+    url: WebUri(_initialUri.toString()),
+  );
+
+  String? _schoolHost;
+  String? _errorText;
+  String? _inlineBanner;
+  ManageBacSyncPhase? _recoveryPhase;
+  int _pageLoadGeneration = 0;
+  int _completedSteps = 0;
+  bool _handlingPage = false;
+  bool _closed = false;
+
+  final List<RecordData> _courses = [];
+  final List<RecordData> _units = [];
+  final Map<String, RecordData> _tasksByRemoteId = {};
+  final List<RecordData> _messages = [];
+  final List<RecordData> _schedule = [];
+  RecordData? _attendanceOverview;
+  final List<String> _skippedItems = [];
+
+  List<String> _taskPaths = const [];
+  int _taskPathIndex = 0;
+  late final List<String> _workspacePaths = ManageBacSyncPolicy.workspacePaths(
+    widget.syncMode,
+    messages: widget.db.preferences['manageBacSyncMessages'] != false,
+    timetable: widget.db.preferences['manageBacSyncTimetable'] != false,
+  );
+  int _workspacePathIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _initEnvironment();
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _probeTimer?.cancel();
+    _watchdog?.cancel();
+    _env?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initEnvironment() async {
+    if (!Platform.isWindows ||
+        await WebViewEnvironment.getAvailableVersion() == null) {
+      if (mounted) {
+        setState(() {
+          _phase = ManageBacSyncPhase.failed;
+          _errorText = _tr(
+            context,
+            'Microsoft Edge WebView2 Runtime is required for ManageBac sign-in.',
+            '需要安装 Microsoft Edge WebView2 运行时才能登录与同步 ManageBac。',
+          );
+        });
+      }
+      return;
+    }
+    final env = await WebViewEnvironment.create(
+      settings: WebViewEnvironmentSettings(
+        userDataFolder:
+            '${widget.db.folder.path}${Platform.pathSeparator}ManageBacWebView',
+      ),
+    );
+    if (!mounted || _closed) {
+      await env.dispose();
+      return;
+    }
+    setState(() => _env = env);
+  }
+
+  Uri get _initialUri {
+    if (_isConnect) return Uri.parse(kManageBacSignInUrl);
+    return manageBacSchoolHomeUrl(widget.initialSchoolHost!) ??
+        Uri.parse(kManageBacSignInUrl);
+  }
+
+  bool get _showsWebView =>
+      _phase == ManageBacSyncPhase.authenticating ||
+      _phase == ManageBacSyncPhase.needsLogin;
+
+  Future<void> _loadUrl(
+    Uri uri, {
+    int timeoutSeconds = 22,
+    bool useWatchdog = true,
+  }) async {
+    _pageLoadGeneration++;
+    final gen = _pageLoadGeneration;
+    _watchdog?.cancel();
+    if (useWatchdog && !_showsWebView) {
+      _watchdog = Timer(Duration(seconds: timeoutSeconds), () {
+        if (gen != _pageLoadGeneration) return;
+        _handleTimeout();
+      });
+    }
+    await _controller?.loadUrl(
+      urlRequest: URLRequest(url: WebUri(uri.toString())),
+    );
+  }
+
+  void _pauseWithError(String message) {
+    if (!mounted || _closed) return;
+    _recoveryPhase =
+        (_phase == ManageBacSyncPhase.loadingTasks ||
+            _phase == ManageBacSyncPhase.loadingWorkspace)
+        ? _phase
+        : null;
+    setState(() {
+      _phase = ManageBacSyncPhase.failed;
+      _errorText = message;
+    });
+  }
+
+  void _handleTimeout() {
+    if (!mounted || _closed || _showsWebView) return;
+    if (_phase == ManageBacSyncPhase.loadingTaskInstructions) {
+      unawaited(_advanceToWorkspace());
+      return;
+    }
+    _pauseWithError(
+      _tr(
+        context,
+        'The ManageBac page took too long to respond.',
+        'ManageBac 页面响应超时，请检查网络或代理后重试。',
+      ),
+    );
+  }
+
+  Future<bool> _isAuthenticatedStudentPage() async {
+    final c = _controller;
+    if (c == null) return false;
+    try {
+      final webUri = await c.getUrl();
+      final uri = Uri.tryParse(webUri?.toString() ?? '');
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          !isManageBacHost(uri.host) ||
+          uri.host.startsWith('signin.') ||
+          !uri.path.startsWith('/student') ||
+          uri.path.toLowerCase().contains('login') ||
+          uri.path.toLowerCase().contains('sign_in')) {
+        return false;
+      }
+      final res = await c.callAsyncJavaScript(
+        functionBody:
+            'return Boolean(document.readyState !== "loading" && location.pathname.startsWith("/student") && !document.querySelector(\'input[type="password"]\') && (document.querySelector("main") || document.querySelector(\'a[href*="/student/tasks_and_deadlines"]\') || document.querySelector(\'a[href*="/student/classes"]\')));',
+      );
+      return res?.value == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _scheduleAuthProbe() {
+    _probeTimer?.cancel();
+    if (!_showsWebView && _phase != ManageBacSyncPhase.verifying) return;
+    _probeTimer = Timer(const Duration(milliseconds: 650), () async {
+      if (!mounted || _closed) return;
+      if (!_showsWebView && _phase != ManageBacSyncPhase.verifying) return;
+      await _checkCurrentPage();
+    });
+  }
+
+  Future<void> _checkCurrentPage() async {
+    if (_handlingPage || !mounted || _closed || _controller == null) return;
+    _handlingPage = true;
+    try {
+      final rawUrl = (await _controller!.getUrl())?.toString() ?? '';
+      final uri = Uri.tryParse(rawUrl);
+      if (uri == null) return;
+
+      if (_phase == ManageBacSyncPhase.authenticating ||
+          _phase == ManageBacSyncPhase.verifying ||
+          _phase == ManageBacSyncPhase.needsLogin) {
+        if (await _isAuthenticatedStudentPage()) {
+          _watchdog?.cancel();
+          _probeTimer?.cancel();
+          final host = uri.host.toLowerCase();
+          if (widget.initialSchoolHost != null &&
+              widget.initialSchoolHost!.isNotEmpty &&
+              host != widget.initialSchoolHost!.toLowerCase()) {
+            _pauseWithError(
+              _tr(
+                context,
+                'Signed in to a different ManageBac school ($host).',
+                '登录的学校域名（$host）与已绑定学校不一致。',
+              ),
+            );
+            return;
+          }
+          setState(() {
+            _schoolHost = host;
+            _inlineBanner = null;
+            _recoveryPhase = null;
+            _completedSteps = 2;
+            _phase = ManageBacSyncPhase.loadingCourses;
+          });
+          await _loadUrl(Uri.https(host, '/student/classes/my'));
+          return;
+        }
+        // If silent sync redirected to sign-in or password screen, reveal login page.
+        if (_phase == ManageBacSyncPhase.verifying &&
+            (uri.host.contains('signin') ||
+                uri.path.toLowerCase().contains('login') ||
+                uri.path.toLowerCase().contains('sign_in'))) {
+          _watchdog?.cancel();
+          setState(() => _phase = ManageBacSyncPhase.authenticating);
+        }
+        return;
+      }
+
+      if (_phase == ManageBacSyncPhase.loadingCourses) {
+        if (!uri.path.startsWith('/student/classes')) return;
+        await _readCourses();
+      } else if (_phase == ManageBacSyncPhase.loadingTasks) {
+        await _readTasksPage(uri);
+      } else if (_phase == ManageBacSyncPhase.loadingWorkspace) {
+        await _readWorkspacePage(uri);
+      }
+    } catch (e) {
+      if (mounted && !_closed && !_showsWebView) {
+        _pauseWithError(e.toString());
+      }
+    } finally {
+      _handlingPage = false;
+    }
+  }
+
+  Future<void> _readCourses() async {
+    _watchdog?.cancel();
+    final res = await _controller!.callAsyncJavaScript(
+      functionBody: _courseScript,
+    );
+    final raw = res?.value;
+    if (raw is! String) throw StateError('Unable to read courses.');
+    final payload = jsonDecode(raw) as RecordData;
+    _courses
+      ..clear()
+      ..addAll(records(payload, 'courses'));
+
+    if (mounted) {
+      setState(() {
+        _completedSteps = 3;
+        _phase = ManageBacSyncPhase.loadingUnits;
+      });
+    }
+
+    // Fetch course details (units + teachers) using same-origin fetch on the page.
+    _units.clear();
+    if (_courses.isNotEmpty) {
+      final courseArgs = jsonEncode([
+        for (final c in _courses)
+          if (string(c, 'detailURL').isNotEmpty)
+            {
+              'courseIdentifier': string(c, 'remoteIdentifier'),
+              'detailURL': string(c, 'detailURL'),
+            },
+      ]);
+      final detailRes = await _controller!.callAsyncJavaScript(
+        functionBody: 'const courseRequests = $courseArgs;\n$_courseDetailsScript',
+      );
+      final detailRaw = detailRes?.value;
+      if (detailRaw is String) {
+        final list = (jsonDecode(detailRaw) as List).whereType<RecordData>();
+        final byId = {
+          for (final d in list) string(d, 'courseIdentifier'): d,
+        };
+        for (var i = 0; i < _courses.length; i++) {
+          final cid = string(_courses[i], 'remoteIdentifier');
+          final det = byId[cid];
+          if (det == null) continue;
+          final existingTeachers = (_courses[i]['teacherNames'] as List? ?? [])
+              .whereType<String>()
+              .toSet();
+          final extraTeachers = (det['teacherNames'] as List? ?? [])
+              .whereType<String>()
+              .toSet();
+          _courses[i] = {
+            ..._courses[i],
+            'teacherNames': {...existingTeachers, ...extraTeachers}.toList()
+              ..sort(),
+            if (_courses[i]['programmeText'] == null &&
+                det['programmeText'] != null)
+              'programmeText': det['programmeText'],
+          };
+          _units.addAll(records(det, 'units'));
+        }
+      }
+    }
+
+    _taskPaths = ManageBacSyncPolicy.taskPaths(
+      widget.syncMode,
+      [for (final c in _courses) string(c, 'remoteIdentifier')],
+    );
+    _taskPathIndex = 0;
+    if (mounted) {
+      setState(() {
+        _completedSteps = 4;
+        _phase = ManageBacSyncPhase.loadingTasks;
+      });
+    }
+    await _loadUrl(Uri.https(_schoolHost!, _taskPaths.first));
+  }
+
+  Future<void> _readTasksPage(Uri currentUri) async {
+    _watchdog?.cancel();
+    final currentPath = _taskPaths[_taskPathIndex];
+    final sourceView = currentPath.contains('view=past')
+        ? 'past'
+        : currentPath.contains('view=overdue')
+        ? 'overdue'
+        : currentPath.contains('/core_tasks')
+        ? 'course'
+        : 'upcoming';
+
+    final courseFallback = sourceView == 'course'
+        ? _courses
+              .where(
+                (c) =>
+                    currentPath.contains('/${string(c, 'remoteIdentifier')}/'),
+              )
+              .map((c) => string(c, 'name'))
+              .firstOrNull ??
+            ''
+        : '';
+
+    final res = await _controller!.callAsyncJavaScript(
+      functionBody:
+          'const sourceView = ${jsonEncode(sourceView)};\n$_taskScript',
+    );
+    final raw = res?.value;
+    if (raw is String) {
+      final parsed = jsonDecode(raw) as RecordData;
+      for (final row in records(parsed, 'records')) {
+        final norm = normalizeScrapedManageBacTask(
+          row,
+          _schoolHost!,
+          fallbackSubject: courseFallback,
+        );
+        if (norm == null) continue;
+        final key = string(norm, 'remoteIdentifier');
+        final prev = _tasksByRemoteId[key];
+        _tasksByRemoteId[key] = prev == null
+            ? norm
+            : {
+                ...prev,
+                ...norm,
+                if (string(norm, 'subject').isEmpty) 'subject': prev['subject'],
+                if (string(norm, 'remoteInstructions').isEmpty &&
+                    string(prev, 'remoteInstructions').isNotEmpty)
+                  'remoteInstructions': prev['remoteInstructions'],
+              };
+      }
+    }
+
+    _taskPathIndex++;
+    if (_taskPathIndex < _taskPaths.length) {
+      await _loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex]));
+    } else {
+      await _readTaskInstructions();
+    }
+  }
+
+  Future<void> _readTaskInstructions() async {
+    if (!mounted || _closed) return;
+    setState(() => _phase = ManageBacSyncPhase.loadingTaskInstructions);
+
+    final urls = [
+      for (final t in _tasksByRemoteId.values)
+        if (string(t, 'externalURLString').isNotEmpty)
+          string(t, 'externalURLString'),
+    ].take(widget.syncMode == ManageBacSyncMode.quick ? 8 : 28).toList();
+
+    if (urls.isNotEmpty) {
+      final budget = widget.syncMode == ManageBacSyncMode.quick ? 7000 : 14000;
+      _watchdog?.cancel();
+      _watchdog = Timer(
+        Duration(milliseconds: budget + 4000),
+        _advanceToWorkspace,
+      );
+      final res = await _controller!.callAsyncJavaScript(
+        functionBody:
+            'const taskURLs = ${jsonEncode(urls)};\nconst budgetMilliseconds = $budget;\n$_taskInstructionsBatchScript',
+      );
+      _watchdog?.cancel();
+      final raw = res?.value;
+      if (raw is String) {
+        final items = (jsonDecode(raw) as List).whereType<RecordData>();
+        final byUrl = {
+          for (final item in items) string(item, 'url'): string(item, 'instructions'),
+        };
+        for (final key in _tasksByRemoteId.keys.toList()) {
+          final task = _tasksByRemoteId[key]!;
+          final url = string(task, 'externalURLString');
+          final inst = byUrl[url]?.trim() ?? '';
+          if (inst.isNotEmpty) {
+            _tasksByRemoteId[key] = {...task, 'remoteInstructions': inst};
+          }
+        }
+      }
+    }
+
+    await _advanceToWorkspace();
+  }
+
+  Future<void> _advanceToWorkspace() async {
+    if (!mounted || _closed) return;
+    setState(() => _completedSteps = 5);
+    _workspacePathIndex = 0;
+    if (_workspacePaths.isEmpty) {
+      await _finishImport();
+      return;
+    }
+    setState(() => _phase = ManageBacSyncPhase.loadingWorkspace);
+    await _loadUrl(
+      Uri.https(_schoolHost!, _workspacePaths.first),
+      timeoutSeconds: 35,
+    );
+  }
+
+  Future<void> _readWorkspacePage(Uri uri) async {
+    _watchdog?.cancel();
+    try {
+      if (uri.path.startsWith('/student/notifications')) {
+        await _controller!.callAsyncJavaScript(
+          functionBody: _notificationHistoryScript,
+        );
+      }
+      final res = await _controller!.callAsyncJavaScript(
+        functionBody:
+            'const courseRecords = ${jsonEncode(_courses)};\n$_workspaceScript',
+      );
+      final raw = res?.value;
+      if (raw is String) {
+        final parsed = jsonDecode(raw) as RecordData;
+        _messages.addAll(records(parsed, 'messages'));
+        _schedule.addAll(records(parsed, 'schedule'));
+        if (parsed['attendanceOverview'] is RecordData) {
+          _attendanceOverview = parsed['attendanceOverview'] as RecordData;
+        }
+      }
+    } catch (_) {
+      final path = _workspacePaths[_workspacePathIndex];
+      _skippedItems.add(path.contains('notifications') ? 'Messages' : 'Timetable');
+    }
+
+    _workspacePathIndex++;
+    if (_workspacePathIndex < _workspacePaths.length) {
+      await _loadUrl(
+        Uri.https(_schoolHost!, _workspacePaths[_workspacePathIndex]),
+        timeoutSeconds: 35,
+      );
+    } else {
+      await _finishImport();
+    }
+  }
+
+  Future<void> _finishImport() async {
+    if (!mounted || _closed) return;
+    setState(() {
+      _completedSteps = 6;
+      _phase = ManageBacSyncPhase.importing;
+    });
+
+    final syncMessages = _workspacePaths.contains('/student/notifications');
+    final syncTimetable = _workspacePaths.contains('/student/timetables');
+    await widget.db.syncManageBacSnapshot(
+      schoolHost: _schoolHost!,
+      courses: _courses,
+      units: _units,
+      tasks: _tasksByRemoteId.values.toList(),
+      messages: syncMessages ? _messages : null,
+      schedule: syncTimetable ? _schedule : null,
+      attendanceOverview: syncTimetable ? _attendanceOverview : null,
+      syncMode: widget.syncMode.id,
+      skippedItems: _skippedItems,
+    );
+    widget.onWorkspaceUpdated();
+    if (mounted) {
+      setState(() {
+        _completedSteps = 7;
+        _phase = ManageBacSyncPhase.completed;
+      });
+    }
+  }
+
+  void _retry() {
+    final recover = _recoveryPhase;
+    setState(() {
+      _errorText = null;
+      _inlineBanner = null;
+      _recoveryPhase = null;
+      if (recover == ManageBacSyncPhase.loadingTasks &&
+          _schoolHost != null &&
+          _taskPathIndex < _taskPaths.length) {
+        _phase = ManageBacSyncPhase.loadingTasks;
+        unawaited(_loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex])));
+      } else if (recover == ManageBacSyncPhase.loadingWorkspace &&
+          _schoolHost != null &&
+          _workspacePathIndex < _workspacePaths.length) {
+        _phase = ManageBacSyncPhase.loadingWorkspace;
+        unawaited(
+          _loadUrl(
+            Uri.https(_schoolHost!, _workspacePaths[_workspacePathIndex]),
+            timeoutSeconds: 35,
+          ),
+        );
+      } else if (_schoolHost == null) {
+        _phase = ManageBacSyncPhase.authenticating;
+        unawaited(_loadUrl(Uri.parse(kManageBacSignInUrl), useWatchdog: false));
+      } else {
+        _phase = ManageBacSyncPhase.verifying;
+        unawaited(_loadUrl(manageBacSchoolHomeUrl(_schoolHost!)!));
+      }
+    });
+  }
+
+  void _skipFailedStep() {
+    final recover = _recoveryPhase;
+    if (recover == ManageBacSyncPhase.loadingTasks && _schoolHost != null) {
+      if (_taskPathIndex < _taskPaths.length) {
+        _skippedItems.add(_taskPaths[_taskPathIndex]);
+      }
+      setState(() {
+        _errorText = null;
+        _recoveryPhase = null;
+        _phase = ManageBacSyncPhase.loadingTasks;
+      });
+      _taskPathIndex++;
+      if (_taskPathIndex < _taskPaths.length) {
+        unawaited(_loadUrl(Uri.https(_schoolHost!, _taskPaths[_taskPathIndex])));
+      } else {
+        unawaited(_readTaskInstructions());
+      }
+      return;
+    }
+    if (recover == ManageBacSyncPhase.loadingWorkspace && _schoolHost != null) {
+      if (_workspacePathIndex < _workspacePaths.length) {
+        final path = _workspacePaths[_workspacePathIndex];
+        _skippedItems.add(
+          path.contains('notifications') ? 'Messages' : 'Timetable',
+        );
+      }
+      setState(() {
+        _errorText = null;
+        _recoveryPhase = null;
+        _phase = ManageBacSyncPhase.loadingWorkspace;
+      });
+      _workspacePathIndex++;
+      if (_workspacePathIndex < _workspacePaths.length) {
+        unawaited(
+          _loadUrl(
+            Uri.https(_schoolHost!, _workspacePaths[_workspacePathIndex]),
+            timeoutSeconds: 35,
+          ),
+        );
+      } else {
+        unawaited(_finishImport());
+      }
+    }
+  }
+
+  void _handleSkipDialog() {
+    _watchdog?.cancel();
+    _probeTimer?.cancel();
+    Navigator.pop(context, false);
+    widget.onSkip?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = (String en, String zh) => _tr(context, en, zh);
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(24),
+      backgroundColor: dark ? const Color(0xff1e1f23) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: dark
+              ? Colors.white.withValues(alpha: .12)
+              : Colors.black.withValues(alpha: .10),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: _showsWebView ? 960 : 620,
+        height: _showsWebView ? 680 : 520,
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: dark
+                        ? Colors.white.withValues(alpha: .08)
+                        : Colors.black.withValues(alpha: .08),
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Mark(Glyph.courses, size: 18, color: colors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _showsWebView
+                          ? t('ManageBac Official Sign In', 'ManageBac 官方登录')
+                          : t('ManageBac Sync', 'ManageBac 同步'),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (_showsWebView)
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _inlineBanner = null);
+                        unawaited(_controller?.reload());
+                      },
+                      child: Text(t('Reload', '刷新')),
+                    ),
+                  if (_phase == ManageBacSyncPhase.failed &&
+                      _recoveryPhase != null)
+                    TextButton(
+                      onPressed: _skipFailedStep,
+                      child: Text(t('Skip Step', '跳过此项')),
+                    ),
+                  if (_phase == ManageBacSyncPhase.failed)
+                    TextButton(
+                      onPressed: _retry,
+                      child: Text(t('Try Again', '重试')),
+                    ),
+                  if (widget.allowSkip && _phase != ManageBacSyncPhase.completed)
+                    TextButton(
+                      onPressed: _handleSkipDialog,
+                      child: Text(t('Skip for Now', '跳过，稍后连接')),
+                    ),
+                  const SizedBox(width: 4),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(
+                      context,
+                      _phase == ManageBacSyncPhase.completed,
+                    ),
+                    child: Text(
+                      _phase == ManageBacSyncPhase.completed
+                          ? t('Done', '完成')
+                          : t('Cancel', '取消'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_inlineBanner != null && _showsWebView)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                color: colors.errorContainer.withValues(alpha: dark ? .35 : .65),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _inlineBanner!,
+                        style: TextStyle(fontSize: 12.5, color: colors.onSurface),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _inlineBanner = null);
+                        unawaited(_controller?.reload());
+                      },
+                      child: Text(t('Reload', '刷新')),
+                    ),
+                    IconButton(
+                      onPressed: () => setState(() => _inlineBanner = null),
+                      icon: const Mark(Glyph.close, size: 13),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    if (_env != null)
+                      Positioned(
+                        left: _showsWebView
+                            ? 0
+                            : -(constraints.maxWidth + 4000),
+                        top: 0,
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight,
+                        child: InAppWebView(
+                          key: _webViewKey,
+                          webViewEnvironment: _env,
+                          initialUrlRequest: _initialRequest,
+                          initialSettings: InAppWebViewSettings(
+                            useShouldOverrideUrlLoading: true,
+                            isInspectable: false,
+                            supportZoom: true,
+                          ),
+                          onWebViewCreated: (c) => _controller = c,
+                          onCreateWindow: (c, action) async {
+                            final scheme =
+                                action.request.url?.scheme.toLowerCase() ?? '';
+                            if (scheme == 'https' || scheme == 'http') {
+                              await c.loadUrl(urlRequest: action.request);
+                            }
+                            return false;
+                          },
+                          shouldOverrideUrlLoading: (_, action) async {
+                            final uri = Uri.tryParse(
+                              action.request.url?.toString() ?? '',
+                            );
+                            final allowed = shouldAllowManageBacNavigation(
+                              uri: uri,
+                              isForMainFrame: action.isForMainFrame,
+                              interactiveAuth: _showsWebView,
+                            );
+                            return allowed
+                                ? NavigationActionPolicy.ALLOW
+                                : NavigationActionPolicy.CANCEL;
+                          },
+                          onLoadStop: (_, _) {
+                            _watchdog?.cancel();
+                            if (_inlineBanner != null && mounted && !_closed) {
+                              setState(() => _inlineBanner = null);
+                            }
+                            _scheduleAuthProbe();
+                            unawaited(_checkCurrentPage());
+                          },
+                          onUpdateVisitedHistory: (_, _, _) =>
+                              _scheduleAuthProbe(),
+                          onReceivedError: (_, req, err) {
+                            if (req.isForMainFrame != true ||
+                                !mounted ||
+                                _closed) {
+                              return;
+                            }
+                            if (isIgnorableWebViewError(
+                              errorTypeName: err.type.toString(),
+                              description: err.description,
+                            )) {
+                              return;
+                            }
+                            if (_showsWebView) {
+                              setState(() {
+                                _inlineBanner = t(
+                                  'Page load interrupted. You can continue signing in or reload.',
+                                  '页面加载中断，可继续操作或点击右上角刷新。',
+                                );
+                              });
+                              return;
+                            }
+                            _watchdog?.cancel();
+                            _pauseWithError(
+                              t(
+                                'ManageBac could not be reached.',
+                                '无法加载 ManageBac，请检查网络或代理设置。',
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    if (!_showsWebView)
+                      Positioned.fill(
+                        child: Container(
+                          color: dark ? const Color(0xff1e1f23) : Colors.white,
+                          padding: const EdgeInsets.all(28),
+                          child: _buildProgressView(t, colors, dark),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgressView(
+    String Function(String, String) t,
+    ColorScheme colors,
+    bool dark,
+  ) {
+    final steps = [
+      t('Verify ManageBac session', '验证学校账号会话'),
+      t('Read enrolled courses', '读取在修课程与教师'),
+      t('Read course units', '读取课程单元'),
+      t('Read upcoming, past & course tasks', '读取待办、逾期、历史与分科任务'),
+      t('Fetch teacher instructions', '读取作业与考试教师原文'),
+      t('Read messages, timetable & attendance', '同步消息、课表与出勤概览'),
+      t('Save workspace snapshot', '写入本地学习空间'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _phase == ManageBacSyncPhase.completed
+                    ? t('Sync Complete', '同步完成')
+                    : _phase == ManageBacSyncPhase.failed
+                    ? t('Sync Failed', '同步失败')
+                    : t('Syncing with ManageBac…', '正在从 ManageBac 同步…'),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              '$_completedSteps / ${steps.length}',
+              style: TextStyle(color: colors.onSurfaceVariant),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        LinearProgressIndicator(value: _completedSteps / steps.length),
+        if (_errorText != null) ...[
+          const SizedBox(height: 12),
+          Text(_errorText!, style: TextStyle(color: colors.error)),
+        ],
+        const SizedBox(height: 18),
+        if (_phase == ManageBacSyncPhase.completed) ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: dark ? const Color(0xff27282c) : const Color(0xfff6f7f9),
+              border: Border.all(
+                color: dark
+                    ? Colors.white.withValues(alpha: .08)
+                    : Colors.black.withValues(alpha: .07),
+              ),
+            ),
+            child: Column(
+              children: [
+                _summaryRow(t('School', '学校'), _schoolHost ?? '—', colors),
+                _summaryRow(t('Courses Read', '读取课程'), '${_courses.length}', colors),
+                _summaryRow(t('Units Read', '读取单元'), '${_units.length}', colors),
+                _summaryRow(
+                  t('Tasks Read', '读取任务'),
+                  '${_tasksByRemoteId.length}',
+                  colors,
+                ),
+                _summaryRow(t('Messages Read', '读取消息'), '${_messages.length}', colors),
+                _summaryRow(t('Lessons Read', '读取课表'), '${_schedule.length}', colors),
+              ],
+            ),
+          ),
+        ] else
+          Expanded(
+            child: ListView.separated(
+              itemCount: steps.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final done = i < _completedSteps;
+                final current = i == _completedSteps && _phase != ManageBacSyncPhase.failed;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    children: [
+                      if (done)
+                        Mark(Glyph.check, size: 15, color: const Color(0xff28a745))
+                      else if (current)
+                        SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colors.primary,
+                          ),
+                        )
+                      else
+                        Container(
+                          width: 15,
+                          height: 15,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: colors.onSurfaceVariant),
+                          ),
+                        ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          steps[i],
+                          style: TextStyle(
+                            color: done || current
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _summaryRow(String label, String value, ColorScheme colors) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        Text(
+          value,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Mac `ManageBacSettingsView` parity dialog (opened from Courses toolbar ↻ button).
+class ManageBacSettingsDialog extends StatefulWidget {
+  final Workspace db;
+  final VoidCallback onWorkspaceUpdated;
+
+  const ManageBacSettingsDialog({
+    super.key,
+    required this.db,
+    required this.onWorkspaceUpdated,
+  });
+
+  @override
+  State<ManageBacSettingsDialog> createState() =>
+      _ManageBacSettingsDialogState();
+}
+
+class _ManageBacSettingsDialogState extends State<ManageBacSettingsDialog> {
+  ManageBacSyncMode _mode = ManageBacSyncMode.quick;
+
+  String _t(String en, String zh) =>
+      Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
+
+  Future<void> _launchFlow({ManageBacSyncMode? mode}) async {
+    final snapshot = ManageBacConnectionSnapshot.fromPrefs(widget.db.preferences);
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ManageBacConnectionFlowDialog(
+        db: widget.db,
+        syncMode: mode ?? ManageBacSyncMode.full,
+        initialSchoolHost: snapshot?.schoolHost,
+        onWorkspaceUpdated: widget.onWorkspaceUpdated,
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _disconnect() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_t('Disconnect ManageBac?', '断开 ManageBac 连接？')),
+        content: Text(
+          _t(
+            'Your existing imported tasks and courses will stay. Saved ManageBac login cookies will be removed.',
+            '已导入的课程与任务将保留，本地登录会话缓存将被清除。',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(_t('Cancel', '取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(_t('Disconnect', '断开连接')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await widget.db.disconnectManageBac();
+    final webDir = Directory(
+      '${widget.db.folder.path}${Platform.pathSeparator}ManageBacWebView',
+    );
+    if (await webDir.exists()) {
+      try {
+        await webDir.delete(recursive: true);
+      } catch (_) {}
+    }
+    widget.onWorkspaceUpdated();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = ManageBacConnectionSnapshot.fromPrefs(widget.db.preferences);
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final syncMessages = widget.db.preferences['manageBacSyncMessages'] != false;
+    final syncTimetable =
+        widget.db.preferences['manageBacSyncTimetable'] != false;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      backgroundColor: dark ? const Color(0xff1e1f23) : const Color(0xfff4f4f6),
+      child: SizedBox(
+        width: 580,
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'ManageBac',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(_t('Done', '完成')),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Container(
+                decoration: BoxDecoration(
+                  color: dark ? const Color(0xff27282b) : Colors.white,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: dark
+                        ? Colors.white.withValues(alpha: .09)
+                        : Colors.black.withValues(alpha: .08),
+                  ),
+                ),
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Mark(
+                          snapshot == null ? Glyph.courses : Glyph.check,
+                          size: 16,
+                          color: snapshot == null
+                              ? colors.primary
+                              : const Color(0xff28a745),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            snapshot?.schoolHost ?? _t('Connection', '连接状态'),
+                          ),
+                        ),
+                        Text(
+                          snapshot == null
+                              ? _t('Not Connected', '未连接')
+                              : _t('Connected', '已连接'),
+                          style: TextStyle(color: colors.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                    if (snapshot != null) ...[
+                      const Divider(height: 22),
+                      Center(
+                        child: LiquidSegmentedControl<ManageBacSyncMode>(
+                          value: _mode,
+                          values: ManageBacSyncMode.values,
+                          label: (m) => m == ManageBacSyncMode.quick
+                              ? _t('Quick Sync', '快速同步')
+                              : _t('Full Sync', '完整同步'),
+                          onChanged: (v) => setState(() => _mode = v),
+                        ),
+                      ),
+                      if (_mode == ManageBacSyncMode.full) ...[
+                        const SizedBox(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(_t('Messages', '消息通知')),
+                          value: syncMessages,
+                          onChanged: (v) async {
+                            await widget.db.savePrefs({
+                              'manageBacSyncMessages': v,
+                            });
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(_t('Timetable', '课程表与出勤')),
+                          value: syncTimetable,
+                          onChanged: (v) async {
+                            await widget.db.savePrefs({
+                              'manageBacSyncTimetable': v,
+                            });
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ],
+                    ],
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        if (snapshot == null)
+                          FilledButton(
+                            onPressed: () => unawaited(_launchFlow()),
+                            child: Text(_t('Connect Account', '登录连接账号')),
+                          )
+                        else ...[
+                          FilledButton(
+                            onPressed: () => unawaited(_launchFlow(mode: _mode)),
+                            child: Text(
+                              _mode == ManageBacSyncMode.quick
+                                  ? _t('Quick Sync', '快速同步')
+                                  : _t('Full Sync', '完整同步'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          TextButton(
+                            onPressed: () => unawaited(_disconnect()),
+                            child: Text(
+                              _t('Disconnect', '断开连接'),
+                              style: TextStyle(color: colors.error),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (snapshot != null && snapshot.lastSync.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  decoration: BoxDecoration(
+                    color: dark ? const Color(0xff27282b) : Colors.white,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: dark
+                          ? Colors.white.withValues(alpha: .09)
+                          : Colors.black.withValues(alpha: .08),
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      _statRow(_t('Updated', '上次同步'), snapshot.lastSync, colors),
+                      _statRow(
+                        _t('Stored Courses', '已同步课程'),
+                        '${snapshot.courseCount}',
+                        colors,
+                      ),
+                      _statRow(
+                        _t('Tasks Read', '读取任务'),
+                        '${snapshot.taskCount}',
+                        colors,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statRow(String label, String value, ColorScheme colors) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        Text(value, style: TextStyle(color: colors.onSurfaceVariant)),
+      ],
+    ),
+  );
+}
+
+// MARK: - ManageBac Official DOM Scrapers (Ported 1:1 from macOS ManageBacWebSession)
+
+const _courseScript = r'''
+const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
+const absolute = value => { try { return new URL(value, location.origin).href; } catch (_) { return ''; } };
+const coursePath = /^\/student\/classes\/([^/?#]+)\/?$/;
+const courseMap = new Map();
+
+const courseContainer = link => {
+  let node = link.parentElement;
+  for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+    const text = normalize(node.textContent);
+    const links = Array.from(node.querySelectorAll('a[href]')).filter(item => {
+      try { return coursePath.test(new URL(item.getAttribute('href'), location.origin).pathname); } catch (_) { return false; }
+    });
+    const courseIDs = new Set(links.map(item => new URL(item.getAttribute('href'), location.origin).pathname));
+    if (courseIDs.size === 1 && /\bUnits?\b/i.test(text) && /\bTasks?\b/i.test(text) && text.length < 2500) return node;
+  }
+  return link.closest('article,li,tr,[class*=card]') || link.parentElement;
+};
+
+const readDocument = (doc, pageURL) => {
+  if (doc.querySelector('input[type="password"]')) throw new Error('Course session expired');
+  const content = doc.querySelector('main') || doc.body;
+  for (const link of content.querySelectorAll('a[href]')) {
+    if (link.closest('nav,aside,header')) continue;
+    const href = link.getAttribute('href') || '';
+    const url = (() => { try { return new URL(href, pageURL); } catch (_) { return null; } })();
+    const match = url?.pathname.match(coursePath);
+    if (!match || url.origin !== location.origin || ['all', 'my'].includes(match[1].toLowerCase())) continue;
+    const name = normalize(link.textContent);
+    if (!name || /^(classes|browse all classes|my classes)$/i.test(name)) continue;
+    const container = courseContainer(link);
+    const teacherNames = Array.from(container?.querySelectorAll('a[href^="javascript:void"],[class*=teacher],[data-role=teacher]') || [])
+      .map(node => normalize(node.textContent))
+      .filter(value => value && !/^(more information|classes?|units?|tasks?|updates?)$/i.test(value));
+    const existing = courseMap.get(match[1]);
+    courseMap.set(match[1], {
+      remoteIdentifier: match[1],
+      name: existing?.name?.startsWith('HS ') ? existing.name : name,
+      teacherNames: [...new Set([...(existing?.teacherNames || []), ...teacherNames])],
+      detailURL: url.href,
+      programmeText: null
+    });
+  }
+};
+
+readDocument(document, location.href);
+const paginationURLs = [...new Set(Array.from(document.querySelectorAll('a[href*="/student/classes/my?page="]'))
+  .map(link => absolute(link.getAttribute('href')))
+  .filter(url => url && new URL(url).origin === location.origin))];
+const pages = await Promise.allSettled(paginationURLs.slice(0, 10).map(async url => {
+  const response = await fetch(url, { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'text/html' } });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return { html: await response.text(), url: response.url || url };
+}));
+for (const page of pages) {
+  if (page.status !== 'fulfilled') continue;
+  const doc = new DOMParser().parseFromString(page.value.html, 'text/html');
+  readDocument(doc, page.value.url);
+}
+const main = document.querySelector('main') || document.body;
+const programmeText = normalize(main?.querySelector('[class*=programme],[class*=program],[class*=year-group],[data-testid*=programme],nav[aria-label*=breadcrumb]')?.textContent)
+  || normalize(Array.from(courseMap.values()).map(course => course.name).join(' '))
+  || null;
+return JSON.stringify({ programmeText, courses: Array.from(courseMap.values()) });
+''';
+
+const _courseDetailsScript = r'''
+const requests = Array.isArray(courseRequests) ? courseRequests : [];
+const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
+const absolute = (value, base) => { try { return new URL(value, base || location.origin).href; } catch (_) { return ''; } };
+const unitPath = /\/(?:units?|unit[-_]?plans?|unit-planners?)\/([^/?#]+)/i;
+const ignoredIDs = new Set(['all', 'active', 'archived', 'current', 'grid', 'index', 'my']);
+
+const readPage = (html, pageURL, courseID) => {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const teacherSelectors = '[class*=teacher],[data-role=teacher],[data-testid*=teacher],[aria-label*=teacher],a[href*="/users/"],a[href*="/teachers/"]';
+  const teacherNames = Array.from(doc.querySelectorAll(teacherSelectors))
+    .map(node => normalize(node.textContent))
+    .filter(value => value && value.length < 100);
+  const units = [];
+  const seen = new Set();
+  const addUnit = (container, link, explicitID) => {
+    const href = link?.getAttribute('href') || '';
+    const detailURL = absolute(href, pageURL);
+    const path = (() => { try { return new URL(detailURL).pathname; } catch (_) { return ''; } })();
+    const match = path.match(unitPath);
+    const remoteIdentifier = normalize(explicitID || match?.[1]);
+    if (!remoteIdentifier || ignoredIDs.has(remoteIdentifier.toLowerCase()) || seen.has(remoteIdentifier)) return;
+    const title = normalize(container?.querySelector('[data-testid*=title],h1,h2,h3,h4,h5,[class*=title],[class*=name]')?.textContent || link?.textContent);
+    if (!title || /^(units?|tasks\s*&\s*units|view all)$/i.test(title)) return;
+    seen.add(remoteIdentifier);
+    const progressText = normalize(container?.querySelector('[class*=progress],[data-testid*=progress],[aria-label*=progress]')?.textContent);
+    const progressMatch = progressText.match(/(\d+(?:\.\d+)?)\s*%/);
+    units.push({
+      remoteIdentifier,
+      courseIdentifier: courseID,
+      title,
+      detailURL: detailURL || null,
+      officialProgress: progressMatch ? Number(progressMatch[1]) / 100 : null
+    });
+  };
+  for (const link of doc.querySelectorAll('a[href]')) {
+    const detailURL = absolute(link.getAttribute('href'), pageURL);
+    const path = (() => { try { return new URL(detailURL).pathname; } catch (_) { return ''; } })();
+    if (!unitPath.test(path)) continue;
+    const container = link.closest('[data-unit-id],[data-testid*=unit],article,li,tr,[class*=unit],[class*=card]') || link.parentElement;
+    addUnit(container, link, container?.dataset?.unitId);
+  }
+  const programmeText = normalize(doc.querySelector('[class*=programme],[class*=program],[class*=year-group],[data-testid*=programme]')?.textContent) || null;
+  return { programmeText, teacherNames: [...new Set(teacherNames)], units };
+};
+
+const results = await Promise.all(requests.map(async request => {
+  try {
+    const response = await fetch(request.detailURL, { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'text/html' } });
+    if (!response.ok) return { courseIdentifier: request.courseIdentifier, teacherNames: [], units: [] };
+    const parsed = readPage(await response.text(), response.url || request.detailURL, request.courseIdentifier);
+    return { courseIdentifier: request.courseIdentifier, ...parsed };
+  } catch (_) {
+    return { courseIdentifier: request.courseIdentifier, teacherNames: [], units: [] };
+  }
+}));
+return JSON.stringify(results);
+''';
+
+const _taskScript = r'''
+const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
+const absolute = value => { try { return new URL(value, location.origin).href; } catch (_) { return ''; } };
+const currentSourceView = String(sourceView || '').toLowerCase();
+const main = document.querySelector('main, #main-content');
+if (!main || document.querySelector('input[type="password"]')) {
+  return JSON.stringify({ records: [], pageRecognized: false });
+}
+await new Promise(resolve => setTimeout(resolve, 400));
+const taskPath = /\/student\/classes\/([^/?#]+)\/core_tasks\/([^/?#]+)/i;
+const candidates = [];
+const seen = new Set();
+
+const readableContainer = link => {
+  const preferred = link.closest('.short-assignment,.f-task-tile,[data-task-id],[data-deadline-id],article,tr,li,[class*=task-card],[class*=deadline-card]');
+  if (preferred) return preferred;
+  let node = link.parentElement;
+  for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
+    const links = Array.from(node.querySelectorAll('a[href]')).filter(item => taskPath.test(absolute(item.getAttribute('href'))));
+    if (links.length === 1 && normalize(node.textContent).length < 1800) return node;
+  }
+  return link.parentElement;
+};
+
+const displayDate = container => {
+  const explicit = container?.querySelector('time')?.getAttribute('datetime')
+    || container?.querySelector('[data-deadline]')?.getAttribute('data-deadline')
+    || container?.querySelector('[data-date]')?.getAttribute('data-date');
+  if (explicit) return explicit;
+  const parseCandidate = raw => {
+    const text = normalize(raw).replace(/^(?:due|deadline)\s*[:\-]?\s*/i, '');
+    const m = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(?:(\d{4})\s*,?\s*)?(\d{1,2}:\d{2})(?:\s*(AM|PM))?/i);
+    if (!m) return null;
+    const now = new Date();
+    let year = Number(m[3] || now.getFullYear());
+    let d = new Date(`${m[1]} ${m[2]}, ${year} ${m[4]}${m[5] ? ' ' + m[5] : ''}`);
+    return Number.isNaN(d.valueOf()) ? null : d.toISOString();
+  };
+  for (const node of (container?.querySelectorAll('.f-tile__description span,[class*=deadline] time,[class*=due] span,[class*=date] span') || [])) {
+    const p = parseCandidate(node.textContent);
+    if (p) return p;
+  }
+  return parseCandidate(container?.textContent);
+};
+
+for (const link of main.querySelectorAll('a[href]')) {
+  const detailURL = absolute(link.getAttribute('href') || '');
+  if (!detailURL || new URL(detailURL).origin !== location.origin || link.closest('nav,aside,header')) continue;
+  const match = (() => { try { return new URL(detailURL).pathname.match(taskPath); } catch (_) { return null; } })();
+  if (!match) continue;
+  const title = normalize(link.textContent);
+  if (!title || /^(tasks?|all tasks)$/i.test(title)) continue;
+  const remoteIdentifier = `${match[1]}:${match[2]}`;
+  if (seen.has(remoteIdentifier)) continue;
+  seen.add(remoteIdentifier);
+  const container = readableContainer(link);
+  const classLink = Array.from(container?.querySelectorAll('a[href]') || []).find(item => {
+    try { return new URL(item.getAttribute('href'), location.origin).pathname === `/student/classes/${match[1]}`; } catch (_) { return false; }
+  });
+  const unitLink = container?.querySelector('a[href*="/units/"]');
+  const unitMatch = (() => { try { return new URL(unitLink?.getAttribute('href'), location.origin).pathname.match(/\/units\/([^/?#]+)/); } catch (_) { return null; } })();
+  const results = Array.from(container?.querySelectorAll('.task-score,.f-task-score') || []);
+  const gradeText = results.flatMap(r => Array.from(r.querySelectorAll('.grade,h1,h2,h3,h4,h5,h6,[class*=grade]'))).map(n => normalize(n.textContent)).find(t => t && !/^(N\/A|not assessed yet)$/i.test(t)) || null;
+  const pointsMatch = results.flatMap(r => Array.from(r.querySelectorAll('.points,p,[class*=points],[class*=score-value]'))).map(n => normalize(n.textContent).match(/(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)/)).find(Boolean);
+  const binaryComplete = results.some(r => /^(complete|completed)$/i.test(normalize(r.textContent)));
+  candidates.push({
+    remoteIdentifier,
+    title,
+    subject: normalize(classLink?.textContent) || (currentSourceView === 'course' ? normalize(main.querySelector('h1')?.textContent) : ''),
+    deadlineText: displayDate(container),
+    detailURL,
+    courseIdentifier: match[1],
+    unitIdentifier: unitMatch?.[1] || null,
+    remoteStatus: binaryComplete ? 'completed' : currentSourceView,
+    statusIsAuthoritative: currentSourceView === 'course' && binaryComplete,
+    remoteGradeText: gradeText,
+    remoteScoreEarned: pointsMatch ? Number(pointsMatch[1]) : null,
+    remoteScorePossible: pointsMatch ? Number(pointsMatch[2]) : null
+  });
+}
+return JSON.stringify({ records: candidates, pageRecognized: true });
+''';
+
+const _taskInstructionsBatchScript = r'''
+const instructionMarkers = '[data-task-description],[data-task-instructions],.task-description,.task-instructions,.assignment-description,.f-task-description,.f-task-instructions,[data-testid="task-description"],[data-testid="task-instructions"]';
+const readInstructions = doc => {
+  const main = doc.querySelector('main,#main-content,[role="main"]') || doc.body || doc;
+  if (!main) return null;
+  for (const rich of main.querySelectorAll('.core-task-details [data-controller~="rte-preview"], ' + instructionMarkers)) {
+    const val = (rich.innerText || rich.textContent || '').trim();
+    if (val.length > 0 && val.length <= 12000) return val;
+  }
+  return null;
+};
+const urls = Array.isArray(taskURLs) ? taskURLs.slice(0, 28) : [];
+const results = [];
+const controller = new AbortController();
+setTimeout(() => controller.abort(), budgetMilliseconds || 12000);
+for (const raw of urls) {
+  if (controller.signal.aborted) break;
+  try {
+    const res = await fetch(raw, { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'text/html' } });
+    if (res.ok) {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = await res.text();
+      results.push({ url: raw, instructions: readInstructions(tpl.content) });
+    }
+  } catch (_) {}
+}
+return JSON.stringify(results);
+''';
+
+const _notificationHistoryScript = r'''
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const pane = document.querySelector('.mn-timeline-wrapper');
+if (pane) {
+  for (let i = 0; i < 6; i++) {
+    const before = pane.querySelectorAll('a[href*="/student/notifications/"]').length;
+    pane.scrollTop = pane.scrollHeight;
+    await pause(350);
+    if (pane.querySelectorAll('a[href*="/student/notifications/"]').length === before) break;
+  }
+}
+return JSON.stringify(true);
+''';
+
+const _workspaceScript = r'''
+const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
+const absolute = value => { try { return new URL(value, location.origin).href; } catch (_) { return ''; } };
+const messages = [];
+const schedule = [];
+let attendanceOverview = null;
+const path = location.pathname;
+
+if (path.startsWith('/student/notifications')) {
+  const notificationPath = /\/student\/notifications\/(\d+)/;
+  const seen = new Set();
+  for (const link of document.querySelectorAll('a[href]')) {
+    const detailURL = absolute(link.getAttribute('href'));
+    const match = (() => { try { return new URL(detailURL).pathname.match(notificationPath); } catch (_) { return null; } })();
+    if (!match || seen.has(match[1])) continue;
+    seen.add(match[1]);
+    const row = link.closest('.mn-item,article,li,tr,[data-testid*=notification],[class*=notification-item]') || link.parentElement;
+    const rowText = normalize(row?.textContent);
+    if (!rowText) continue;
+    const title = normalize(row?.querySelector('.author-name strong,h2,h3,h4,[class*=title]')?.textContent) || rowText.slice(0, 80);
+    messages.push({
+      remoteIdentifier: match[1],
+      title,
+      bodyPreview: rowText,
+      publishedDateText: normalize(row?.querySelector('time')?.textContent),
+      isUnread: Boolean(row?.matches('.unread,[data-unread="true"]') || row?.querySelector('.unread,[data-unread="true"]')),
+      detailURL
+    });
+  }
+}
+
+if (path.startsWith('/student/timetables')) {
+  const table = Array.from(document.querySelectorAll('table')).find(item => /\bPeriod\b/i.test(item.innerText));
+  if (table) {
+    const rows = Array.from(table.querySelectorAll('tr'));
+    const timePattern = /(\d{1,2}:\d{2}\s*(?:AM|PM))\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))/i;
+    for (const row of rows.slice(1)) {
+      const cells = Array.from(row.querySelectorAll('th,td'));
+      for (let i = 1; i < cells.length; i++) {
+        const text = normalize(cells[i].textContent);
+        const tm = text.match(timePattern);
+        if (!tm) continue;
+        const title = normalize(text.replace(timePattern, ''));
+        if (title) {
+          schedule.push({
+            title,
+            startDateText: tm[1],
+            endDateText: tm[2],
+            note: text
+          });
+        }
+      }
+    }
+  }
+}
+return JSON.stringify({ messages, schedule, attendanceOverview });
+''';
