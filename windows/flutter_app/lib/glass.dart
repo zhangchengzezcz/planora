@@ -170,6 +170,8 @@ class LiquidSegmentedControl<T> extends StatelessWidget {
   final String Function(T) label;
   final ValueChanged<T> onChanged;
   final GlassCapture? capture;
+  final Widget Function(T item, bool active)? childBuilder;
+  final String Function(T item)? tooltipBuilder;
 
   const LiquidSegmentedControl({
     super.key,
@@ -178,6 +180,8 @@ class LiquidSegmentedControl<T> extends StatelessWidget {
     required this.label,
     required this.onChanged,
     this.capture,
+    this.childBuilder,
+    this.tooltipBuilder,
   });
 
   @override
@@ -206,7 +210,7 @@ class LiquidSegmentedControl<T> extends StatelessWidget {
                 Builder(
                   builder: (context) {
                     final active = item == value;
-                    return Padding(
+                    final itemWidget = Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 1),
                       child: InkWell(
                         onTap: () => onChanged(item),
@@ -214,8 +218,8 @@ class LiquidSegmentedControl<T> extends StatelessWidget {
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
                           curve: Curves.easeOutCubic,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: childBuilder != null ? 11 : 14,
                             vertical: 5.5,
                           ),
                           decoration: active
@@ -230,17 +234,23 @@ class LiquidSegmentedControl<T> extends StatelessWidget {
                                   ),
                                 )
                               : const BoxDecoration(),
-                          child: Text(
-                            label(item),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                              color: active ? colors.onSurface : colors.onSurfaceVariant,
-                            ),
-                          ),
+                          child: childBuilder != null
+                              ? childBuilder!(item, active)
+                              : Text(
+                                  label(item),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                                    color: active ? colors.onSurface : colors.onSurfaceVariant,
+                                  ),
+                                ),
                         ),
                       ),
                     );
+                    final tip = tooltipBuilder?.call(item);
+                    return tip != null && tip.isNotEmpty
+                        ? Tooltip(message: tip, child: itemWidget)
+                        : itemWidget;
                   },
                 ),
             ],

@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'glass.dart';
 import 'glyphs.dart';
+import 'planora_widgets.dart';
 import 'workspace.dart';
 import 'writing_process_storyboard.dart';
 
@@ -138,6 +140,7 @@ class WritingProject {
   int intervalSeconds;
   int totalActiveSeconds;
   final List<WritingFrame> frames;
+  final List<DateTime> deletedTimestamps;
 
   WritingProject({
     required this.id,
@@ -149,8 +152,10 @@ class WritingProject {
     int intervalSeconds = 60,
     this.totalActiveSeconds = 0,
     List<WritingFrame>? frames,
+    List<DateTime>? deletedTimestamps,
   }) : intervalSeconds = clampWritingInterval(intervalSeconds),
-       frames = frames ?? <WritingFrame>[];
+       frames = frames ?? <WritingFrame>[],
+       deletedTimestamps = deletedTimestamps ?? <DateTime>[];
 
   List<WritingFrame> get sortedFrames {
     final copy = [...frames];
@@ -163,6 +168,14 @@ class WritingProject {
 
   List<WritingFrame> get selectedFrames =>
       sortedFrames.where((f) => f.isIncluded).toList();
+
+  List<DateTime> get excludedTimestamps =>
+      [for (final f in sortedFrames) if (!f.isIncluded) f.capturedAt];
+
+  int get totalCapturedCount => frames.length + deletedTimestamps.length;
+
+  List<DateTime> get allCapturedTimestamps =>
+      [for (final f in frames) f.capturedAt, ...deletedTimestamps]..sort();
 
   int get totalBytes =>
       frames.fold(0, (sum, f) => sum + math.max(0, f.byteSize));
@@ -184,6 +197,10 @@ class WritingProject {
         .whereType<Map>()
         .map((e) => WritingFrame.fromJson(Map<String, dynamic>.from(e)))
         .toList(),
+    deletedTimestamps: (json['deletedTimestamps'] as List? ?? [])
+        .map((e) => DateTime.tryParse(e?.toString() ?? '')?.toLocal())
+        .whereType<DateTime>()
+        .toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -196,6 +213,9 @@ class WritingProject {
     'intervalSeconds': intervalSeconds,
     'totalActiveSeconds': totalActiveSeconds,
     'frames': frames.map((f) => f.toJson()).toList(),
+    if (deletedTimestamps.isNotEmpty)
+      'deletedTimestamps':
+          deletedTimestamps.map((d) => d.toUtc().toIso8601String()).toList(),
   };
 }
 
@@ -306,7 +326,9 @@ class WritingProcessStore {
     if (excluded.isEmpty) return 0;
     for (final frame in excluded) {
       await deleteFrameFile(project.id, frame.fileName);
+      project.deletedTimestamps.add(frame.capturedAt);
     }
+    project.deletedTimestamps.sort();
     project.frames.removeWhere((f) => !f.isIncluded);
     project.updatedAt = DateTime.now();
     await saveProject(project);
@@ -537,6 +559,9 @@ class WritingProcessController extends ChangeNotifier {
     final idx = p.frames.indexWhere((f) => f.id == frameId);
     if (idx < 0) return;
     final removed = p.frames.removeAt(idx);
+    p.deletedTimestamps
+      ..add(removed.capturedAt)
+      ..sort();
     p.updatedAt = DateTime.now();
     await store.deleteFrameFile(projectId, removed.fileName);
     await store.saveProject(p);
@@ -771,9 +796,11 @@ class WritingProcessController extends ChangeNotifier {
       linkedTaskTitle: project.linkedTaskTitle,
       intervalSeconds: project.intervalSeconds,
       totalActiveSeconds: project.totalActiveSeconds,
-      totalProjectFrames: project.frames.length,
-      allProjectTimestamps: [for (final f in project.sortedFrames) f.capturedAt],
+      totalProjectFrames: project.totalCapturedCount,
+      allProjectTimestamps: project.allCapturedTimestamps,
       selectedFrames: entries,
+      excludedTimestamps: project.excludedTimestamps,
+      deletedTimestamps: project.deletedTimestamps,
       options: options,
       outputPath: outputPath,
       channel: _channel,
@@ -994,7 +1021,7 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                                       icon: Mark(
                                         Glyph.trash,
                                         size: 14,
-                                        color: colors.onSurfaceVariant,
+                                        color: colors.error,
                                       ),
                                       tooltip: t('Delete', '删除'),
                                       onPressed: () =>
@@ -1245,46 +1272,26 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (c.displays.isNotEmpty)
-                    SizedBox(
-                      width: 250,
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: c.selectedDisplayId ?? c.displays.first.id,
-                        decoration: InputDecoration(
-                          labelText: t('Display', '屏幕'),
-                        ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: PlanoraDropdown<String>(
+                        labelText: t('Display', '屏幕'),
+                        value: c.selectedDisplayId ?? c.displays.first.id,
                         items: [
                           for (final d in c.displays)
-                            DropdownMenuItem(
-                              value: d.id,
-                              child: Text(
-                                '${d.name} (${d.width}×${d.height})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
+                            (d.id, '${d.name} (${d.width}×${d.height})'),
                         ],
                         onChanged: (v) => setState(() => c.selectedDisplayId = v),
                       ),
                     ),
-                  SizedBox(
-                    width: 195,
-                    child: DropdownButtonFormField<int>(
-                      isExpanded: true,
-                      initialValue: project.intervalSeconds,
-                      decoration: InputDecoration(
-                        labelText: t('Interval', '频率'),
-                      ),
-                      items: [
-                        for (final sec in kWritingProcessIntervals)
-                          DropdownMenuItem(
-                            value: sec,
-                            child: Text(_intervalLabel(sec)),
-                          ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) unawaited(c.updateInterval(project.id, v));
-                      },
-                    ),
+                  PlanoraDropdown<int>(
+                    labelText: t('Interval', '频率'),
+                    value: project.intervalSeconds,
+                    items: [
+                      for (final sec in kWritingProcessIntervals)
+                        (sec, _intervalLabel(sec)),
+                    ],
+                    onChanged: (v) => unawaited(c.updateInterval(project.id, v)),
                   ),
                   OutlinedButton.icon(
                     onPressed: c.isCapturing
@@ -1338,23 +1345,15 @@ class _WritingProcessViewState extends State<WritingProcessView> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SegmentedButton<WritingFrameFilter>(
-                segments: [
-                  ButtonSegment(
-                    value: WritingFrameFilter.all,
-                    label: Text(t('All', '全部')),
-                  ),
-                  ButtonSegment(
-                    value: WritingFrameFilter.selected,
-                    label: Text(t('Selected', '已选')),
-                  ),
-                  ButtonSegment(
-                    value: WritingFrameFilter.excluded,
-                    label: Text(t('Excluded', '未选')),
-                  ),
-                ],
-                selected: {_filter},
-                onSelectionChanged: (s) => setState(() => _filter = s.first),
+              LiquidSegmentedControl<WritingFrameFilter>(
+                value: _filter,
+                values: WritingFrameFilter.values,
+                label: (f) => switch (f) {
+                  WritingFrameFilter.all => t('All', '全部'),
+                  WritingFrameFilter.selected => t('Selected', '已选'),
+                  WritingFrameFilter.excluded => t('Excluded', '未选'),
+                },
+                onChanged: (f) => setState(() => _filter = f),
               ),
               Text(
                 t(
@@ -1387,10 +1386,15 @@ class _WritingProcessViewState extends State<WritingProcessView> {
               ),
               if (excludedCount > 0)
                 TextButton(
-                  onPressed: () => unawaited(c.deleteExcludedFrames(project.id)),
+                  onPressed: () =>
+                      unawaited(_confirmDeleteExcluded(project, excludedCount)),
+                  style: TextButton.styleFrom(foregroundColor: colors.error),
                   child: Text(
                     t('Delete Excluded ($excludedCount)', '删除未选 ($excludedCount)'),
-                    style: TextStyle(color: colors.error),
+                    style: TextStyle(
+                      color: colors.error,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               OutlinedButton.icon(
@@ -1453,7 +1457,7 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                         c.toggleFrameIncluded(project.id, frame.id),
                       ),
                       onDelete: () =>
-                          unawaited(c.deleteFrame(project.id, frame.id)),
+                          unawaited(_confirmDeleteFrame(project, frame)),
                     );
                   },
                 ),
@@ -1488,45 +1492,27 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String?>(
-                  isExpanded: true,
-                  initialValue: taskId,
-                  decoration: InputDecoration(
-                    labelText: t('Link Task (Optional)', '关联任务（可选）'),
-                  ),
+                PlanoraDropdown<String?>(
+                  expanded: true,
+                  labelText: t('Link Task', '关联任务'),
+                  value: taskId,
                   items: [
-                    DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text(t('None', '不关联任务')),
-                    ),
+                    (null, t('None (Optional)', '不关联任务（可选）')),
                     for (final task in widget.activeTasks.take(40))
-                      DropdownMenuItem<String?>(
-                        value: string(task, 'id'),
-                        child: Text(
-                          string(task, 'title'),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                      (string(task, 'id'), string(task, 'title')),
                   ],
                   onChanged: (v) => setDialogState(() => taskId = v),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: interval,
-                  decoration: InputDecoration(
-                    labelText: t('Capture Interval', '截屏频率'),
-                  ),
+                PlanoraDropdown<int>(
+                  expanded: true,
+                  labelText: t('Capture Interval', '截屏频率'),
+                  value: interval,
                   items: [
                     for (final sec in kWritingProcessIntervals)
-                      DropdownMenuItem(
-                        value: sec,
-                        child: Text(_intervalLabel(sec)),
-                      ),
+                      (sec, _intervalLabel(sec)),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => interval = v);
-                  },
+                  onChanged: (v) => setDialogState(() => interval = v),
                 ),
               ],
             ),
@@ -1615,6 +1601,93 @@ class _WritingProcessViewState extends State<WritingProcessView> {
         ],
       ),
     );
+  }
+
+  Future<bool> _confirmDeleteFrame(
+    WritingProject project,
+    WritingFrame frame,
+  ) async {
+    final stamp = DateFormat('yyyy-MM-dd HH:mm:ss').format(frame.capturedAt);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(t('Delete Screenshot?', '确认删除此截图？')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(stamp, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Text(
+              t(
+                'Deleting screenshots cannot be undone, and the deletion (count and timestamps) will still be recorded in exported Storyboards.',
+                '删除截图后无法恢复，且删除记录（数量与对应时间点）仍会被保留并写入导出的 Storyboard。确定删除吗？',
+              ),
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(dialog).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: Text(t('Cancel', '取消')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialog).colorScheme.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(t('Delete', '确认删除')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await c.deleteFrame(project.id, frame.id);
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _confirmDeleteExcluded(
+    WritingProject project,
+    int count,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          t('Delete $count Unselected Screenshots?', '确认删除 $count 张未选截图？'),
+        ),
+        content: Text(
+          t(
+            'Deleting excluded screenshots frees disk space, but the omitted count and timestamps will still be recorded in exported Storyboards. Continue?',
+            '删除未选截图将永久移除本地图片以释放空间，但被删除的数量与对应时间点仍会被保留并记录在导出的 Storyboard 中。确定删除吗？',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: Text(t('Cancel', '取消')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialog).colorScheme.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(t('Delete', '确认删除')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await c.deleteExcludedFrames(project.id);
+    }
   }
 
   Future<void> _showLightbox(WritingProject project, String initialId) async {
@@ -1719,16 +1792,23 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                   final nextId = idx + 1 < sorted.length
                       ? sorted[idx + 1].id
                       : (idx > 0 ? sorted[idx - 1].id : null);
-                  await c.deleteFrame(project.id, frame.id);
+                  final deleted = await _confirmDeleteFrame(project, frame);
+                  if (!deleted) return;
                   if (nextId == null && dialog.mounted) {
                     Navigator.of(dialog).pop();
-                  } else if (nextId != null) {
+                  } else if (nextId != null && dialog.mounted) {
                     setDialogState(() => currentId = nextId);
                   }
                 },
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(dialog).colorScheme.error,
+                ),
                 child: Text(
                   t('Delete Frame', '删除此图'),
-                  style: TextStyle(color: Theme.of(dialog).colorScheme.error),
+                  style: TextStyle(
+                    color: Theme.of(dialog).colorScheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               FilledButton(
@@ -1772,40 +1852,29 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<double>(
-                    isExpanded: true,
-                    initialValue: secondsPerFrame,
-                    decoration: InputDecoration(
-                      labelText: t('Seconds per frame', '每张时长'),
-                    ),
+                  PlanoraDropdown<double>(
+                    expanded: true,
+                    labelText: t('Seconds per frame', '每张时长'),
+                    value: secondsPerFrame,
                     items: [
-                      for (final s in kWritingVideoSecondsPerFrame)
-                        DropdownMenuItem(value: s, child: Text('${s}s')),
+                      for (final s in kWritingVideoSecondsPerFrame) (s, '${s}s'),
                     ],
-                    onChanged: exporting
-                        ? null
-                        : (v) {
-                            if (v != null) {
-                              setDialogState(() => secondsPerFrame = v);
-                            }
-                          },
+                    onChanged: (v) {
+                      if (!exporting) setDialogState(() => secondsPerFrame = v);
+                    },
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<WritingVideoResolution>(
-                    isExpanded: true,
-                    initialValue: resolution,
-                    decoration: InputDecoration(
-                      labelText: t('Resolution', '分辨率'),
-                    ),
+                  PlanoraDropdown<WritingVideoResolution>(
+                    expanded: true,
+                    labelText: t('Resolution', '分辨率'),
+                    value: resolution,
                     items: [
                       for (final r in WritingVideoResolution.values)
-                        DropdownMenuItem(value: r, child: Text(r.label)),
+                        (r, r.label),
                     ],
-                    onChanged: exporting
-                        ? null
-                        : (v) {
-                            if (v != null) setDialogState(() => resolution = v);
-                          },
+                    onChanged: (v) {
+                      if (!exporting) setDialogState(() => resolution = v);
+                    },
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -1929,37 +1998,71 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SegmentedButton<WritingStoryboardFormat>(
-                    segments: [
-                      for (final f in WritingStoryboardFormat.values)
-                        ButtonSegment(value: f, label: Text(f.label)),
-                    ],
-                    selected: {format},
-                    onSelectionChanged: exporting
-                        ? null
-                        : (s) => setDialogState(() => format = s.first),
+                  LiquidSegmentedControl<WritingStoryboardFormat>(
+                    value: format,
+                    values: WritingStoryboardFormat.values,
+                    label: (f) => f.label,
+                    onChanged: (f) {
+                      if (!exporting) setDialogState(() => format = f);
+                    },
                   ),
                   const SizedBox(height: 10),
-                  SegmentedButton<WritingStoryboardLayout>(
-                    segments: [
-                      for (final l in WritingStoryboardLayout.values)
-                        ButtonSegment(value: l, label: Text(l.label)),
-                    ],
-                    selected: {layout},
-                    onSelectionChanged: exporting
-                        ? null
-                        : (s) => setDialogState(() => layout = s.first),
+                  LiquidSegmentedControl<WritingStoryboardLayout>(
+                    value: layout,
+                    values: WritingStoryboardLayout.values,
+                    label: (l) => l.label,
+                    onChanged: (l) {
+                      if (!exporting) setDialogState(() => layout = l);
+                    },
                   ),
                   const SizedBox(height: 10),
-                  SegmentedButton<WritingExportLanguage>(
-                    segments: [
-                      for (final lang in WritingExportLanguage.values)
-                        ButtonSegment(value: lang, label: Text(lang.label)),
-                    ],
-                    selected: {language},
-                    onSelectionChanged: exporting
-                        ? null
-                        : (s) => setDialogState(() => language = s.first),
+                  LiquidSegmentedControl<WritingExportLanguage>(
+                    value: language,
+                    values: WritingExportLanguage.values,
+                    label: (lang) => lang.label,
+                    onChanged: (lang) {
+                      if (!exporting) setDialogState(() => language = lang);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (_) {
+                      final selCount = project.selectedFrames.length;
+                      final totCount = project.totalCapturedCount;
+                      final pages = (selCount / layout.framesPerPage)
+                          .ceil()
+                          .clamp(1, 9999);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t(
+                              '$selCount selected frames across $pages portrait A4 page(s).',
+                              '共 $selCount 张已选截图，将排成 $pages 页 A4 竖版页面。',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(dialog)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                          if (selCount < totCount) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              t(
+                                'Note: Selected $selCount of $totCount captured frames. Unselected and deleted timestamps will be listed clearly in the Storyboard audit section.',
+                                '提示：已选 $selCount / 共采集 $totCount 张。未选与已删除截图的时间点将在 Storyboard 顶部审计说明中明确标注。',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFFD97706),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   if (exporting) LinearProgressIndicator(value: progress),
@@ -2129,14 +2232,10 @@ class _WritingFrameTile extends StatelessWidget {
                   Positioned.fill(
                     child: InkWell(
                       onTap: onInspect,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: .08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        clipBehavior: Clip.antiAlias,
+                      child: ColoredBox(
+                        color: Colors.black.withValues(alpha: .06),
                         child: Opacity(
-                          opacity: frame.isIncluded ? 1.0 : 0.48,
+                          opacity: frame.isIncluded ? 1.0 : 0.42,
                           child: imageFile.existsSync()
                               ? Image(
                                   image: ResizeImage(
@@ -2159,7 +2258,7 @@ class _WritingFrameTile extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: .68),
+                        color: Colors.black.withValues(alpha: .72),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
@@ -2173,23 +2272,41 @@ class _WritingFrameTile extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    top: 4,
-                    right: 4,
-                    child: Material(
-                      color: Colors.black.withValues(alpha: .50),
-                      shape: const CircleBorder(),
+                    top: 6,
+                    right: 6,
+                    child: Tooltip(
+                      message: frame.isIncluded ? 'Included' : 'Excluded',
                       child: InkWell(
                         customBorder: const CircleBorder(),
                         onTap: onToggle,
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Mark(
-                            frame.isIncluded ? Glyph.check : Glyph.plus,
-                            size: 14,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
                             color: frame.isIncluded
                                 ? colors.primary
-                                : Colors.white,
+                                : Colors.black.withValues(alpha: .52),
+                            border: Border.all(
+                              color: Colors.white,
+                              width: 1.6,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: .28),
+                                blurRadius: 4,
+                              ),
+                            ],
                           ),
+                          child: frame.isIncluded
+                              ? const Center(
+                                  child: Mark(
+                                    Glyph.check,
+                                    size: 13,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : null,
                         ),
                       ),
                     ),
@@ -2214,8 +2331,8 @@ class _WritingFrameTile extends StatelessWidget {
                 IconButton(
                   icon: Mark(
                     Glyph.trash,
-                    size: 13,
-                    color: colors.onSurfaceVariant,
+                    size: 14,
+                    color: colors.error,
                   ),
                   onPressed: onDelete,
                   constraints: const BoxConstraints(),

@@ -32,8 +32,10 @@ void ApplyWindows11Backdrop(HWND hwnd, bool dark) {
   const DWORD corner = 2;  // DWMWCP_ROUND
   DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner,
                         sizeof(corner));
-  const DWORD mica = 2;  // DWMSBT_MAINWINDOW
-  DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &mica, sizeof(mica));
+  // Extend a 1px top sheet so DWM keeps native drop shadow and rounded
+  // corners without leaking a translucent backdrop past the opaque client UI.
+  const MARGINS margins{0, 0, 1, 0};
+  DwmExtendFrameIntoClientArea(hwnd, &margins);
 }
 constexpr UINT kTrayCallbackMessage = WM_APP + 42;
 constexpr UINT kVideoEncodeDoneMessage = WM_APP + 43;
@@ -72,6 +74,7 @@ void FlutterWindow::RemoveTrayIcon() {
 
 void FlutterWindow::RestoreAndFocusWindow(HWND hwnd) {
   ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+  BringWindowToTop(hwnd);
   SetForegroundWindow(hwnd);
 }
 
@@ -118,6 +121,9 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+
+  activate_message_ =
+      RegisterWindowMessageW(L"Planora.Native.Desktop.Activate");
 
   RECT frame = GetClientArea();
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
@@ -429,6 +435,15 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (result) {
       return *result;
     }
+  }
+
+  if (activate_message_ != 0 && message == activate_message_) {
+    RestoreAndFocusWindow(hwnd);
+    if (window_channel_) {
+      window_channel_->InvokeMethod(
+          "trayAction", std::make_unique<flutter::EncodableValue>("openMain"));
+    }
+    return 0;
   }
 
   switch (message) {

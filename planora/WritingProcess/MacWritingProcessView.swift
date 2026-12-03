@@ -81,6 +81,8 @@ struct MacWritingProcessView: View {
     @State private var previewFrameID: UUID?
     @State private var isShowingVideoExport = false
     @State private var isShowingStoryboardExport = false
+    @State private var frameToDelete: WritingFrame?
+    @State private var isConfirmingDeleteExcluded = false
 
     private let gridColumns = [
         GridItem(.adaptive(minimum: 205, maximum: 260), spacing: 14, alignment: .top)
@@ -163,6 +165,45 @@ struct MacWritingProcessView: View {
             Text(t(
                 "This will permanently delete \"\(project.title)\" and all \(project.frames.count) captured screenshots.",
                 "将永久删除「\(project.title)」及其全部 \(project.frames.count) 张写作截图。"
+            ))
+        }
+        .alert(
+            t("Delete Screenshot?", "确认删除截图？"),
+            isPresented: Binding(
+                get: { frameToDelete != nil },
+                set: { if !$0 { frameToDelete = nil } }
+            ),
+            presenting: frameToDelete
+        ) { frame in
+            Button(t("Delete", "删除"), role: .destructive) {
+                if let projectID = controller.activeProject?.id {
+                    controller.deleteFrame(projectID: projectID, frameID: frame.id)
+                }
+                frameToDelete = nil
+            }
+            Button(t("Cancel", "取消"), role: .cancel) {
+                frameToDelete = nil
+            }
+        } message: { _ in
+            Text(t(
+                "The image file will be permanently removed, but its timestamp will remain recorded in the exported Storyboard audit trail.",
+                "删除后图片文件将从本地移除，但该截图的拍摄时间点仍会被保留并记录在导出的 Storyboard 审计说明中。"
+            ))
+        }
+        .alert(
+            t("Delete All Excluded Screenshots?", "删除全部未选截图？"),
+            isPresented: $isConfirmingDeleteExcluded
+        ) {
+            Button(t("Delete Excluded", "确认删除"), role: .destructive) {
+                if let projectID = controller.activeProject?.id {
+                    _ = controller.deleteExcludedFrames(projectID: projectID)
+                }
+            }
+            Button(t("Cancel", "取消"), role: .cancel) {}
+        } message: {
+            Text(t(
+                "Excluded image files will be permanently removed, but their timestamps will remain recorded in the exported Storyboard audit trail.",
+                "删除后这些未选图片文件将从本地移除，但它们的拍摄时间点仍会被保留并记录在导出的 Storyboard 审计说明中。"
             ))
         }
     }
@@ -301,7 +342,7 @@ struct MacWritingProcessView: View {
                                         controller.toggleFrameIncluded(projectID: project.id, frameID: frame.id)
                                     },
                                     onDelete: {
-                                        controller.deleteFrame(projectID: project.id, frameID: frame.id)
+                                        frameToDelete = frame
                                     }
                                 )
                             }
@@ -559,7 +600,7 @@ struct MacWritingProcessView: View {
 
             if excludedCount > 0 {
                 Button(t("Delete Excluded (\(excludedCount))", "删除未选 (\(excludedCount))")) {
-                    controller.deleteExcludedFrames(projectID: project.id)
+                    isConfirmingDeleteExcluded = true
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.red)
@@ -651,7 +692,7 @@ private struct WritingFrameCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                Rectangle()
                     .fill(Color.black.opacity(0.08))
                     .aspectRatio(16.0 / 10.0, contentMode: .fit)
                     .overlay {
@@ -659,15 +700,14 @@ private struct WritingFrameCard: View {
                             Image(nsImage: thumbnail)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         } else {
                             ProgressView().controlSize(.small)
                         }
                     }
-                    .opacity(frame.isIncluded ? 1.0 : 0.48)
+                    .opacity(frame.isIncluded ? 1.0 : 0.45)
                     .onTapGesture(perform: onOpenPreview)
 
-                HStack {
+                HStack(spacing: 6) {
                     Text(String(format: "#%02d", sequenceNumber))
                         .font(.caption2.monospacedDigit().weight(.bold))
                         .foregroundStyle(.white)
@@ -675,13 +715,36 @@ private struct WritingFrameCard: View {
                         .padding(.vertical, 3)
                         .background(Color.black.opacity(0.68), in: Capsule())
 
+                    if !frame.isIncluded {
+                        Text(WritingProcessController.localized("Excluded", "未选"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.black.opacity(0.72), in: Capsule())
+                    }
+
                     Spacer()
 
                     Button(action: onToggleInclude) {
-                        Image(systemName: frame.isIncluded ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(frame.isIncluded ? Color.accentColor : Color.white.opacity(0.9))
-                            .background(Circle().fill(Color.black.opacity(0.42)))
+                        ZStack {
+                            if frame.isIncluded {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                Circle()
+                                    .strokeBorder(Color.white, lineWidth: 1.5)
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                            } else {
+                                Circle()
+                                    .fill(Color.black.opacity(0.45))
+                                Circle()
+                                    .strokeBorder(Color.white.opacity(0.95), lineWidth: 2)
+                            }
+                        }
+                        .frame(width: 22, height: 22)
+                        .shadow(color: Color.black.opacity(0.28), radius: 2, y: 1)
                     }
                     .buttonStyle(.plain)
                 }
@@ -695,6 +758,13 @@ private struct WritingFrameCard: View {
                 Text("\(frame.width)×\(frame.height)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+                .help(WritingProcessController.localized("Delete Frame", "删除此截图"))
             }
 
             if !frame.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -739,6 +809,7 @@ private struct WritingFrameLightboxSheet: View {
 
     @State private var fullImage: NSImage?
     @State private var noteDraft: String = ""
+    @State private var isConfirmingDelete = false
 
     private var frames: [WritingFrame] { project.sortedFrames }
     private var currentIndex: Int? { frames.firstIndex { $0.id == selectedFrameID } }
@@ -778,7 +849,7 @@ private struct WritingFrameLightboxSheet: View {
                     .buttonStyle(.borderedProminent)
                 }
 
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                Rectangle()
                     .fill(Color.black.opacity(0.9))
                     .overlay {
                         if let fullImage {
@@ -807,18 +878,35 @@ private struct WritingFrameLightboxSheet: View {
                     .buttonStyle(.bordered)
 
                     Button(WritingProcessController.localized("Delete", "删除"), role: .destructive) {
-                        let nextID: UUID? = index + 1 < frames.count
-                            ? frames[index + 1].id
-                            : (index > 0 ? frames[index - 1].id : nil)
-                        onDelete(frame.id)
-                        selectedFrameID = nextID
+                        isConfirmingDelete = true
                     }
                     .buttonStyle(.bordered)
+                    .tint(.red)
                 }
             }
         }
         .padding(18)
         .frame(minWidth: 820, minHeight: 580)
+        .alert(
+            WritingProcessController.localized("Delete Screenshot?", "确认删除截图？"),
+            isPresented: $isConfirmingDelete
+        ) {
+            Button(WritingProcessController.localized("Delete", "删除"), role: .destructive) {
+                if let frame = currentFrame, let index = currentIndex {
+                    let nextID: UUID? = index + 1 < frames.count
+                        ? frames[index + 1].id
+                        : (index > 0 ? frames[index - 1].id : nil)
+                    onDelete(frame.id)
+                    selectedFrameID = nextID
+                }
+            }
+            Button(WritingProcessController.localized("Cancel", "取消"), role: .cancel) {}
+        } message: {
+            Text(WritingProcessController.localized(
+                "The image file will be permanently removed, but its timestamp will remain recorded in the exported Storyboard audit trail.",
+                "删除后图片文件将从本地移除，但该截图的拍摄时间点仍会被保留并记录在导出的 Storyboard 审计说明中。"
+            ))
+        }
         .onAppear {
             noteDraft = currentFrame?.note ?? ""
         }
@@ -1092,11 +1180,20 @@ private struct WritingStoryboardExportSheet: View {
 
             let pages = max(1, Int(ceil(Double(selectedFrames.count) / Double(options.layout.framesPerPage))))
             Text(WritingProcessController.localized(
-                "\(selectedFrames.count) selected screenshots across \(pages) page(s) with timestamps, project header, and notes.",
-                "共 \(selectedFrames.count) 张已选截图，将排成 \(pages) 页，包含项目标题、时间范围、累计时长、逐帧时间戳与备注。"
+                "\(selectedFrames.count) selected screenshots across \(pages) portrait A4 page(s) with timestamps, project header, and notes.",
+                "共 \(selectedFrames.count) 张已选截图，将排成 \(pages) 页 A4 竖版页面，包含项目标题、时间范围、累计时长、逐帧时间戳与备注。"
             ))
             .font(.caption)
             .foregroundStyle(.secondary)
+
+            if selectedFrames.count < project.totalCapturedCount {
+                Text(WritingProcessController.localized(
+                    "Note: Selected \(selectedFrames.count) of \(project.totalCapturedCount) captured frames. Unselected and deleted timestamps will be clearly listed in the Storyboard audit section.",
+                    "提示：当前已选 \(selectedFrames.count) / 共采集 \(project.totalCapturedCount) 张。未选与已删除截图的时间点将在 Storyboard 顶部审计说明中明确标注。"
+                ))
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
 
             if isExporting {
                 ProgressView(value: progress)

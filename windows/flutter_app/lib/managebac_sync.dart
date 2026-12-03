@@ -2278,65 +2278,183 @@ if (path.startsWith('/student/notifications')) {
 }
 
 if (path.startsWith('/student/timetables')) {
-  const table = Array.from(document.querySelectorAll('table')).find(item => /\bPeriod\b/i.test(item.innerText));
+  let attendancePeriod = null;
+  const findTable = () => Array.from(document.querySelectorAll('table')).find(item => /\bPeriod\b/i.test(item.innerText) && /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/i.test(item.innerText));
+  if (!findTable()) {
+    await new Promise(resolve => {
+      const started = Date.now();
+      const timer = setInterval(() => {
+        if (findTable() || Date.now() - started > 8000) { clearInterval(timer); resolve(); }
+      }, 200);
+    });
+  }
+  const table = findTable();
   if (table) {
-    const rows = Array.from(table.querySelectorAll('tr'));
+    const rows = Array.from(table.querySelectorAll('tr') || []);
+    const headerCells = Array.from(rows[0]?.querySelectorAll('th,td') || []);
+    const rangeText = normalize(document.querySelector('input[aria-label*=date i],input[value*=" - "]')?.value || document.querySelector('input[value*=" - "]')?.value);
+    const fallbackYear = Number(rangeText.match(/\b(20\d{2})\b/)?.[1] || new Date().getFullYear());
+    const headers = headerCells.slice(1).map((cell, index) => {
+      const raw = normalize(cell.textContent);
+      const match = raw.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})/i);
+      if (match) return `${match[1]} ${match[2]}, ${fallbackYear}`;
+      const start = rangeText.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(20\d{2})/i);
+      if (!start) return null;
+      const date = new Date(`${start[1]} ${start[2]}, ${start[3]}`);
+      date.setDate(date.getDate() + index);
+      return date.toISOString().slice(0, 10);
+    });
     const timePattern = /(\d{1,2}:\d{2}\s*(?:AM|PM))\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))/i;
+    if (headers.length >= 5 && headers.every(Boolean)) {
+      const start = new Date(`${headers[0]} 00:00:00`);
+      if (!Number.isNaN(start.valueOf()) && start.getDay() === 1) {
+        const end = new Date(start);
+        end.setDate(end.getDate() + 7);
+        attendancePeriod = { periodStart: start.toISOString(), periodEnd: end.toISOString() };
+      }
+    }
+    const attendanceForCell = cell => {
+      const containers = [cell, ...cell.querySelectorAll('div,a,section')].filter(node =>
+        timePattern.test(normalize(node.textContent)) && node.getBoundingClientRect().height > 30);
+      const statusPattern = /\b(present|late|absent|unrecorded|not[-_ ]recorded|tbd)\b/i;
+      for (const node of containers) {
+        const semantic = [node.getAttribute('data-attendance-status'), node.getAttribute('data-status'),
+          node.getAttribute('aria-label'), node.getAttribute('title'), node.className].join(' ');
+        const match = semantic.match(statusPattern);
+        if (match) return /recorded|tbd/i.test(match[1]) ? 'unrecorded' : match[1].toLowerCase();
+      }
+      const colorStatus = value => {
+        const colorSpace = /^color\((?:srgb|display-p3)\s/i;
+        const normalized = colorSpace.test(value) ? value.replace(colorSpace, '') : value;
+        const components = normalized?.match(/[\d.]+/g)?.map(Number);
+        if (!components || components.length < 3 || (components.length > 3 && components[3] < 0.1)) return null;
+        const scale = colorSpace.test(value) ? 255 : 1;
+        const [r, g, b] = components.map(component => component * scale);
+        const spread = Math.max(r, g, b) - Math.min(r, g, b);
+        if (spread < 4) return null;
+        if (g > r + 3 && g > b + 3) return 'present';
+        if (r > b + 10 && g > b + 5 && Math.abs(r - g) < spread * 0.85) return 'late';
+        if (r > g + 4 && r > b + 4 && Math.abs(g - b) < spread * 0.65) return 'absent';
+        return null;
+      };
+      for (const node of containers.reverse()) {
+        const style = getComputedStyle(node);
+        const status = colorStatus(style.backgroundColor) || colorStatus(style.borderTopColor);
+        if (status) return status;
+      }
+      return 'unrecorded';
+    };
+    const normalizedCourseName = value => normalize(value)
+      .replace(/^HS\s+/i, '')
+      .replace(/\s*\(Grade\s+\d+\)\s*$/i, '')
+      .trim();
+    const toISO = (day, time) => {
+      if (!day || !time) return null;
+      const parsed = new Date(`${day} ${time}`);
+      return Number.isNaN(parsed.valueOf()) ? null : parsed.toISOString();
+    };
+    const seen = new Set();
     for (const row of rows.slice(1)) {
       const cells = Array.from(row.querySelectorAll('th,td'));
-      for (let i = 1; i < cells.length; i++) {
-        const text = normalize(cells[i].textContent);
-        const tm = text.match(timePattern);
-        if (!tm) continue;
-        const title = normalize(text.replace(timePattern, ''));
-        if (title) {
-          schedule.push({
-            title,
-            startDateText: tm[1],
-            endDateText: tm[2],
-            note: text
-          });
-        }
+      const period = normalize(cells[0]?.textContent);
+      if (!/^\d+$/.test(period)) continue;
+      for (let index = 1; index < cells.length && index <= headers.length; index += 1) {
+        const cell = cells[index];
+        const cellText = normalize(cell?.textContent);
+        const timeMatch = cellText.match(timePattern);
+        if (!timeMatch) continue;
+        let details = normalize(cellText.replace(timePattern, ''));
+        const course = courses
+          .map(item => ({ ...item, shortName: normalizedCourseName(item.name) }))
+          .filter(item => item.shortName && details.toLowerCase().includes(item.shortName.toLowerCase()))
+          .sort((a, b) => b.shortName.length - a.shortName.length)[0];
+        const title = course?.shortName || normalize(details.replace(/\bGrade\s+\d+\b/i, '').replace(/^\d+\s+/, ''));
+        const teachers = Array.from(new Set((course?.teacherNames || []).filter(name => details.toLowerCase().includes(normalize(name).toLowerCase()))));
+        if (course) details = normalize(details.replace(new RegExp(course.shortName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ''));
+        for (const teacher of teachers) details = normalize(details.replace(new RegExp(teacher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ''));
+        details = normalize(details.replace(/\bGrade\s+\d+\b/i, '').replace(/^\d+\s+/, ''));
+        const startDateText = toISO(headers[index - 1], timeMatch[1]);
+        const endDateText = toISO(headers[index - 1], timeMatch[2]);
+        if (!startDateText || !endDateText || !title) continue;
+        const remoteIdentifier = [headers[index - 1], period, course?.remoteIdentifier || title, timeMatch[1]].join('|');
+        if (seen.has(remoteIdentifier)) continue;
+        seen.add(remoteIdentifier);
+        schedule.push({
+          remoteIdentifier,
+          title,
+          courseIdentifier: course?.remoteIdentifier || null,
+          startDateText,
+          endDateText,
+          location: details || null,
+          teacherNames: teachers,
+          attendanceStatus: attendanceForCell(cell),
+          detailURL: null
+        });
       }
     }
   }
-  const parseAttendanceFromDoc = doc => {
-    const bodyText = normalize((doc.querySelector('main, #main-content') || doc.body)?.textContent);
-    if (!bodyText) return null;
-    const rateMatch = bodyText.match(/(?:attendance|出勤率?)\D{0,24}(\d{1,3}(?:\.\d+)?)\s*%/i);
-    const presentMatch = bodyText.match(/(?:present|出勤)\D{0,16}(\d+)/i);
-    const absentMatch = bodyText.match(/(?:absent|缺勤)\D{0,16}(\d+)/i);
-    const lateMatch = bodyText.match(/(?:late|tardy|迟到)\D{0,16}(\d+)/i);
-    const excusedMatch = bodyText.match(/(?:excused|请假)\D{0,16}(\d+)/i);
-    if (!rateMatch && !presentMatch && !absentMatch && !lateMatch) return null;
-    const parts = [];
-    if (rateMatch) parts.push(`Attendance ${rateMatch[1]}%`);
-    if (presentMatch) parts.push(`Present ${presentMatch[1]}`);
-    if (absentMatch) parts.push(`Absent ${absentMatch[1]}`);
-    if (lateMatch) parts.push(`Late ${lateMatch[1]}`);
-    if (excusedMatch) parts.push(`Excused ${excusedMatch[1]}`);
-    return {
-      title: 'Attendance Overview',
-      summary: parts.join(' · '),
-      periodText: normalize(doc.querySelector('[class*=attendance] h2, [class*=attendance] h3, .page-header, h1')?.textContent) || 'Current Term',
-      attendanceRate: rateMatch ? Number(rateMatch[1]) : null,
-      presentCount: presentMatch ? Number(presentMatch[1]) : null,
-      absentCount: absentMatch ? Number(absentMatch[1]) : null,
-      lateCount: lateMatch ? Number(lateMatch[1]) : null,
-      excusedCount: excusedMatch ? Number(excusedMatch[1]) : null
-    };
-  };
-  attendanceOverview = parseAttendanceFromDoc(document);
+
+  // Primary Mac-parity extraction: Weekly Class Attendance panel on /student/timetables
+  const attTitle = 'Weekly Class Attendance';
+  const findAttHeading = () => Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,strong,p,span,div'))
+    .find(node => normalize(node.textContent) === attTitle && node.getBoundingClientRect().height > 0);
+  if (!findAttHeading()) {
+    const toggle = Array.from(document.querySelectorAll('button,[role="button"]')).find(node =>
+      /^(details)(\s+details)?$/i.test(normalize(node.getAttribute('aria-label') || node.textContent)));
+    if (toggle) {
+      toggle.click();
+      await new Promise(resolve => {
+        const started = Date.now();
+        const timer = setInterval(() => {
+          if (findAttHeading() || Date.now() - started > 3000) { clearInterval(timer); resolve(); }
+        }, 100);
+      });
+    }
+  }
+  const heading = findAttHeading();
+  if (heading) {
+    let node = heading;
+    for (let depth = 0; depth < 5 && node; depth += 1, node = node.parentElement) {
+      const text = normalize(node.innerText || node.textContent);
+      const tail = text.slice(text.indexOf(attTitle) + attTitle.length, text.indexOf(attTitle) + attTitle.length + 260);
+      const matches = Array.from(tail.matchAll(/(\d+)\s*(Present|Late|Absent|Unrecorded|Not Recorded|TBD)\b/gi));
+      if (!matches.length) continue;
+      attendanceOverview = { present: 0, late: 0, absent: 0, unrecorded: 0, ...(attendancePeriod || {}) };
+      for (const match of matches) {
+        const status = /tbd|recorded/i.test(match[2]) ? 'unrecorded' : match[2].toLowerCase();
+        attendanceOverview[status] += Number(match[1]);
+      }
+      break;
+    }
+  }
+
+  // Fallback: fetch /student/attendance if timetable did not expose Weekly Class Attendance
   if (!attendanceOverview) {
     try {
       const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), 3500);
+      const t = setTimeout(() => controller.abort(), 4000);
       const res = await fetch('/student/attendance', { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'text/html' } });
       clearTimeout(t);
       if (res.ok) {
         const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
         if (!doc.querySelector('input[type="password"]')) {
-          attendanceOverview = parseAttendanceFromDoc(doc);
+          const bodyText = normalize((doc.querySelector('main, #main-content') || doc.body)?.textContent);
+          if (bodyText) {
+            const counts = { present: 0, late: 0, absent: 0, unrecorded: 0 };
+            for (const m of bodyText.matchAll(/(\d+)\s*(Present|Late|Absent|Unrecorded|Not Recorded)\b/gi)) {
+              const s = /recorded/i.test(m[2]) ? 'unrecorded' : m[2].toLowerCase();
+              counts[s] = Math.max(counts[s], Number(m[1]));
+            }
+            const rateMatch = bodyText.match(/(?:attendance|出勤率?)\D{0,24}(\d{1,3}(?:\.\d+)?)\s*%/i);
+            const total = counts.present + counts.late + counts.absent + counts.unrecorded;
+            if (total > 0 || rateMatch) {
+              attendanceOverview = {
+                ...counts,
+                ...(attendancePeriod || {}),
+                attendanceRate: rateMatch ? Number(rateMatch[1]) : null
+              };
+            }
+          }
         }
       }
     } catch (_) {}

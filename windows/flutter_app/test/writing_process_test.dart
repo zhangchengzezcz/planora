@@ -123,10 +123,13 @@ void main() {
     final ascii = latin1.decode(pdfBytes, allowInvalid: true);
     expect(ascii.startsWith('%PDF-1.4'), isTrue);
     expect(ascii.contains('/Count 2'), isTrue);
+    expect(ascii.contains('/MediaBox [0 0 595 842]'), isTrue);
     expect(ascii.contains('/Filter /FlateDecode'), isTrue);
     expect(ascii.contains('/Filter /DCTDecode'), isTrue);
     expect(ascii.contains('xref'), isTrue);
     expect(ascii.trimRight().endsWith('%%EOF'), isTrue);
+    expect(WritingStoryboardLayout.grid2x3.columns, 2);
+    expect(WritingStoryboardLayout.grid2x3.rows, 3);
   });
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
@@ -196,4 +199,60 @@ void main() {
       },
     );
   }
+
+  test('deleting frames preserves deletedTimestamps audit trail and totalCapturedCount', () async {
+    final tmp = await Directory.systemTemp.createTemp('planora_wp_audit_');
+    addTearDown(() => tmp.delete(recursive: true));
+    final controller = WritingProcessController(tmp);
+    addTearDown(controller.dispose);
+
+    final base = DateTime(2026, 12, 3, 20, 0);
+    final p = WritingProject(
+      id: 'proj-audit',
+      title: 'EE Audit',
+      createdAt: base,
+      updatedAt: base,
+      intervalSeconds: 60,
+      frames: [
+        WritingFrame(
+          id: 'f1',
+          fileName: 'f1.jpg',
+          capturedAt: base,
+          width: 1920,
+          height: 1080,
+          byteSize: 1000,
+          isIncluded: true,
+        ),
+        WritingFrame(
+          id: 'f2',
+          fileName: 'f2.jpg',
+          capturedAt: base.add(const Duration(minutes: 1)),
+          width: 1920,
+          height: 1080,
+          byteSize: 1000,
+          isIncluded: false,
+        ),
+        WritingFrame(
+          id: 'f3',
+          fileName: 'f3.jpg',
+          capturedAt: base.add(const Duration(minutes: 2)),
+          width: 1920,
+          height: 1080,
+          byteSize: 1000,
+          isIncluded: true,
+        ),
+      ],
+    );
+    await controller.store.saveProject(p);
+    await controller.initialize();
+    expect(controller.projects.single.totalCapturedCount, 3);
+    expect(controller.projects.single.excludedTimestamps.length, 1);
+
+    await controller.deleteFrame('proj-audit', 'f2');
+    final reloaded = await controller.store.loadProjects();
+    expect(reloaded.single.frames.length, 2);
+    expect(reloaded.single.deletedTimestamps.length, 1);
+    expect(reloaded.single.deletedTimestamps.single, base.add(const Duration(minutes: 1)));
+    expect(reloaded.single.totalCapturedCount, 3);
+  });
 }

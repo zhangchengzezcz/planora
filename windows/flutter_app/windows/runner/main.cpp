@@ -24,10 +24,20 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   WorkspaceLock lock;
   if (!lock.opened()) {
-    MessageBoxW(nullptr, L"Close the other Planora window first.\n"
-                         L"\u8BF7\u5148\u5173\u95ED\u53E6\u4E00\u4E2A Planora \u7A97\u53E3\u3002",
-                L"Planora", MB_OK | MB_ICONINFORMATION);
-    return EXIT_FAILURE;
+    const UINT activate_msg =
+        RegisterWindowMessageW(L"Planora.Native.Desktop.Activate");
+    HWND existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Planora");
+    if (existing) {
+      DWORD pid = 0;
+      GetWindowThreadProcessId(existing, &pid);
+      if (pid != 0) {
+        AllowSetForegroundWindow(pid);
+      }
+      PostMessageW(existing, activate_msg, 0, 0);
+    } else {
+      PostMessageW(HWND_BROADCAST, activate_msg, 0, 0);
+    }
+    return EXIT_SUCCESS;
   }
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.

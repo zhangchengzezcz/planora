@@ -127,32 +127,34 @@ enum WritingProcessExporter {
         for (index, frame) in orderedFrames.enumerated() {
             try Task.checkCancellation()
 
-            let image: CGImage
-            if index == 0 {
-                image = firstImage
-            } else {
-                let url = storage.frameURL(projectID: project.id, fileName: frame.fileName)
-                guard let loaded = loadCGImage(at: url) else {
-                    throw WritingProcessExportError.unreadableFrame(frame.fileName)
-                }
-                image = loaded
-            }
-
             while !input.isReadyForMoreMediaData {
                 try Task.checkCancellation()
                 try await Task.sleep(for: .milliseconds(5))
             }
 
-            let caption = "\(project.title) · \(dateFormatter.string(from: frame.capturedAt)) · #\(index + 1)/\(orderedFrames.count)"
-            let pixelBuffer = try renderPixelBuffer(
-                pool: adaptor.pixelBufferPool,
-                width: width,
-                height: height,
-                image: image,
-                watermarkText: options.showTimestampWatermark ? caption : nil
-            )
+            let (pixelBuffer, tick) = try autoreleasepool { () -> (CVPixelBuffer, Int64) in
+                let image: CGImage
+                if index == 0 {
+                    image = firstImage
+                } else {
+                    let url = storage.frameURL(projectID: project.id, fileName: frame.fileName)
+                    guard let loaded = loadCGImage(at: url) else {
+                        throw WritingProcessExportError.unreadableFrame(frame.fileName)
+                    }
+                    image = loaded
+                }
 
-            let tick = Int64(index) * frameTicks
+                let caption = "\(project.title) · \(dateFormatter.string(from: frame.capturedAt)) · #\(index + 1)/\(orderedFrames.count)"
+                let buffer = try renderPixelBuffer(
+                    pool: adaptor.pixelBufferPool,
+                    width: width,
+                    height: height,
+                    image: image,
+                    watermarkText: options.showTimestampWatermark ? caption : nil
+                )
+                return (buffer, Int64(index) * frameTicks)
+            }
+
             let pts = CMTime(value: tick, timescale: timescale)
             guard adaptor.append(pixelBuffer, withPresentationTime: pts) else {
                 writer.cancelWriting()
@@ -328,8 +330,9 @@ enum WritingProcessExporter {
 
         let perPage = max(1, options.layout.framesPerPage)
         let pageCount = Int(ceil(Double(orderedFrames.count) / Double(perPage)))
-        let pageWidth: CGFloat = 842
-        let pageHeight: CGFloat = 595
+        // Portrait A4 (595 x 842 pt)
+        let pageWidth: CGFloat = 595
+        let pageHeight: CGFloat = 842
 
         let dateFormatter = DateFormatter()
         dateFormatter.locale = Locale(identifier: "en_US_POSIX")
@@ -349,26 +352,28 @@ enum WritingProcessExporter {
 
             for pageIndex in 0..<pageCount {
                 try Task.checkCancellation()
-                let start = pageIndex * perPage
-                let end = min(orderedFrames.count, start + perPage)
-                let slice = Array(orderedFrames[start..<end])
+                autoreleasepool {
+                    let start = pageIndex * perPage
+                    let end = min(orderedFrames.count, start + perPage)
+                    let slice = Array(orderedFrames[start..<end])
 
-                pdfContext.beginPDFPage(nil)
-                drawStoryboardPage(
-                    in: pdfContext,
-                    pageWidth: pageWidth,
-                    pageHeight: pageHeight,
-                    project: project,
-                    allFrames: orderedFrames,
-                    pageFrames: slice,
-                    startNumber: start + 1,
-                    pageIndex: pageIndex,
-                    pageCount: pageCount,
-                    options: options,
-                    storage: storage,
-                    dateFormatter: dateFormatter
-                )
-                pdfContext.endPDFPage()
+                    pdfContext.beginPDFPage(nil)
+                    drawStoryboardPage(
+                        in: pdfContext,
+                        pageWidth: pageWidth,
+                        pageHeight: pageHeight,
+                        project: project,
+                        allFrames: orderedFrames,
+                        pageFrames: slice,
+                        startNumber: start + 1,
+                        pageIndex: pageIndex,
+                        pageCount: pageCount,
+                        options: options,
+                        storage: storage,
+                        dateFormatter: dateFormatter
+                    )
+                    pdfContext.endPDFPage()
+                }
                 onProgress(Double(pageIndex + 1) / Double(pageCount))
             }
             pdfContext.closePDF()
@@ -405,29 +410,31 @@ enum WritingProcessExporter {
 
                 for pageIndex in 0..<pageCount {
                     try Task.checkCancellation()
-                    let start = pageIndex * perPage
-                    let end = min(orderedFrames.count, start + perPage)
-                    let slice = Array(orderedFrames[start..<end])
+                    autoreleasepool {
+                        let start = pageIndex * perPage
+                        let end = min(orderedFrames.count, start + perPage)
+                        let slice = Array(orderedFrames[start..<end])
 
-                    ctx.saveGState()
-                    let yOffset = CGFloat(pageCount - 1 - pageIndex) * CGFloat(singleH)
-                    ctx.translateBy(x: 0, y: yOffset)
-                    ctx.scaleBy(x: scale, y: scale)
-                    drawStoryboardPage(
-                        in: ctx,
-                        pageWidth: pageWidth,
-                        pageHeight: pageHeight,
-                        project: project,
-                        allFrames: orderedFrames,
-                        pageFrames: slice,
-                        startNumber: start + 1,
-                        pageIndex: pageIndex,
-                        pageCount: pageCount,
-                        options: options,
-                        storage: storage,
-                        dateFormatter: dateFormatter
-                    )
-                    ctx.restoreGState()
+                        ctx.saveGState()
+                        let yOffset = CGFloat(pageCount - 1 - pageIndex) * CGFloat(singleH)
+                        ctx.translateBy(x: 0, y: yOffset)
+                        ctx.scaleBy(x: scale, y: scale)
+                        drawStoryboardPage(
+                            in: ctx,
+                            pageWidth: pageWidth,
+                            pageHeight: pageHeight,
+                            project: project,
+                            allFrames: orderedFrames,
+                            pageFrames: slice,
+                            startNumber: start + 1,
+                            pageIndex: pageIndex,
+                            pageCount: pageCount,
+                            options: options,
+                            storage: storage,
+                            dateFormatter: dateFormatter
+                        )
+                        ctx.restoreGState()
+                    }
                     onProgress(Double(pageIndex + 1) / Double(pageCount))
                 }
 
@@ -456,53 +463,61 @@ enum WritingProcessExporter {
                 var totalSize: Int64 = 0
                 for pageIndex in 0..<pageCount {
                     try Task.checkCancellation()
-                    let targetURL = pageIndex == 0
-                        ? outputURL
-                        : URL(fileURLWithPath: "\(baseURL.path)-page\(pageIndex + 1).png")
-                    guard let ctx = CGContext(
-                        data: nil,
-                        width: singleW,
-                        height: singleH,
-                        bitsPerComponent: 8,
-                        bytesPerRow: singleW * 4,
-                        space: CGColorSpaceCreateDeviceRGB(),
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                    ) else {
-                        throw WritingProcessExportError.storyboardFailed("Unable to allocate PNG page buffer.")
-                    }
+                    var pageURL: URL?
+                    var pageBytes: Int64 = 0
+                    try autoreleasepool {
+                        let targetURL = pageIndex == 0
+                            ? outputURL
+                            : URL(fileURLWithPath: "\(baseURL.path)-page\(pageIndex + 1).png")
+                        guard let ctx = CGContext(
+                            data: nil,
+                            width: singleW,
+                            height: singleH,
+                            bitsPerComponent: 8,
+                            bytesPerRow: singleW * 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                        ) else {
+                            throw WritingProcessExportError.storyboardFailed("Unable to allocate PNG page buffer.")
+                        }
 
-                    ctx.saveGState()
-                    ctx.scaleBy(x: scale, y: scale)
-                    let start = pageIndex * perPage
-                    let end = min(orderedFrames.count, start + perPage)
-                    let slice = Array(orderedFrames[start..<end])
-                    drawStoryboardPage(
-                        in: ctx,
-                        pageWidth: pageWidth,
-                        pageHeight: pageHeight,
-                        project: project,
-                        allFrames: orderedFrames,
-                        pageFrames: slice,
-                        startNumber: start + 1,
-                        pageIndex: pageIndex,
-                        pageCount: pageCount,
-                        options: options,
-                        storage: storage,
-                        dateFormatter: dateFormatter
-                    )
-                    ctx.restoreGState()
+                        ctx.saveGState()
+                        ctx.scaleBy(x: scale, y: scale)
+                        let start = pageIndex * perPage
+                        let end = min(orderedFrames.count, start + perPage)
+                        let slice = Array(orderedFrames[start..<end])
+                        drawStoryboardPage(
+                            in: ctx,
+                            pageWidth: pageWidth,
+                            pageHeight: pageHeight,
+                            project: project,
+                            allFrames: orderedFrames,
+                            pageFrames: slice,
+                            startNumber: start + 1,
+                            pageIndex: pageIndex,
+                            pageCount: pageCount,
+                            options: options,
+                            storage: storage,
+                            dateFormatter: dateFormatter
+                        )
+                        ctx.restoreGState()
 
-                    guard let cgOut = ctx.makeImage(),
-                          let dest = CGImageDestinationCreateWithURL(targetURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-                        throw WritingProcessExportError.storyboardFailed("Unable to write PNG page.")
+                        guard let cgOut = ctx.makeImage(),
+                              let dest = CGImageDestinationCreateWithURL(targetURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                            throw WritingProcessExportError.storyboardFailed("Unable to write PNG page.")
+                        }
+                        CGImageDestinationAddImage(dest, cgOut, nil)
+                        guard CGImageDestinationFinalize(dest) else {
+                            throw WritingProcessExportError.storyboardFailed("PNG finalization failed.")
+                        }
+                        pageURL = targetURL
+                        let attrs = try? FileManager.default.attributesOfItem(atPath: targetURL.path)
+                        pageBytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
                     }
-                    CGImageDestinationAddImage(dest, cgOut, nil)
-                    guard CGImageDestinationFinalize(dest) else {
-                        throw WritingProcessExportError.storyboardFailed("PNG finalization failed.")
+                    if let pageURL {
+                        urls.append(pageURL)
+                        totalSize += pageBytes
                     }
-                    urls.append(targetURL)
-                    let attrs = try? FileManager.default.attributesOfItem(atPath: targetURL.path)
-                    totalSize += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
                     onProgress(Double(pageIndex + 1) / Double(pageCount))
                 }
                 return WritingStoryboardExportResult(
@@ -539,33 +554,41 @@ enum WritingProcessExporter {
         let layout = options.layout
         let isChinese = options.language == .chinese
         let pureBlack = NSColor(calibratedRed: 0, green: 0, blue: 0, alpha: 1.0)
-        let marginX: CGFloat = 22
-        let footerH: CGFloat = 22
-        var gridTop: CGFloat = 16
+        let marginX: CGFloat = 24
+        let usableHeaderW = pageWidth - marginX * 2
+        let footerH: CGFloat = 24
+        var gridTop: CGFloat = 20
 
         if pageIndex == 0 {
-            var cursorY: CGFloat = 14
-            let titleRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: pageWidth - marginX * 2, height: 22, pageHeight: pageHeight)
+            var cursorY: CGFloat = 20
+            let titleFont = NSFont.systemFont(ofSize: 16, weight: .bold)
+            let titleH = ceil(measureTextHeight(project.title, width: usableHeaderW, font: titleFont))
+            let titleRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: titleH + 2, pageHeight: pageHeight)
             drawText(
                 project.title,
                 in: ctx,
                 rect: titleRect,
-                font: .systemFont(ofSize: 16, weight: .bold),
-                color: pureBlack
+                font: titleFont,
+                color: pureBlack,
+                lineBreakMode: .byWordWrapping
             )
-            cursorY += 20
+            cursorY += titleH + 4
 
             if let taskTitle = project.linkedTaskTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
                !taskTitle.isEmpty {
-                let taskRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: pageWidth - marginX * 2, height: 15, pageHeight: pageHeight)
+                let taskText = isChinese ? "关联任务：\(taskTitle)" : "Linked task: \(taskTitle)"
+                let taskFont = NSFont.systemFont(ofSize: 10, weight: .regular)
+                let taskH = ceil(measureTextHeight(taskText, width: usableHeaderW, font: taskFont))
+                let taskRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: taskH + 2, pageHeight: pageHeight)
                 drawText(
-                    isChinese ? "关联任务：\(taskTitle)" : "Linked task: \(taskTitle)",
+                    taskText,
                     in: ctx,
                     rect: taskRect,
-                    font: .systemFont(ofSize: 10, weight: .regular),
-                    color: pureBlack
+                    font: taskFont,
+                    color: pureBlack,
+                    lineBreakMode: .byWordWrapping
                 )
-                cursorY += 15
+                cursorY += taskH + 3
             }
 
             let rangeFormatter = DateFormatter()
@@ -599,11 +622,6 @@ enum WritingProcessExporter {
                 isChinese ? "总时长：\(durationText)" : "Total time: \(durationText)",
                 isChinese ? "采集频率：\(speedLabel)" : "Record speed: \(speedLabel)",
             ]
-            if allFrames.count < project.frames.count {
-                metaParts.append(isChinese
-                    ? "已选：\(allFrames.count) / \(project.frames.count)"
-                    : "Selected: \(allFrames.count) / \(project.frames.count)")
-            }
             if breaks.count > 0 {
                 let breakDuration = formatDuration(breaks.totalBreakSeconds, isChinese: isChinese)
                 metaParts.append(isChinese
@@ -611,20 +629,99 @@ enum WritingProcessExporter {
                     : "Breaks: \(breaks.count) (\(breakDuration))")
             }
 
-            let metaRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: pageWidth - marginX * 2, height: 15, pageHeight: pageHeight)
+            let metaText = metaParts.joined(separator: "    ")
+            let metaFont = NSFont.systemFont(ofSize: 9.5, weight: .regular)
+            let metaH = ceil(measureTextHeight(metaText, width: usableHeaderW, font: metaFont))
+            let metaRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: metaH + 2, pageHeight: pageHeight)
             drawText(
-                metaParts.joined(separator: "    "),
+                metaText,
                 in: ctx,
                 rect: metaRect,
-                font: .systemFont(ofSize: 9.5, weight: .regular),
-                color: pureBlack
+                font: metaFont,
+                color: pureBlack,
+                lineBreakMode: .byWordWrapping
             )
-            cursorY += 18
-            gridTop = cursorY + 4
+            cursorY += metaH + 6
+
+            let excludedTimestamps = project.excludedTimestamps
+            let deletedTimestamps = project.deletedTimestamps.sorted()
+            let effectiveTotal = max(
+                project.totalCapturedCount,
+                allFrames.count + excludedTimestamps.count + deletedTimestamps.count
+            )
+            let hasOmissions = allFrames.count < effectiveTotal || !excludedTimestamps.isEmpty || !deletedTimestamps.isEmpty
+            if hasOmissions {
+                cursorY += 4
+                var detailParts: [String] = []
+                if !excludedTimestamps.isEmpty {
+                    detailParts.append(isChinese ? "未选 \(excludedTimestamps.count) 张" : "\(excludedTimestamps.count) unselected")
+                }
+                if !deletedTimestamps.isEmpty {
+                    detailParts.append(isChinese ? "已删除 \(deletedTimestamps.count) 张" : "\(deletedTimestamps.count) deleted")
+                }
+                let detailSuffix = detailParts.isEmpty
+                    ? ""
+                    : (isChinese ? "（\(detailParts.joined(separator: "，"))）" : " (\(detailParts.joined(separator: ", ")))")
+                let auditSummaryText = isChinese
+                    ? "完整性说明：已选 \(allFrames.count) / \(effectiveTotal) 张\(detailSuffix)"
+                    : "Selection Audit: Selected \(allFrames.count) / \(effectiveTotal)\(detailSuffix)"
+                let auditSummaryFont = NSFont.systemFont(ofSize: 10.5, weight: .bold)
+                let auditSummaryH = ceil(measureTextHeight(auditSummaryText, width: usableHeaderW, font: auditSummaryFont))
+                let auditSummaryRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: auditSummaryH + 2, pageHeight: pageHeight)
+                drawText(
+                    auditSummaryText,
+                    in: ctx,
+                    rect: auditSummaryRect,
+                    font: auditSummaryFont,
+                    color: pureBlack,
+                    lineBreakMode: .byWordWrapping
+                )
+                cursorY += auditSummaryH + 3
+
+                let anchorDay = dayOnlyFmt.string(from: startDate)
+                let exactFmt = DateFormatter()
+                exactFmt.locale = Locale(identifier: "en_US_POSIX")
+                exactFmt.dateFormat = "HH:mm:ss"
+                let crossDayFmt = DateFormatter()
+                crossDayFmt.locale = Locale(identifier: "en_US_POSIX")
+                crossDayFmt.dateFormat = "MM-dd HH:mm"
+
+                func formatTimestampList(_ dates: [Date]) -> String {
+                    let separator = isChinese ? "、" : ", "
+                    let formatted = dates.prefix(24).map { dt in
+                        dayOnlyFmt.string(from: dt) == anchorDay
+                            ? exactFmt.string(from: dt)
+                            : crossDayFmt.string(from: dt)
+                    }.joined(separator: separator)
+                    if dates.count > 24 {
+                        let extra = dates.count - 24
+                        return formatted + (isChinese ? " 等共 \(dates.count) 处" : " (+\(extra) more)")
+                    }
+                    return formatted
+                }
+
+                let stampFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
+                if !excludedTimestamps.isEmpty {
+                    let line = (isChinese ? "未选时间点：" : "Unselected times: ") + formatTimestampList(excludedTimestamps)
+                    let h = ceil(measureTextHeight(line, width: usableHeaderW, font: stampFont))
+                    let rect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: h + 2, pageHeight: pageHeight)
+                    drawText(line, in: ctx, rect: rect, font: stampFont, color: pureBlack, lineBreakMode: .byWordWrapping)
+                    cursorY += h + 2
+                }
+                if !deletedTimestamps.isEmpty {
+                    let line = (isChinese ? "已删除时间点：" : "Deleted times: ") + formatTimestampList(deletedTimestamps)
+                    let h = ceil(measureTextHeight(line, width: usableHeaderW, font: stampFont))
+                    let rect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: h + 2, pageHeight: pageHeight)
+                    drawText(line, in: ctx, rect: rect, font: stampFont, color: pureBlack, lineBreakMode: .byWordWrapping)
+                    cursorY += h + 2
+                }
+                cursorY += 8
+            }
+            gridTop = cursorY + 6
         }
 
         let colGap: CGFloat = 12
-        let rowGap: CGFloat = 10
+        let rowGap: CGFloat = 12
         let cols = layout.columns
         let rows = layout.rows
         let usableW = pageWidth - marginX * 2 - colGap * CGFloat(cols - 1)
@@ -645,7 +742,7 @@ enum WritingProcessExporter {
             var drawX = cellTopX
             var drawnW = cellW
             var drawnH = maxImageH
-            if let image = loadCGImage(at: storage.frameURL(projectID: project.id, fileName: frame.fileName)) {
+            if let image = loadStoryboardCGImage(at: storage.frameURL(projectID: project.id, fileName: frame.fileName)) {
                 let scale = min(cellW / CGFloat(image.width), maxImageH / CGFloat(image.height))
                 drawnW = CGFloat(image.width) * scale
                 drawnH = CGFloat(image.height) * scale
@@ -669,7 +766,7 @@ enum WritingProcessExporter {
                 height: captionH,
                 pageHeight: pageHeight
             )
-            let captionFontSize: CGFloat = layout == .grid3x3 ? 8.5 : 9.5
+            let captionFontSize: CGFloat = layout == .grid3x3 ? 8.0 : 9.0
             let captionLine = noteText.isEmpty ? "\(indexLabel) · \(timeLabel)" : "\(indexLabel) · \(timeLabel)\n\(noteText)"
             drawText(
                 captionLine,
@@ -684,7 +781,7 @@ enum WritingProcessExporter {
         let pageLabel = pageCount > 1 ? "\(pageIndex + 1) / \(pageCount)" : "1"
         let footerRect = cgRect(
             topLeftX: marginX,
-            topLeftY: pageHeight - 19,
+            topLeftY: pageHeight - 20,
             width: pageWidth - marginX * 2,
             height: 14,
             pageHeight: pageHeight
@@ -697,6 +794,25 @@ enum WritingProcessExporter {
             color: pureBlack,
             alignment: .center
         )
+    }
+
+    nonisolated private static func measureTextHeight(
+        _ string: String,
+        width: CGFloat,
+        font: NSFont
+    ) -> CGFloat {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .paragraphStyle: paragraph
+        ]
+        let rect = NSAttributedString(string: string, attributes: attributes).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            context: nil
+        )
+        return max(font.pointSize + 2, ceil(rect.height))
     }
 
     nonisolated private static func cgRect(
@@ -715,11 +831,12 @@ enum WritingProcessExporter {
         rect: CGRect,
         font: NSFont,
         color: NSColor,
-        alignment: NSTextAlignment = .left
+        alignment: NSTextAlignment = .left,
+        lineBreakMode: NSLineBreakMode = .byTruncatingTail
     ) {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
-        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.lineBreakMode = lineBreakMode
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: color,
@@ -727,9 +844,12 @@ enum WritingProcessExporter {
         ]
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let options: NSString.DrawingOptions = lineBreakMode == .byWordWrapping
+            ? [.usesLineFragmentOrigin, .usesFontLeading]
+            : [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
         NSAttributedString(string: string, attributes: attributes).draw(
             with: rect,
-            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+            options: options
         )
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -737,6 +857,20 @@ enum WritingProcessExporter {
     nonisolated static func loadCGImage(at url: URL) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    nonisolated static func loadStoryboardCGImage(at url: URL, maxPixelSize: Int = 1600) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceShouldCacheImmediately: false
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary)
+            ?? CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     nonisolated private static func aspectFitRect(imageSize: CGSize, bounds: CGRect) -> CGRect {

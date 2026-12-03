@@ -287,6 +287,8 @@ final class WritingProcessController {
         guard let pIndex = projects.firstIndex(where: { $0.id == projectID }),
               let fIndex = projects[pIndex].frames.firstIndex(where: { $0.id == frameID }) else { return }
         let removed = projects[pIndex].frames.remove(at: fIndex)
+        projects[pIndex].deletedTimestamps.append(removed.capturedAt)
+        projects[pIndex].deletedTimestamps.sort()
         projects[pIndex].updatedAt = .now
         storage.deleteFrameFile(projectID: projectID, fileName: removed.fileName)
         persist(projects[pIndex])

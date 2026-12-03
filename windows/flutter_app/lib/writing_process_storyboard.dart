@@ -63,7 +63,7 @@ enum WritingStoryboardFormat {
 
 enum WritingStoryboardLayout {
   grid2x2('2x2', 2, 2, '2 × 2'),
-  grid2x3('2x3', 3, 2, '2 × 3'),
+  grid2x3('2x3', 2, 3, '2 × 3'),
   grid3x3('3x3', 3, 3, '3 × 3');
 
   final String id;
@@ -129,7 +129,7 @@ class PdfPageImage {
   });
 }
 
-/// Builds a valid multi-page A4 Landscape (842 x 595 pt) PDF 1.4 document from raster pages.
+/// Builds a valid multi-page Portrait A4 (595 x 842 pt) PDF 1.4 document from raster pages.
 Uint8List buildMultiPagePdf(List<PdfPageImage> pages) {
   if (pages.isEmpty) {
     throw ArgumentError('At least one page image is required.');
@@ -196,14 +196,14 @@ Uint8List buildMultiPagePdf(List<PdfPageImage> pages) {
       throw ArgumentError('Page $i has neither JPEG nor RGB bytes.');
     }
 
-    final contentStream = latin1.encode('q\n842 0 0 595 0 0 cm\n/Im0 Do\nQ\n');
+    final contentStream = latin1.encode('q\n595 0 0 842 0 0 cm\n/Im0 Do\nQ\n');
     addStreamObject(
       '<< /Length ${contentStream.length} >>',
       contentStream,
     );
 
     final pageDict =
-        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] '
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] '
         '/Resources << /XObject << /Im0 $imageObjNum 0 R >> >> '
         '/Contents $contentObjNum 0 R >>';
     addObject(latin1.encode(pageDict));
@@ -230,6 +230,8 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
   required int totalProjectFrames,
   required List<DateTime> allProjectTimestamps,
   required List<StoryboardFrameEntry> selectedFrames,
+  List<DateTime> excludedTimestamps = const [],
+  List<DateTime> deletedTimestamps = const [],
   required WritingStoryboardOptions options,
   required String outputPath,
   MethodChannel channel = const MethodChannel('planora/window'),
@@ -244,11 +246,20 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
 
   final perPage = options.layout.framesPerPage;
   final pageCount = (selectedFrames.length / perPage).ceil();
-  const pageW = 2000;
-  const pageH = 1414;
+  const pageW = 1414;
+  const pageH = 2000;
   final dateFmt = DateFormat('yyyy-MM-dd HH:mm:ss');
+  final effectiveTimestamps = <DateTime>[
+    ...allProjectTimestamps,
+    for (final t in deletedTimestamps)
+      if (!allProjectTimestamps.contains(t)) t,
+  ]..sort();
+  final effectiveTotal = math.max(
+    totalProjectFrames,
+    selectedFrames.length + excludedTimestamps.length + deletedTimestamps.length,
+  );
   final interruptions = computeWritingInterruptions(
-    allProjectTimestamps,
+    effectiveTimestamps,
     intervalSeconds,
   );
 
@@ -265,7 +276,9 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
         linkedTaskTitle: linkedTaskTitle,
         intervalSeconds: intervalSeconds,
         totalActiveSeconds: totalActiveSeconds,
-        totalProjectFrames: totalProjectFrames,
+        totalProjectFrames: effectiveTotal,
+        excludedTimestamps: excludedTimestamps,
+        deletedTimestamps: deletedTimestamps,
         interruptions: interruptions,
         allSelectedFrames: selectedFrames,
         pageFrames: slice,
@@ -423,6 +436,8 @@ Future<ui.Image> _renderStoryboardPageImage({
   required int intervalSeconds,
   required int totalActiveSeconds,
   required int totalProjectFrames,
+  required List<DateTime> excludedTimestamps,
+  required List<DateTime> deletedTimestamps,
   required WritingInterruptionSummary interruptions,
   required List<StoryboardFrameEntry> allSelectedFrames,
   required List<StoryboardFrameEntry> pageFrames,
@@ -466,13 +481,13 @@ Future<ui.Image> _renderStoryboardPageImage({
 
     final fontFamily = chinese ? 'Microsoft YaHei UI' : 'Segoe UI';
     const black = Color(0xFF000000);
-    const marginX = 48.0;
+    const marginX = 42.0;
     const footerH = 44.0;
     double gridTop = 36.0;
 
     if (pageIndex == 0) {
       double cursorY = 34.0;
-      _paintText(
+      final titleH = _paintText(
         canvas,
         projectTitle,
         Offset(marginX, cursorY),
@@ -480,14 +495,15 @@ Future<ui.Image> _renderStoryboardPageImage({
         TextStyle(
           fontFamily: fontFamily,
           color: black,
-          fontSize: 38,
+          fontSize: 34,
           fontWeight: FontWeight.w700,
         ),
+        maxLines: 2,
       );
-      cursorY += 48.0;
+      cursorY += titleH + 8.0;
 
       if (linkedTaskTitle != null && linkedTaskTitle.trim().isNotEmpty) {
-        _paintText(
+        final taskH = _paintText(
           canvas,
           chinese
               ? '关联任务：$linkedTaskTitle'
@@ -497,11 +513,12 @@ Future<ui.Image> _renderStoryboardPageImage({
           TextStyle(
             fontFamily: fontFamily,
             color: black,
-            fontSize: 22,
+            fontSize: 20,
             fontWeight: FontWeight.w400,
           ),
+          maxLines: 2,
         );
-        cursorY += 32.0;
+        cursorY += taskH + 6.0;
       }
 
       final rangeFmt = DateFormat('yyyy-MM-dd HH:mm');
@@ -521,16 +538,12 @@ Future<ui.Image> _renderStoryboardPageImage({
             ? '总时长：${_formatDuration(totalActiveSeconds, chinese: true)}'
             : 'Total time: ${_formatDuration(totalActiveSeconds, chinese: false)}',
         chinese ? '采集频率：$speedLabel' : 'Record speed: $speedLabel',
-        if (allSelectedFrames.length < totalProjectFrames)
-          chinese
-              ? '已选：${allSelectedFrames.length} / $totalProjectFrames'
-              : 'Selected: ${allSelectedFrames.length} / $totalProjectFrames',
         if (interruptions.count > 0)
           chinese
               ? '中途中断：${interruptions.count} 次（共 ${_formatDuration(interruptions.totalBreakSeconds, chinese: true)}）'
               : 'Breaks: ${interruptions.count} (${_formatDuration(interruptions.totalBreakSeconds, chinese: false)})',
       ];
-      _paintText(
+      final metaH = _paintText(
         canvas,
         metaParts.join('     '),
         Offset(marginX, cursorY),
@@ -538,12 +551,100 @@ Future<ui.Image> _renderStoryboardPageImage({
         TextStyle(
           fontFamily: fontFamily,
           color: black,
-          fontSize: 21,
+          fontSize: 19,
           fontWeight: FontWeight.w400,
         ),
         maxLines: 2,
       );
-      cursorY += 38.0;
+      cursorY += metaH + 10.0;
+
+      final hasOmissions = allSelectedFrames.length < totalProjectFrames ||
+          excludedTimestamps.isNotEmpty ||
+          deletedTimestamps.isNotEmpty;
+      if (hasOmissions) {
+        cursorY += 4.0;
+        final anchorDay = DateFormat('yyyy-MM-dd').format(allSelectedFrames.first.capturedAt);
+        String fmtStamp(DateTime dt) =>
+            DateFormat('yyyy-MM-dd').format(dt) == anchorDay
+                ? DateFormat('HH:mm:ss').format(dt)
+                : DateFormat('MM-dd HH:mm').format(dt);
+
+        String formatStampList(List<DateTime> stamps) {
+          final sorted = [...stamps]..sort();
+          final shown = sorted.take(24).map(fmtStamp).join(chinese ? '、' : ', ');
+          if (sorted.length > 24) {
+            return shown +
+                (chinese
+                    ? ' 等共 ${sorted.length} 处'
+                    : ' (+${sorted.length - 24} more)');
+          }
+          return shown;
+        }
+
+        final detailParts = <String>[
+          if (excludedTimestamps.isNotEmpty)
+            chinese ? '未选 ${excludedTimestamps.length} 张' : '${excludedTimestamps.length} unselected',
+          if (deletedTimestamps.isNotEmpty)
+            chinese ? '已删除 ${deletedTimestamps.length} 张' : '${deletedTimestamps.length} deleted',
+        ];
+        final countLabel = chinese
+            ? '完整性说明：已选 ${allSelectedFrames.length} / $totalProjectFrames 张${detailParts.isNotEmpty ? "（${detailParts.join("，")}）" : ""}'
+            : 'Selection Audit: Selected ${allSelectedFrames.length} / $totalProjectFrames${detailParts.isNotEmpty ? " (${detailParts.join(", ")})" : ""}';
+        final auditHeadH = _paintText(
+          canvas,
+          countLabel,
+          Offset(marginX, cursorY),
+          width - marginX * 2,
+          TextStyle(
+            fontFamily: fontFamily,
+            color: black,
+            fontSize: 21,
+            fontWeight: FontWeight.w700,
+          ),
+          maxLines: 2,
+        );
+        cursorY += auditHeadH + 5.0;
+
+        if (excludedTimestamps.isNotEmpty) {
+          final line = (chinese ? '未选时间点：' : 'Unselected times: ') +
+              formatStampList(excludedTimestamps);
+          final h = _paintText(
+            canvas,
+            line,
+            Offset(marginX, cursorY),
+            width - marginX * 2,
+            TextStyle(
+              fontFamily: fontFamily,
+              color: black,
+              fontSize: 19,
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 4,
+          );
+          cursorY += h + 4.0;
+        }
+        if (deletedTimestamps.isNotEmpty) {
+          final line = (chinese ? '已删除时间点：' : 'Deleted times: ') +
+              formatStampList(deletedTimestamps);
+          final h = _paintText(
+            canvas,
+            line,
+            Offset(marginX, cursorY),
+            width - marginX * 2,
+            TextStyle(
+              fontFamily: fontFamily,
+              color: black,
+              fontSize: 19,
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 4,
+          );
+          cursorY += h + 4.0;
+        }
+        cursorY += 10.0;
+      } else {
+        cursorY += 4.0;
+      }
       gridTop = cursorY + 8.0;
     }
 
@@ -635,7 +736,7 @@ Future<ui.Image> _renderStoryboardPageImage({
   }
 }
 
-void _paintText(
+double _paintText(
   Canvas canvas,
   String text,
   Offset offset,
@@ -651,8 +752,10 @@ void _paintText(
     maxLines: maxLines,
     ellipsis: '…',
   )..layout(minWidth: align == TextAlign.center ? maxWidth : 0, maxWidth: maxWidth);
+  final h = painter.height;
   painter.paint(canvas, offset);
   painter.dispose();
+  return h;
 }
 
 String _formatDuration(int seconds, {required bool chinese}) {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Portable paths drawn for this port; no Apple font or SF Symbols assets.
@@ -17,6 +19,7 @@ enum Glyph {
   help,
   left,
   right,
+  up,
   down,
   pin,
   unpin,
@@ -26,6 +29,8 @@ enum Glyph {
   maximize,
   restore,
   check,
+  checkCircle,
+  checkSeal,
   trash,
   send,
   settings,
@@ -52,6 +57,11 @@ enum Glyph {
   refresh,
   record,
   film,
+  listNumber,
+  chartBar,
+  chartLine,
+  alertCircle,
+  minusCircle,
 }
 
 class Mark extends StatelessWidget {
@@ -258,6 +268,8 @@ class _Mark extends CustomPainter {
         path([(14.4, 5.5), (8, 12), (14.4, 18.5)]);
       case Glyph.right:
         path([(9.6, 5.5), (16, 12), (9.6, 18.5)]);
+      case Glyph.up:
+        path([(5.5, 14.6), (12, 8.2), (18.5, 14.6)]);
       case Glyph.down:
         path([(5.5, 9.4), (12, 15.8), (18.5, 9.4)]);
       case Glyph.pin:
@@ -286,6 +298,50 @@ class _Mark extends CustomPainter {
         line(18.3, 5.7, 5.7, 18.3);
       case Glyph.check:
         path([(4.5, 12), (9.3, 16.7), (20.5, 5.7)]);
+      case Glyph.checkCircle:
+        circle(12, 12, 9.5, true);
+        final innerCheck = Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+        canvas.drawPath(
+          Path()
+            ..moveTo(7.8, 12.2)
+            ..lineTo(10.8, 15.2)
+            ..lineTo(16.4, 9.2),
+          innerCheck,
+        );
+      case Glyph.checkSeal:
+        final seal = Path();
+        const lobes = 10;
+        for (var i = 0; i < lobes * 2; i++) {
+          final r = i.isEven ? 9.8 : 7.9;
+          final angle = (i * math.pi) / lobes - math.pi / 2;
+          final px = 12 + r * math.cos(angle);
+          final py = 12 + r * math.sin(angle);
+          if (i == 0) {
+            seal.moveTo(px, py);
+          } else {
+            seal.lineTo(px, py);
+          }
+        }
+        seal.close();
+        canvas.drawPath(seal, fill);
+        final sealCheck = Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.9
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+        canvas.drawPath(
+          Path()
+            ..moveTo(8.3, 12.2)
+            ..lineTo(11.0, 14.9)
+            ..lineTo(15.9, 9.4),
+          sealCheck,
+        );
       case Glyph.trash:
         line(4, 6, 20, 6);
         path([(7, 6), (8, 21), (16, 21), (17, 6)]);
@@ -429,8 +485,12 @@ class _Mark extends CustomPainter {
         line(3.6, 8.5, 20.4, 8.5);
         path([(12, 12), (12, 15.2), (14.5, 16.6)]);
       case Glyph.selectAll:
-        rect(4, 4, 20, 20, 2.5);
-        path([(8, 12), (10.8, 14.8), (16.5, 9)]);
+        line(4.5, 6.5, 7.2, 9.2);
+        line(7.2, 9.2, 10.5, 4.8);
+        line(12.8, 7, 20.5, 7);
+        line(4.5, 15.5, 7.2, 18.2);
+        line(7.2, 18.2, 10.5, 13.8);
+        line(12.8, 16, 20.5, 16);
       case Glyph.palette:
         canvas.drawPath(
           Path()
@@ -453,14 +513,23 @@ class _Mark extends CustomPainter {
         line(4.5, 13.2, 19.5, 13.2);
         circle(16.6, 15.1, 1.0, true);
       case Glyph.refresh:
+        // macOS arrow.triangle.2.circlepath style
         canvas.drawArc(
-          const Rect.fromLTRB(4.5, 4.5, 19.5, 19.5),
-          -2.4,
-          4.9,
+          const Rect.fromLTRB(4.4, 4.4, 19.6, 19.6),
+          -2.65,
+          2.25,
           false,
           stroke,
         );
-        path([(16.2, 4.4), (19.6, 5.2), (18.8, 8.6)]);
+        path([(15.4, 3.8), (18.7, 7.0), (14.4, 8.3)]);
+        canvas.drawArc(
+          const Rect.fromLTRB(4.4, 4.4, 19.6, 19.6),
+          0.49,
+          2.25,
+          false,
+          stroke,
+        );
+        path([(8.6, 20.2), (5.3, 17.0), (9.6, 15.7)]);
       case Glyph.record:
         circle(12, 12, 8.2);
         circle(12, 12, 3.6, true);
@@ -469,6 +538,31 @@ class _Mark extends CustomPainter {
         line(7.5, 5, 7.5, 19);
         line(16.5, 5, 16.5, 19);
         line(3.5, 12, 20.5, 12);
+      case Glyph.listNumber:
+        circle(5.0, 6.5, 1.2, true);
+        line(9.0, 6.5, 20.5, 6.5);
+        circle(5.0, 12.0, 1.2, true);
+        line(9.0, 12.0, 20.5, 12.0);
+        circle(5.0, 17.5, 1.2, true);
+        line(9.0, 17.5, 20.5, 17.5);
+      case Glyph.chartBar:
+        canvas.drawRRect(RRect.fromLTRBXY(4.2, 12.2, 8.0, 19.6, 1.1, 1.1), fill);
+        canvas.drawRRect(RRect.fromLTRBXY(10.1, 5.2, 13.9, 19.6, 1.1, 1.1), fill);
+        canvas.drawRRect(RRect.fromLTRBXY(16.0, 8.6, 19.8, 19.6, 1.1, 1.1), fill);
+      case Glyph.chartLine:
+        path([(4, 4.5), (4, 19.5), (20.5, 19.5)]);
+        path([(6.4, 15.6), (10.5, 10.6), (14.4, 13.0), (19.5, 6.8)]);
+        circle(6.4, 15.6, 1.3, true);
+        circle(10.5, 10.6, 1.3, true);
+        circle(14.4, 13.0, 1.3, true);
+        circle(19.5, 6.8, 1.3, true);
+      case Glyph.alertCircle:
+        circle(12, 12, 9.2);
+        line(12, 7.4, 12, 13.0);
+        circle(12, 16.4, 1.0, true);
+      case Glyph.minusCircle:
+        circle(12, 12, 9.2);
+        line(7.8, 12, 16.2, 12);
     }
   }
 

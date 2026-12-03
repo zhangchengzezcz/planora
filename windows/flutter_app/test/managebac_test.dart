@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:planora/managebac.dart';
+import 'package:planora/planora_widgets.dart';
 import 'package:planora/workspace.dart';
 
 const school = 'example.managebac.com';
@@ -253,5 +255,36 @@ void main() {
     final resynced = records(db.data, 'messages');
     expect(resynced.length, 1);
     expect(db.messageUnread(resynced.single), isFalse);
+  });
+
+  test('AttendanceSummaryData, subjectTint, shortSubjectName and ManageBac badges match macOS rules', () {
+    expect(shortSubjectName('HS Chinese PDP2 (Grade 10)'), 'Chinese');
+    expect(shortSubjectName('HS GP PDP2 (Grade 10)'), 'Global Perspectives');
+    expect(subjectTint('Physics'), const Color(0xFF0D948F));
+    expect(subjectTint('Chemistry'), const Color(0xFFDB5E33));
+
+    final summary = AttendanceSummaryData.compute([
+      {'remoteIdentifier': 'a', 'attendanceStatus': 'present'},
+      {'remoteIdentifier': 'b', 'attendanceStatus': 'late'},
+      {'remoteIdentifier': 'c', 'attendanceStatus': 'absent'},
+      {'remoteIdentifier': 'd', 'attendanceStatus': 'unrecorded'},
+      {'remoteIdentifier': 'a', 'attendanceStatus': 'present'}, // duplicate ignored
+    ]);
+    expect(summary.present, 1);
+    expect(summary.late, 1);
+    expect(summary.absent, 1);
+    expect(summary.unrecorded, 1);
+    expect(summary.rate, closeTo(2 / 3, 0.001));
+
+    const mbTask = {
+      'externalSourceRawValue': 'manageBac',
+      'remoteStatus': 'completed',
+      'remoteGradeText': '7',
+      'remoteScoreEarned': 51.0,
+      'remoteScorePossible': 52.0,
+    };
+    expect(isManageBacTask(mbTask), isTrue);
+    expect(isManageBacCompleted(mbTask), isTrue);
+    expect(manageBacAssessmentSummary(mbTask), '7 · 51 / 52');
   });
 }

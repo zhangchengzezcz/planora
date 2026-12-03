@@ -1597,7 +1597,8 @@ class _ProviderForm extends State<ProviderForm> {
         ],
         DropdownButtonFormField<String>(
           initialValue: providers.containsKey(preset) ? preset : 'Custom',
-          icon: const Mark(Glyph.down, size: 13),
+          borderRadius: BorderRadius.circular(10),
+          icon: const Mark(Glyph.down, size: 12),
           decoration: InputDecoration(labelText: _t(context, 'Provider', '服务商')),
           items: [
             for (final pName in providers.keys)
@@ -1651,7 +1652,8 @@ class _ProviderForm extends State<ProviderForm> {
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
           initialValue: thinkingLevels.contains(effort) ? effort : 'off',
-          icon: const Mark(Glyph.down, size: 13),
+          borderRadius: BorderRadius.circular(10),
+          icon: const Mark(Glyph.down, size: 12),
           decoration: InputDecoration(
             labelText: _t(context, 'Thinking Mode', '思考档位'),
           ),
@@ -3230,15 +3232,24 @@ class _Assistant extends State<Assistant> {
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              planningMode
-                                  ? t('Smart Schedule', '智能规划')
-                                  : string(current ?? {}, 'title', 'Planora AI'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onPanStart: (_) =>
+                                  const MethodChannel('planora/window')
+                                      .invokeMethod('drag'),
+                              onDoubleTap: () =>
+                                  const MethodChannel('planora/window')
+                                      .invokeMethod('maximize'),
+                              child: Text(
+                                planningMode
+                                    ? t('Smart Schedule', '智能规划')
+                                    : string(current ?? {}, 'title', 'Planora AI'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           if (!show) ...[

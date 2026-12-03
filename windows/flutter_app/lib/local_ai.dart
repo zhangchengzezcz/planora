@@ -576,7 +576,7 @@ class WindowsLocalAiManager extends ChangeNotifier {
       final target = File('${modelsDir.path}/${tier.filename}');
       final temp = File('${target.path}.part');
       final req = await client.getUrl(Uri.parse(tier.downloadUrl));
-      req.headers.set('User-Agent', 'Planora-Windows/2.5.1');
+      req.headers.set('User-Agent', 'Planora-Windows/2.5.2');
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw HttpException(
@@ -654,7 +654,7 @@ class WindowsLocalAiManager extends ChangeNotifier {
         Uri.parse('https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=8'),
       );
       relReq.headers.set('Accept', 'application/vnd.github+json');
-      relReq.headers.set('User-Agent', 'Planora-Windows/2.5.1');
+      relReq.headers.set('User-Agent', 'Planora-Windows/2.5.2');
       final relRes = await relReq.close();
       final body = await utf8.decodeStream(relRes);
       if (relRes.statusCode != 200) {
@@ -690,7 +690,7 @@ class WindowsLocalAiManager extends ChangeNotifier {
             : 'Downloading accelerator (${i + 1}/${urls.length})...';
         notifyListeners();
         final req = await client.getUrl(Uri.parse(url));
-        req.headers.set('User-Agent', 'Planora-Windows/2.5.1');
+        req.headers.set('User-Agent', 'Planora-Windows/2.5.2');
         final res = await req.close();
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw HttpException('HTTP ${res.statusCode} downloading runtime');

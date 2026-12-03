@@ -316,20 +316,41 @@ class Workspace {
         ];
       }
       if (schedule != null) {
+        final syncedStamp = iso(DateTime.now());
         updated['schedule'] = [
           for (final s in schedule)
             {
               'id': uuid(),
               'courseID': courseIdMap[string(s, 'courseIdentifier')],
+              'lastSyncDate': syncedStamp,
               ...s,
             },
         ];
       }
       if (attendanceOverview != null) {
+        final p = (attendanceOverview['present'] as num?)?.toInt() ??
+            (attendanceOverview['presentCount'] as num?)?.toInt() ?? 0;
+        final l = (attendanceOverview['late'] as num?)?.toInt() ??
+            (attendanceOverview['lateCount'] as num?)?.toInt() ?? 0;
+        final a = (attendanceOverview['absent'] as num?)?.toInt() ??
+            (attendanceOverview['absentCount'] as num?)?.toInt() ?? 0;
+        final u = (attendanceOverview['unrecorded'] as num?)?.toInt() ?? 0;
+        final rec = p + l + a;
+        final rate = (attendanceOverview['attendanceRate'] as num?)?.toDouble() ??
+            (rec > 0 ? ((p + l) * 100.0 / rec) : null);
+        final summary = string(attendanceOverview, 'summary').isNotEmpty
+            ? string(attendanceOverview, 'summary')
+            : '${rate != null ? "Attendance ${rate.round()}% · " : ""}Present $p · Late $l · Absent $a';
         updated['attendance'] = [
           {
             'id': uuid(),
             'title': 'Weekly Class Attendance',
+            'present': p,
+            'late': l,
+            'absent': a,
+            'unrecorded': u,
+            'attendanceRate': rate,
+            'summary': summary,
             ...attendanceOverview,
           },
         ];
@@ -381,6 +402,21 @@ class Workspace {
       next[task['id']] = task;
     }
     return {...data, 'tasks': next.values.toList()};
+  });
+
+  Future<void> saveAssessment(RecordData row) => _mutate(() {
+    final next = {
+      for (final item in records(data, 'assessments')) item['id']: item,
+      row['id']: row,
+    };
+    return {...data, 'assessments': next.values.toList()};
+  });
+
+  Future<void> deleteAssessment(Object? id) => _mutate(() {
+    final list = records(data, 'assessments')
+        .where((item) => item['id'] != id)
+        .toList();
+    return {...data, 'assessments': list};
   });
 
   static String messageId(RecordData row) => string(

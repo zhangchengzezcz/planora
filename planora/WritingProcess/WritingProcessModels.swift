@@ -44,6 +44,20 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
     var intervalSeconds: Int
     var totalActiveSeconds: Int
     var frames: [WritingFrame]
+    var deletedTimestamps: [Date]
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case linkedTaskID
+        case linkedTaskTitle
+        case createdAt
+        case updatedAt
+        case intervalSeconds
+        case totalActiveSeconds
+        case frames
+        case deletedTimestamps
+    }
 
     init(
         id: UUID = UUID(),
@@ -54,7 +68,8 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         updatedAt: Date = .now,
         intervalSeconds: Int = 60,
         totalActiveSeconds: Int = 0,
-        frames: [WritingFrame] = []
+        frames: [WritingFrame] = [],
+        deletedTimestamps: [Date] = []
     ) {
         self.id = id
         self.title = title
@@ -65,6 +80,21 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         self.intervalSeconds = Self.clampedInterval(intervalSeconds)
         self.totalActiveSeconds = max(0, totalActiveSeconds)
         self.frames = frames
+        self.deletedTimestamps = deletedTimestamps.sorted()
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.title = try container.decode(String.self, forKey: .title)
+        self.linkedTaskID = try container.decodeIfPresent(UUID.self, forKey: .linkedTaskID)
+        self.linkedTaskTitle = try container.decodeIfPresent(String.self, forKey: .linkedTaskTitle)
+        self.createdAt = try container.decode(Date.self, forKey: .createdAt)
+        self.updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        self.intervalSeconds = Self.clampedInterval(try container.decode(Int.self, forKey: .intervalSeconds))
+        self.totalActiveSeconds = max(0, try container.decode(Int.self, forKey: .totalActiveSeconds))
+        self.frames = try container.decodeIfPresent([WritingFrame].self, forKey: .frames) ?? []
+        self.deletedTimestamps = (try container.decodeIfPresent([Date].self, forKey: .deletedTimestamps) ?? []).sorted()
     }
 
     static let allowedIntervals = [30, 60, 120, 300]
@@ -85,26 +115,50 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         sortedFrames.filter(\.isIncluded)
     }
 
+    var excludedFrames: [WritingFrame] {
+        sortedFrames.filter { !$0.isIncluded }
+    }
+
+    var excludedTimestamps: [Date] {
+        excludedFrames.map(\.capturedAt)
+    }
+
+    var totalCapturedCount: Int {
+        frames.count + deletedTimestamps.count
+    }
+
+    var allCapturedTimestamps: [Date] {
+        (frames.map(\.capturedAt) + deletedTimestamps).sorted()
+    }
+
     var totalBytes: Int64 {
         frames.reduce(0) { $0 + max(0, $1.byteSize) }
     }
 
     var interruptionSummary: WritingInterruptionSummary {
-        Self.computeInterruptions(sortedFrames: sortedFrames, intervalSeconds: intervalSeconds)
+        Self.computeInterruptions(timestamps: allCapturedTimestamps, intervalSeconds: intervalSeconds)
     }
 
     static func computeInterruptions(
         sortedFrames: [WritingFrame],
         intervalSeconds: Int
     ) -> WritingInterruptionSummary {
-        guard sortedFrames.count >= 2 else {
+        computeInterruptions(timestamps: sortedFrames.map(\.capturedAt), intervalSeconds: intervalSeconds)
+    }
+
+    static func computeInterruptions(
+        timestamps: [Date],
+        intervalSeconds: Int
+    ) -> WritingInterruptionSummary {
+        let ordered = timestamps.sorted()
+        guard ordered.count >= 2 else {
             return WritingInterruptionSummary(count: 0, totalBreakSeconds: 0)
         }
         let threshold = Double(max(intervalSeconds * 2 + 30, 180))
         var count = 0
         var totalBreakSeconds = 0
-        for index in 1..<sortedFrames.count {
-            let gap = sortedFrames[index].capturedAt.timeIntervalSince(sortedFrames[index - 1].capturedAt)
+        for index in 1..<ordered.count {
+            let gap = ordered[index].timeIntervalSince(ordered[index - 1])
             if gap > threshold {
                 count += 1
                 totalBreakSeconds += max(0, Int((gap - Double(intervalSeconds)).rounded()))
@@ -183,7 +237,7 @@ nonisolated enum WritingStoryboardLayout: String, Codable, CaseIterable, Identif
     var columns: Int {
         switch self {
         case .grid2x2: 2
-        case .grid2x3: 3
+        case .grid2x3: 2
         case .grid3x3: 3
         }
     }
@@ -191,7 +245,7 @@ nonisolated enum WritingStoryboardLayout: String, Codable, CaseIterable, Identif
     var rows: Int {
         switch self {
         case .grid2x2: 2
-        case .grid2x3: 2
+        case .grid2x3: 3
         case .grid3x3: 3
         }
     }
@@ -365,7 +419,9 @@ nonisolated struct WritingProcessStorage: Sendable {
         guard !excluded.isEmpty else { return 0 }
         for frame in excluded {
             deleteFrameFile(projectID: project.id, fileName: frame.fileName)
+            project.deletedTimestamps.append(frame.capturedAt)
         }
+        project.deletedTimestamps.sort()
         project.frames.removeAll { !$0.isIncluded }
         project.updatedAt = .now
         return excluded.count

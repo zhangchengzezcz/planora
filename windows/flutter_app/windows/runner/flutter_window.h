@@ -40,6 +40,7 @@ class FlutterWindow : public Win32Window {
   NOTIFYICONDATAW tray_icon_{};
   bool tray_installed_ = false;
   bool close_to_tray_ = false;
+  UINT activate_message_ = 0;
 
   struct PendingVideoResult {
     std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> callback;

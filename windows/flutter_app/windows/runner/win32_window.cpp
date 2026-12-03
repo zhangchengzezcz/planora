@@ -1,6 +1,7 @@
 #include "win32_window.h"
 
 #include <dwmapi.h>
+#include <windowsx.h>
 #include <flutter_windows.h>
 
 #include "resource.h"
@@ -135,7 +136,7 @@ bool Win32Window::Create(const std::wstring& title,
   double scale_factor = dpi / 96.0;
 
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW & ~WS_CAPTION,
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -185,14 +186,41 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_NCCALCSIZE:
       if (wparam) {
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
-        const LONG top = params->rgrc[0].top;
-        DefWindowProc(hwnd, message, wparam, lparam);
         const UINT dpi = GetDpiForWindow(hwnd);
-        params->rgrc[0].top = top + GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
-            + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        if (IsZoomed(hwnd)) {
+          const int frame_x = GetSystemMetricsForDpi(SM_CXFRAME, dpi) +
+                              GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+          const int frame_y = GetSystemMetricsForDpi(SM_CYFRAME, dpi) +
+                              GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+          params->rgrc[0].left += frame_x;
+          params->rgrc[0].right -= frame_x;
+          params->rgrc[0].top += frame_y;
+          params->rgrc[0].bottom -= frame_y;
+        } else {
+          const LONG original_top = params->rgrc[0].top;
+          DefWindowProc(hwnd, message, wparam, lparam);
+          params->rgrc[0].top = original_top;
+        }
         return 0;
       }
       break;
+    case WM_NCHITTEST: {
+      if (!IsZoomed(hwnd)) {
+        RECT wr{};
+        if (GetWindowRect(hwnd, &wr)) {
+          const int x = GET_X_LPARAM(lparam);
+          const int y = GET_Y_LPARAM(lparam);
+          const UINT dpi = GetDpiForWindow(hwnd);
+          const int border = Scale(6, dpi / 96.0);
+          if (y >= wr.top && y < wr.top + border) {
+            if (x >= wr.left && x < wr.left + border) return HTTOPLEFT;
+            if (x <= wr.right && x > wr.right - border) return HTTOPRIGHT;
+            return HTTOP;
+          }
+        }
+      }
+      return DefWindowProc(hwnd, message, wparam, lparam);
+    }
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
