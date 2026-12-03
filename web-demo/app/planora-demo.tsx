@@ -709,6 +709,9 @@ export function PlanoraDemo() {
                 "这是基于真实 SwiftUI 项目制作的浏览器演示。任务与外观设置只保存在当前浏览器。",
               )}
             </p>
+            <a className="showcase-product-link" href="https://zhangchengzezcz.github.io/planora/product/">
+              {locale === "zh-Hans" ? "下载桌面版" : "Download for desktop"} ↗
+            </a>
           </div>
           <div className="showcase-status">
             <span>
