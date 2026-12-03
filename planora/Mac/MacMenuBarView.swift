@@ -69,6 +69,11 @@ struct MacMenuBarView: View {
             }
 
             Divider().overlay(Color.white.opacity(0.10))
+            if WritingProcessController.shared.recordingState.isActive,
+               let activeProject = WritingProcessController.shared.recordingProject {
+                MacMenuWritingProcessStrip(project: activeProject)
+                Divider().overlay(Color.white.opacity(0.10))
+            }
             HStack {
                 Text("Open Tasks").accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -187,6 +192,76 @@ struct MacMenuBarView: View {
                 .accessibilityLabel(openPlanora)
             }
         }
+    }
+}
+
+private struct MacMenuWritingProcessStrip: View {
+    let project: WritingProject
+    @Bindable private var controller = WritingProcessController.shared
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(controller.recordingState.isRecording ? Color.red : Color.orange)
+                .frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(project.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(WritingProcessController.localized(
+                    "\(project.frames.count) shots · \(controller.secondsUntilNextCapture)s",
+                    "\(project.frames.count) 张 · 距下次 \(controller.secondsUntilNextCapture)s"
+                ))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(Color.white.opacity(0.68))
+            }
+            Spacer(minLength: 4)
+            Button {
+                Task { await controller.captureNow(projectID: project.id) }
+            } label: {
+                Image(systemName: "camera.fill")
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Color.white.opacity(0.14), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help(WritingProcessController.localized("Capture Now", "立即补拍"))
+
+            Button {
+                if controller.recordingState.isRecording {
+                    controller.pauseRecording()
+                } else {
+                    controller.resumeRecording()
+                }
+            } label: {
+                Image(systemName: controller.recordingState.isRecording ? "pause.fill" : "play.fill")
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Color.white.opacity(0.14), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help(controller.recordingState.isRecording
+                ? WritingProcessController.localized("Pause", "暂停")
+                : WritingProcessController.localized("Resume", "继续"))
+
+            Button {
+                controller.stopRecording()
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Color.red.opacity(0.65), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help(WritingProcessController.localized("Stop", "结束录制"))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 

@@ -1,0 +1,882 @@
+#include "writing_process_native.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+#include <windows.h>
+#include <objidl.h>
+#include <gdiplus.h>
+#include <shellapi.h>
+#include <shlobj.h>
+
+#include <mfapi.h>
+#include <mferror.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <codecapi.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace writing_process {
+namespace {
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return L"";
+  int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                                   static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return L"";
+  std::wstring out(needed, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                      static_cast<int>(utf8.size()), out.data(), needed);
+  return out;
+}
+
+std::string WideToUtf8(const std::wstring& wide) {
+  if (wide.empty()) return "";
+  int needed = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                                   static_cast<int>(wide.size()), nullptr, 0,
+                                   nullptr, nullptr);
+  if (needed <= 0) return "";
+  std::string out(needed, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                      static_cast<int>(wide.size()), out.data(), needed,
+                      nullptr, nullptr);
+  return out;
+}
+
+class GdiplusSession {
+ public:
+  static bool EnsureStarted() {
+    static std::once_flag flag;
+    static bool ok = false;
+    std::call_once(flag, []() {
+      Gdiplus::GdiplusStartupInput input;
+      ULONG_PTR token = 0;
+      if (Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok) {
+        ok = true;
+      }
+    });
+    return ok;
+  }
+};
+
+struct ScopedCom {
+  HRESULT hr = E_FAIL;
+  ScopedCom() {
+    hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  }
+  ~ScopedCom() {
+    if (SUCCEEDED(hr)) {
+      CoUninitialize();
+    }
+  }
+  bool ok() const {
+    return SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE;
+  }
+};
+
+struct ScopedMediaFoundation {
+  bool started = false;
+  ScopedMediaFoundation() {
+    started = SUCCEEDED(MFStartup(MF_VERSION));
+  }
+  ~ScopedMediaFoundation() {
+    if (started) {
+      MFShutdown();
+    }
+  }
+};
+
+bool GetImageEncoderClsid(const WCHAR* mime_type, CLSID* clsid_out) {
+  UINT count = 0;
+  UINT size = 0;
+  if (Gdiplus::GetImageEncodersSize(&count, &size) != Gdiplus::Ok || size == 0) {
+    return false;
+  }
+  std::vector<uint8_t> buffer(size);
+  auto* codecs = reinterpret_cast<Gdiplus::ImageCodecInfo*>(buffer.data());
+  if (Gdiplus::GetImageEncoders(count, size, codecs) != Gdiplus::Ok) {
+    return false;
+  }
+  for (UINT i = 0; i < count; ++i) {
+    if (codecs[i].MimeType && wcscmp(codecs[i].MimeType, mime_type) == 0) {
+      *clsid_out = codecs[i].Clsid;
+      return true;
+    }
+  }
+  return false;
+}
+
+std::pair<int, int> EvenDimensions(int source_w, int source_h, int max_width) {
+  int sw = std::max(64, source_w);
+  int sh = std::max(64, source_h);
+  int cap_w = std::max(64, max_width & ~1);
+  int w = sw;
+  int h = sh;
+  if (sw > cap_w) {
+    double ratio = static_cast<double>(cap_w) / static_cast<double>(sw);
+    w = cap_w;
+    h = static_cast<int>(std::llround(static_cast<double>(sh) * ratio));
+  }
+  w = std::max(64, w & ~1);
+  h = std::max(64, h & ~1);
+  return {w, h};
+}
+
+BOOL CALLBACK EnumMonitorsCallback(HMONITOR monitor,
+                                   HDC /*hdc*/,
+                                   LPRECT /*rect*/,
+                                   LPARAM lparam) {
+  auto* out = reinterpret_cast<std::vector<DisplayInfo>*>(lparam);
+  MONITORINFOEXW mi{};
+  mi.cbSize = sizeof(mi);
+  if (!GetMonitorInfoW(monitor, &mi)) {
+    return TRUE;
+  }
+  DisplayInfo info;
+  info.id = WideToUtf8(mi.szDevice);
+  info.is_primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+  info.left = mi.rcMonitor.left;
+  info.top = mi.rcMonitor.top;
+  info.width = static_cast<int>(mi.rcMonitor.right - mi.rcMonitor.left);
+  info.height = static_cast<int>(mi.rcMonitor.bottom - mi.rcMonitor.top);
+
+  std::wstring friendly;
+  DISPLAY_DEVICEW dd{};
+  dd.cb = sizeof(dd);
+  if (EnumDisplayDevicesW(mi.szDevice, 0, &dd, 0) && dd.DeviceString[0] != L'\0') {
+    friendly = dd.DeviceString;
+  }
+  if (friendly.empty()) {
+    friendly = info.is_primary
+                   ? L"Primary Display"
+                   : (L"Display " + std::to_wstring(out->size() + 1));
+  } else if (info.is_primary) {
+    friendly += L" (Primary)";
+  }
+  info.name = WideToUtf8(friendly);
+  out->push_back(std::move(info));
+  return TRUE;
+}
+
+void DrawWatermarkPill(Gdiplus::Graphics& graphics,
+                       int canvas_w,
+                       int canvas_h,
+                       const std::wstring& text) {
+  if (text.empty()) return;
+  float scale = std::max(0.75f, static_cast<float>(canvas_w) / 1920.0f);
+  Gdiplus::FontFamily family(L"Segoe UI");
+  Gdiplus::Font font(&family, 18.0f * scale, Gdiplus::FontStyleBold,
+                     Gdiplus::UnitPixel);
+  Gdiplus::StringFormat fmt;
+  fmt.SetAlignment(Gdiplus::StringAlignmentNear);
+  fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+  fmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+  fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+
+  Gdiplus::RectF layout(0, 0, static_cast<float>(canvas_w) * 0.85f, 64.0f * scale);
+  Gdiplus::RectF measured;
+  graphics.MeasureString(text.c_str(), -1, &font, layout, &fmt, &measured);
+
+  float pad_x = 14.0f * scale;
+  float pad_y = 8.0f * scale;
+  float margin = 22.0f * scale;
+  float pill_w = std::min(static_cast<float>(canvas_w) - margin * 2.0f,
+                          measured.Width + pad_x * 2.0f);
+  float pill_h = measured.Height + pad_y * 2.0f;
+  float pill_x = static_cast<float>(canvas_w) - margin - pill_w;
+  float pill_y = static_cast<float>(canvas_h) - margin - pill_h;
+  float radius = 10.0f * scale;
+
+  Gdiplus::GraphicsPath path;
+  float d = radius * 2.0f;
+  path.AddArc(pill_x, pill_y, d, d, 180, 90);
+  path.AddArc(pill_x + pill_w - d, pill_y, d, d, 270, 90);
+  path.AddArc(pill_x + pill_w - d, pill_y + pill_h - d, d, d, 0, 90);
+  path.AddArc(pill_x, pill_y + pill_h - d, d, d, 90, 90);
+  path.CloseFigure();
+
+  Gdiplus::SolidBrush bg(Gdiplus::Color(180, 0, 0, 0));
+  Gdiplus::Pen border(Gdiplus::Color(56, 255, 255, 255), 1.0f * scale);
+  graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+  graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+  graphics.FillPath(&bg, &path);
+  graphics.DrawPath(&border, &path);
+
+  Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
+  Gdiplus::RectF text_rect(pill_x + pad_x, pill_y, pill_w - pad_x * 2.0f, pill_h);
+  graphics.DrawString(text.c_str(), -1, &font, text_rect, &fmt, &white);
+}
+
+bool RenderFrameBitmap(const std::wstring& image_path,
+                       int target_w,
+                       int target_h,
+                       const std::wstring& watermark_text,
+                       std::unique_ptr<Gdiplus::Bitmap>* out_bitmap,
+                       std::string* error_out) {
+  auto source = std::make_unique<Gdiplus::Bitmap>(image_path.c_str());
+  if (!source || source->GetLastStatus() != Gdiplus::Ok ||
+      source->GetWidth() == 0 || source->GetHeight() == 0) {
+    if (error_out) {
+      *error_out = "Failed to decode frame image: " + WideToUtf8(image_path);
+    }
+    return false;
+  }
+
+  auto canvas = std::make_unique<Gdiplus::Bitmap>(target_w, target_h,
+                                                  PixelFormat32bppARGB);
+  if (!canvas || canvas->GetLastStatus() != Gdiplus::Ok) {
+    if (error_out) *error_out = "Unable to allocate frame canvas bitmap.";
+    return false;
+  }
+
+  Gdiplus::Graphics g(canvas.get());
+  g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+  g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+  g.Clear(Gdiplus::Color(255, 18, 19, 23));
+
+  double sw = static_cast<double>(source->GetWidth());
+  double sh = static_cast<double>(source->GetHeight());
+  double scale = std::min(static_cast<double>(target_w) / sw,
+                          static_cast<double>(target_h) / sh);
+  float draw_w = static_cast<float>(sw * scale);
+  float draw_h = static_cast<float>(sh * scale);
+  float draw_x = (static_cast<float>(target_w) - draw_w) * 0.5f;
+  float draw_y = (static_cast<float>(target_h) - draw_h) * 0.5f;
+
+  g.DrawImage(source.get(), Gdiplus::RectF(draw_x, draw_y, draw_w, draw_h));
+  if (!watermark_text.empty()) {
+    DrawWatermarkPill(g, target_w, target_h, watermark_text);
+  }
+
+  *out_bitmap = std::move(canvas);
+  return true;
+}
+
+bool BitmapToNv12(Gdiplus::Bitmap& bitmap,
+                  int width,
+                  int height,
+                  std::vector<uint8_t>* nv12_out) {
+  Gdiplus::Rect rect(0, 0, width, height);
+  Gdiplus::BitmapData data{};
+  if (bitmap.LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB,
+                      &data) != Gdiplus::Ok) {
+    return false;
+  }
+
+  const size_t y_size = static_cast<size_t>(width) * static_cast<size_t>(height);
+  const size_t uv_size = y_size / 2;
+  nv12_out->assign(y_size + uv_size, 0);
+
+  const uint8_t* src_base = static_cast<const uint8_t*>(data.Scan0);
+  const int stride = data.Stride;
+  uint8_t* y_plane = nv12_out->data();
+  uint8_t* uv_plane = nv12_out->data() + y_size;
+
+  // BT.709 limited-range conversion (top-down row order)
+  for (int y = 0; y < height; ++y) {
+    const uint8_t* row = src_base + y * stride;
+    uint8_t* y_row = y_plane + static_cast<size_t>(y) * width;
+    for (int x = 0; x < width; ++x) {
+      int b = row[x * 4 + 0];
+      int g = row[x * 4 + 1];
+      int r = row[x * 4 + 2];
+      int luma = 16 + ((47 * r + 157 * g + 16 * b + 128) >> 8);
+      y_row[x] = static_cast<uint8_t>(std::max(16, std::min(235, luma)));
+    }
+  }
+
+  for (int y = 0; y < height; y += 2) {
+    const uint8_t* row0 = src_base + y * stride;
+    const uint8_t* row1 = src_base + (y + 1) * stride;
+    uint8_t* uv_row = uv_plane + static_cast<size_t>(y / 2) * width;
+    for (int x = 0; x < width; x += 2) {
+      int r = (row0[x * 4 + 2] + row0[(x + 1) * 4 + 2] + row1[x * 4 + 2] +
+               row1[(x + 1) * 4 + 2] + 2) >>
+              2;
+      int g = (row0[x * 4 + 1] + row0[(x + 1) * 4 + 1] + row1[x * 4 + 1] +
+               row1[(x + 1) * 4 + 1] + 2) >>
+              2;
+      int b = (row0[x * 4 + 0] + row0[(x + 1) * 4 + 0] + row1[x * 4 + 0] +
+               row1[(x + 1) * 4 + 0] + 2) >>
+              2;
+      int u = 128 + ((-26 * r - 86 * g + 112 * b + 128) >> 8);
+      int v = 128 + ((112 * r - 102 * g - 10 * b + 128) >> 8);
+      uv_row[x] = static_cast<uint8_t>(std::max(16, std::min(240, u)));
+      uv_row[x + 1] = static_cast<uint8_t>(std::max(16, std::min(240, v)));
+    }
+  }
+
+  bitmap.UnlockBits(&data);
+  return true;
+}
+
+template <typename T>
+class ComPtr {
+ public:
+  ComPtr() = default;
+  ~ComPtr() { Reset(); }
+  ComPtr(const ComPtr&) = delete;
+  ComPtr& operator=(const ComPtr&) = delete;
+
+  void Reset() {
+    if (ptr_) {
+      ptr_->Release();
+      ptr_ = nullptr;
+    }
+  }
+  T** operator&() {
+    Reset();
+    return &ptr_;
+  }
+  T* get() const { return ptr_; }
+  T* operator->() const { return ptr_; }
+  explicit operator bool() const { return ptr_ != nullptr; }
+
+ private:
+  T* ptr_ = nullptr;
+};
+
+HRESULT WriteWithSinkWriter(const GUID& codec_subtype,
+                            int width,
+                            int height,
+                            UINT32 bitrate,
+                            UINT32 fps_num,
+                            UINT32 fps_den,
+                            LONGLONG frame_duration_100ns,
+                            const std::vector<std::vector<uint8_t>>& nv12_frames,
+                            const std::wstring& output_path) {
+  ComPtr<IMFAttributes> attrs;
+  HRESULT hr = MFCreateAttributes(&attrs, 2);
+  if (FAILED(hr)) return hr;
+  attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+  attrs->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
+
+  ComPtr<IMFSinkWriter> writer;
+  hr = MFCreateSinkWriterFromURL(output_path.c_str(), nullptr, attrs.get(),
+                                 &writer);
+  if (FAILED(hr)) return hr;
+
+  ComPtr<IMFMediaType> out_type;
+  hr = MFCreateMediaType(&out_type);
+  if (FAILED(hr)) return hr;
+  out_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+  out_type->SetGUID(MF_MT_SUBTYPE, codec_subtype);
+  out_type->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
+  out_type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+  MFSetAttributeSize(out_type.get(), MF_MT_FRAME_SIZE,
+                     static_cast<UINT32>(width), static_cast<UINT32>(height));
+  MFSetAttributeRatio(out_type.get(), MF_MT_FRAME_RATE, fps_num, fps_den);
+  MFSetAttributeRatio(out_type.get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+
+  DWORD stream_index = 0;
+  hr = writer->AddStream(out_type.get(), &stream_index);
+  if (FAILED(hr)) return hr;
+
+  ComPtr<IMFMediaType> in_type;
+  hr = MFCreateMediaType(&in_type);
+  if (FAILED(hr)) return hr;
+  in_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+  in_type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
+  in_type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+  MFSetAttributeSize(in_type.get(), MF_MT_FRAME_SIZE,
+                     static_cast<UINT32>(width), static_cast<UINT32>(height));
+  MFSetAttributeRatio(in_type.get(), MF_MT_FRAME_RATE, fps_num, fps_den);
+  MFSetAttributeRatio(in_type.get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+
+  hr = writer->SetInputMediaType(stream_index, in_type.get(), nullptr);
+  if (FAILED(hr)) return hr;
+
+  hr = writer->BeginWriting();
+  if (FAILED(hr)) return hr;
+
+  for (size_t i = 0; i < nv12_frames.size(); ++i) {
+    const auto& frame_bytes = nv12_frames[i];
+    ComPtr<IMFMediaBuffer> buffer;
+    hr = MFCreateMemoryBuffer(static_cast<DWORD>(frame_bytes.size()), &buffer);
+    if (FAILED(hr)) return hr;
+
+    BYTE* dest = nullptr;
+    hr = buffer->Lock(&dest, nullptr, nullptr);
+    if (FAILED(hr)) return hr;
+    std::memcpy(dest, frame_bytes.data(), frame_bytes.size());
+    buffer->Unlock();
+    buffer->SetCurrentLength(static_cast<DWORD>(frame_bytes.size()));
+
+    ComPtr<IMFSample> sample;
+    hr = MFCreateSample(&sample);
+    if (FAILED(hr)) return hr;
+    hr = sample->AddBuffer(buffer.get());
+    if (FAILED(hr)) return hr;
+
+    const LONGLONG pts = static_cast<LONGLONG>(i) * frame_duration_100ns;
+    sample->SetSampleTime(pts);
+    sample->SetSampleDuration(frame_duration_100ns);
+
+    hr = writer->WriteSample(stream_index, sample.get());
+    if (FAILED(hr)) return hr;
+  }
+
+  return writer->Finalize();
+}
+
+std::wstring FindFfmpegExecutable() {
+  wchar_t found[MAX_PATH]{};
+  if (SearchPathW(nullptr, L"ffmpeg.exe", nullptr, MAX_PATH, found, nullptr) > 0) {
+    return std::wstring(found);
+  }
+  wchar_t local_app_data[MAX_PATH]{};
+  if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0,
+                                 local_app_data))) {
+    std::filesystem::path candidate =
+        std::filesystem::path(local_app_data) / L"Planora" / L"tools" /
+        L"ffmpeg.exe";
+    if (std::filesystem::exists(candidate)) {
+      return candidate.wstring();
+    }
+  }
+  return L"";
+}
+
+bool TryEncodeWithFfmpegHevc(
+    const std::vector<std::pair<std::wstring, std::wstring>>& prepared_frames,
+    int target_w,
+    int target_h,
+    double seconds_per_frame,
+    const std::wstring& output_path) {
+  std::wstring ffmpeg = FindFfmpegExecutable();
+  if (ffmpeg.empty() || prepared_frames.empty()) return false;
+
+  CLSID png_clsid{};
+  if (!GetImageEncoderClsid(L"image/png", &png_clsid)) return false;
+
+  wchar_t temp_dir_buf[MAX_PATH]{};
+  if (GetTempPathW(MAX_PATH, temp_dir_buf) == 0) return false;
+  std::filesystem::path work_dir =
+      std::filesystem::path(temp_dir_buf) /
+      (L"PlanoraFFmpeg-" + std::to_wstring(GetTickCount64()));
+  std::error_code ec;
+  std::filesystem::create_directories(work_dir, ec);
+  if (ec) return false;
+
+  struct Cleanup {
+    std::filesystem::path dir;
+    ~Cleanup() {
+      std::error_code ignored;
+      std::filesystem::remove_all(dir, ignored);
+    }
+  } cleanup{work_dir};
+
+  std::filesystem::path list_path = work_dir / L"frames.txt";
+  std::ofstream list_file(list_path, std::ios::binary);
+  if (!list_file.is_open()) return false;
+
+  std::filesystem::path last_rendered;
+  for (size_t i = 0; i < prepared_frames.size(); ++i) {
+    std::unique_ptr<Gdiplus::Bitmap> bmp;
+    if (!RenderFrameBitmap(prepared_frames[i].first, target_w, target_h,
+                           prepared_frames[i].second, &bmp, nullptr)) {
+      return false;
+    }
+    std::filesystem::path out_img =
+        work_dir / (L"frame-" + std::to_wstring(i) + L".png");
+    if (bmp->Save(out_img.wstring().c_str(), &png_clsid, nullptr) != Gdiplus::Ok) {
+      return false;
+    }
+    std::string utf8_path = WideToUtf8(out_img.wstring());
+    std::replace(utf8_path.begin(), utf8_path.end(), '\\', '/');
+    list_file << "file '" << utf8_path << "'\n";
+    list_file << "duration " << seconds_per_frame << "\n";
+    last_rendered = out_img;
+  }
+  if (!last_rendered.empty()) {
+    std::string utf8_path = WideToUtf8(last_rendered.wstring());
+    std::replace(utf8_path.begin(), utf8_path.end(), '\\', '/');
+    list_file << "file '" << utf8_path << "'\n";
+  }
+  list_file.close();
+
+  std::wostringstream cmd;
+  cmd << L"\"" << ffmpeg << L"\" -y -f concat -safe 0 -i \""
+      << list_path.wstring()
+      << L"\" -c:v libx265 -tag:v hvc1 -crf 28 -preset medium -pix_fmt yuv420p -movflags +faststart \""
+      << output_path << L"\"";
+  std::wstring cmd_line = cmd.str();
+
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(nullptr, cmd_line.data(), nullptr, nullptr, FALSE,
+                      CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    return false;
+  }
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD exit_code = 1;
+  GetExitCodeProcess(pi.hProcess, &exit_code);
+  CloseHandle(pi.hProcess);
+  CloseHandle(pi.hThread);
+  return exit_code == 0 && std::filesystem::exists(output_path);
+}
+
+}  // namespace
+
+std::vector<DisplayInfo> ListDisplays() {
+  std::vector<DisplayInfo> displays;
+  EnumDisplayMonitors(nullptr, nullptr, EnumMonitorsCallback,
+                      reinterpret_cast<LPARAM>(&displays));
+  std::stable_sort(displays.begin(), displays.end(),
+                   [](const DisplayInfo& a, const DisplayInfo& b) {
+                     return a.is_primary && !b.is_primary;
+                   });
+  return displays;
+}
+
+CaptureResult CaptureFullScreen(const std::string& output_path,
+                                const std::string& display_id,
+                                int max_width,
+                                int quality) {
+  CaptureResult result;
+  if (!GdiplusSession::EnsureStarted()) {
+    result.error = "GDI+ initialization failed.";
+    return result;
+  }
+
+  auto displays = ListDisplays();
+  if (displays.empty()) {
+    result.error = "No active Windows display found.";
+    return result;
+  }
+
+  DisplayInfo target = displays.front();
+  if (!display_id.empty()) {
+    for (const auto& d : displays) {
+      if (d.id == display_id) {
+        target = d;
+        break;
+      }
+    }
+  }
+  if (target.width <= 0 || target.height <= 0) {
+    result.error = "Target display has invalid bounds.";
+    return result;
+  }
+
+  HDC screen_dc = GetDC(nullptr);
+  if (!screen_dc) {
+    result.error = "GetDC(nullptr) failed.";
+    return result;
+  }
+  HDC mem_dc = CreateCompatibleDC(screen_dc);
+  if (!mem_dc) {
+    ReleaseDC(nullptr, screen_dc);
+    result.error = "CreateCompatibleDC failed.";
+    return result;
+  }
+  HBITMAP hbitmap = CreateCompatibleBitmap(screen_dc, target.width, target.height);
+  if (!hbitmap) {
+    DeleteDC(mem_dc);
+    ReleaseDC(nullptr, screen_dc);
+    result.error = "CreateCompatibleBitmap failed.";
+    return result;
+  }
+
+  HGDIOBJ old_obj = SelectObject(mem_dc, hbitmap);
+  BOOL blt_ok = BitBlt(mem_dc, 0, 0, target.width, target.height, screen_dc,
+                       target.left, target.top, SRCCOPY | CAPTUREBLT);
+  SelectObject(mem_dc, old_obj);
+  DeleteDC(mem_dc);
+  ReleaseDC(nullptr, screen_dc);
+
+  if (!blt_ok) {
+    DeleteObject(hbitmap);
+    result.error = "Screen BitBlt capture failed (session locked or unavailable).";
+    return result;
+  }
+
+  auto captured = std::unique_ptr<Gdiplus::Bitmap>(
+      Gdiplus::Bitmap::FromHBITMAP(hbitmap, nullptr));
+  DeleteObject(hbitmap);
+
+  if (!captured || captured->GetLastStatus() != Gdiplus::Ok) {
+    result.error = "Failed to convert captured HBITMAP to GDI+ bitmap.";
+    return result;
+  }
+
+  auto scaled_size = EvenDimensions(target.width, target.height, max_width);
+  auto final_bmp = std::make_unique<Gdiplus::Bitmap>(
+      scaled_size.first, scaled_size.second, PixelFormat24bppRGB);
+  if (!final_bmp || final_bmp->GetLastStatus() != Gdiplus::Ok) {
+    result.error = "Failed to allocate scaled output bitmap.";
+    return result;
+  }
+
+  {
+    Gdiplus::Graphics g(final_bmp.get());
+    g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+    g.DrawImage(captured.get(), 0, 0, scaled_size.first, scaled_size.second);
+  }
+
+  CLSID jpeg_clsid{};
+  if (!GetImageEncoderClsid(L"image/jpeg", &jpeg_clsid)) {
+    result.error = "JPEG encoder CLSID not found.";
+    return result;
+  }
+
+  std::wstring wide_out = Utf8ToWide(output_path);
+  std::filesystem::path fs_out(wide_out);
+  std::error_code ec;
+  if (fs_out.has_parent_path()) {
+    std::filesystem::create_directories(fs_out.parent_path(), ec);
+  }
+
+  ULONG clamped_quality = static_cast<ULONG>(std::max(30, std::min(100, quality)));
+  Gdiplus::EncoderParameters params{};
+  params.Count = 1;
+  params.Parameter[0].Guid = Gdiplus::EncoderQuality;
+  params.Parameter[0].Type = Gdiplus::EncoderParameterValueTypeLong;
+  params.Parameter[0].NumberOfValues = 1;
+  params.Parameter[0].Value = &clamped_quality;
+
+  if (final_bmp->Save(wide_out.c_str(), &jpeg_clsid, &params) != Gdiplus::Ok) {
+    result.error = "Failed to save captured screenshot to JPEG.";
+    return result;
+  }
+
+  std::uintmax_t file_size = std::filesystem::file_size(fs_out, ec);
+  result.ok = true;
+  result.width = scaled_size.first;
+  result.height = scaled_size.second;
+  result.byte_size = ec ? 0 : static_cast<int64_t>(file_size);
+  return result;
+}
+
+std::vector<uint8_t> EncodeRgbaToJpeg(const std::vector<uint8_t>& rgba_bytes,
+                                      int width,
+                                      int height,
+                                      int quality,
+                                      std::string* error_out) {
+  if (!GdiplusSession::EnsureStarted()) {
+    if (error_out) *error_out = "GDI+ initialization failed.";
+    return {};
+  }
+  if (width <= 0 || height <= 0 ||
+      rgba_bytes.size() < static_cast<size_t>(width) * height * 4) {
+    if (error_out) *error_out = "Invalid RGBA pixel buffer size.";
+    return {};
+  }
+
+  std::vector<uint8_t> bgra(rgba_bytes.size());
+  for (size_t i = 0; i + 3 < rgba_bytes.size(); i += 4) {
+    bgra[i + 0] = rgba_bytes[i + 2];
+    bgra[i + 1] = rgba_bytes[i + 1];
+    bgra[i + 2] = rgba_bytes[i + 0];
+    bgra[i + 3] = rgba_bytes[i + 3];
+  }
+
+  Gdiplus::Bitmap bmp(width, height, width * 4, PixelFormat32bppARGB, bgra.data());
+  if (bmp.GetLastStatus() != Gdiplus::Ok) {
+    if (error_out) *error_out = "Unable to wrap BGRA bitmap.";
+    return {};
+  }
+
+  CLSID jpeg_clsid{};
+  if (!GetImageEncoderClsid(L"image/jpeg", &jpeg_clsid)) {
+    if (error_out) *error_out = "JPEG encoder not found.";
+    return {};
+  }
+
+  IStream* stream = nullptr;
+  if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) || !stream) {
+    if (error_out) *error_out = "CreateStreamOnHGlobal failed.";
+    return {};
+  }
+
+  ULONG clamped_quality = static_cast<ULONG>(std::max(30, std::min(100, quality)));
+  Gdiplus::EncoderParameters params{};
+  params.Count = 1;
+  params.Parameter[0].Guid = Gdiplus::EncoderQuality;
+  params.Parameter[0].Type = Gdiplus::EncoderParameterValueTypeLong;
+  params.Parameter[0].NumberOfValues = 1;
+  params.Parameter[0].Value = &clamped_quality;
+
+  if (bmp.Save(stream, &jpeg_clsid, &params) != Gdiplus::Ok) {
+    stream->Release();
+    if (error_out) *error_out = "GDI+ JPEG encoding to memory stream failed.";
+    return {};
+  }
+
+  STATSTG stat{};
+  if (FAILED(stream->Stat(&stat, STATFLAG_NONAME)) || stat.cbSize.QuadPart == 0) {
+    stream->Release();
+    if (error_out) *error_out = "JPEG memory stream empty.";
+    return {};
+  }
+
+  std::vector<uint8_t> out(static_cast<size_t>(stat.cbSize.QuadPart));
+  LARGE_INTEGER zero{};
+  stream->Seek(zero, STREAM_SEEK_SET, nullptr);
+  ULONG read_bytes = 0;
+  stream->Read(out.data(), static_cast<ULONG>(out.size()), &read_bytes);
+  stream->Release();
+  out.resize(read_bytes);
+  return out;
+}
+
+VideoEncodeResult EncodeTimelapseVideo(const VideoEncodeRequest& request) {
+  VideoEncodeResult result;
+  if (!GdiplusSession::EnsureStarted()) {
+    result.error = "GDI+ initialization failed.";
+    return result;
+  }
+  if (request.frame_paths.empty()) {
+    result.error = "No frames selected for video export.";
+    return result;
+  }
+
+  ScopedCom com;
+  if (!com.ok()) {
+    result.error = "COM initialization failed for Media Foundation.";
+    return result;
+  }
+  ScopedMediaFoundation mf;
+
+  std::wstring first_wide = Utf8ToWide(request.frame_paths[0]);
+  int src_w = 1920;
+  int src_h = 1080;
+  {
+    auto first_bmp = std::make_unique<Gdiplus::Bitmap>(first_wide.c_str());
+    if (!first_bmp || first_bmp->GetLastStatus() != Gdiplus::Ok ||
+        first_bmp->GetWidth() == 0) {
+      result.error = "Unable to decode first screenshot: " + request.frame_paths[0];
+      return result;
+    }
+    src_w = static_cast<int>(first_bmp->GetWidth());
+    src_h = static_cast<int>(first_bmp->GetHeight());
+  }
+
+  auto dims = EvenDimensions(src_w, src_h, request.max_width);
+  const int target_w = dims.first;
+  const int target_h = dims.second;
+  const UINT32 bitrate = target_w >= 1600 ? 1600000U : 900000U;
+  const double clamped_spf = std::max(0.25, std::min(5.0, request.seconds_per_frame));
+  const UINT32 fps_num = static_cast<UINT32>(std::max(1LL, std::llround(10.0 / clamped_spf)));
+  const UINT32 fps_den = 10U;
+  const LONGLONG frame_duration_100ns =
+      static_cast<LONGLONG>(std::llround(clamped_spf * 10000000.0));
+
+  std::vector<std::pair<std::wstring, std::wstring>> prepared;
+  prepared.reserve(request.frame_paths.size());
+  std::vector<std::vector<uint8_t>> nv12_frames;
+  nv12_frames.reserve(request.frame_paths.size());
+
+  for (size_t i = 0; i < request.frame_paths.size(); ++i) {
+    std::wstring path_w = Utf8ToWide(request.frame_paths[i]);
+    std::wstring caption_w =
+        (request.show_watermark && i < request.captions.size())
+            ? Utf8ToWide(request.captions[i])
+            : L"";
+    prepared.emplace_back(path_w, caption_w);
+
+    std::unique_ptr<Gdiplus::Bitmap> canvas;
+    std::string decode_err;
+    if (!RenderFrameBitmap(path_w, target_w, target_h, caption_w, &canvas, &decode_err)) {
+      result.error = decode_err;
+      return result;
+    }
+    std::vector<uint8_t> nv12;
+    if (!BitmapToNv12(*canvas, target_w, target_h, &nv12)) {
+      result.error = "Failed to convert frame to NV12.";
+      return result;
+    }
+    nv12_frames.push_back(std::move(nv12));
+  }
+
+  std::wstring out_wide = Utf8ToWide(request.output_path);
+  std::filesystem::path fs_out(out_wide);
+  std::error_code ec;
+  if (fs_out.has_parent_path()) {
+    std::filesystem::create_directories(fs_out.parent_path(), ec);
+  }
+  std::filesystem::remove(fs_out, ec);
+
+  HRESULT hr_hevc = E_FAIL;
+  if (mf.started) {
+    hr_hevc = WriteWithSinkWriter(MFVideoFormat_HEVC, target_w, target_h, bitrate,
+                                  fps_num, fps_den, frame_duration_100ns,
+                                  nv12_frames, out_wide);
+    if (SUCCEEDED(hr_hevc)) {
+      std::uintmax_t sz = std::filesystem::file_size(fs_out, ec);
+      result.ok = true;
+      result.output_path = request.output_path;
+      result.codec = "H.265 (HEVC)";
+      result.frame_count = static_cast<int>(request.frame_paths.size());
+      result.byte_size = ec ? 0 : static_cast<int64_t>(sz);
+      result.duration_seconds =
+          static_cast<double>(request.frame_paths.size()) * clamped_spf;
+      return result;
+    }
+    std::filesystem::remove(fs_out, ec);
+  }
+
+  if (TryEncodeWithFfmpegHevc(prepared, target_w, target_h, clamped_spf, out_wide)) {
+    std::uintmax_t sz = std::filesystem::file_size(fs_out, ec);
+    result.ok = true;
+    result.output_path = request.output_path;
+    result.codec = "H.265 (HEVC / libx265)";
+    result.frame_count = static_cast<int>(request.frame_paths.size());
+    result.byte_size = ec ? 0 : static_cast<int64_t>(sz);
+    result.duration_seconds =
+        static_cast<double>(request.frame_paths.size()) * clamped_spf;
+    return result;
+  }
+
+  if (mf.started) {
+    HRESULT hr_h264 = WriteWithSinkWriter(MFVideoFormat_H264, target_w, target_h,
+                                          bitrate, fps_num, fps_den,
+                                          frame_duration_100ns, nv12_frames,
+                                          out_wide);
+    if (SUCCEEDED(hr_h264)) {
+      std::uintmax_t sz = std::filesystem::file_size(fs_out, ec);
+      result.ok = true;
+      result.output_path = request.output_path;
+      result.codec = "H.264";
+      result.fallback_reason =
+          "Windows HEVC Video Extension / ffmpeg was unavailable; fell back to H.264.";
+      result.frame_count = static_cast<int>(request.frame_paths.size());
+      result.byte_size = ec ? 0 : static_cast<int64_t>(sz);
+      result.duration_seconds =
+          static_cast<double>(request.frame_paths.size()) * clamped_spf;
+      return result;
+    }
+  }
+
+  result.error =
+      "Both Windows Media Foundation HEVC/H.264 and ffmpeg encoding failed.";
+  return result;
+}
+
+bool RevealInExplorer(const std::string& file_path) {
+  std::wstring wide = Utf8ToWide(file_path);
+  if (wide.empty()) return false;
+  std::error_code ec;
+  if (!std::filesystem::exists(wide, ec)) return false;
+  std::wstring arg = L"/select,\"" + wide + L"\"";
+  HINSTANCE res = ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(),
+                                nullptr, SW_SHOWNORMAL);
+  return reinterpret_cast<INT_PTR>(res) > 32;
+}
+
+}  // namespace writing_process

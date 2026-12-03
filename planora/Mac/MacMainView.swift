@@ -32,6 +32,7 @@ extension EnvironmentValues {
 struct MacMainView: View {
     @Bindable var store: PlanoraStore
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @State private var selection: MacDestination? = .home
     @State private var selectedTaskID: PlanoraTask.ID?
     @State private var isShowingCreateFlow = false
@@ -67,7 +68,7 @@ struct MacMainView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .containerBackground(
-            selection == .intelligence
+            selection == .intelligence && colorScheme == .dark
                 ? AnyShapeStyle(Color(red: 0.018, green: 0.020, blue: 0.028))
                 : AnyShapeStyle(.windowBackground),
             for: .window
@@ -268,6 +269,8 @@ struct MacMainView: View {
             MacMessagesWorkspaceView()
         case .intelligence:
             PlanoraAIWorkspaceView(store: store)
+        case .writingProcess:
+            MacWritingProcessView()
         case .profile:
             MacProfileView(store: store)
         }
@@ -308,6 +311,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
     case attendance
     case messages
     case intelligence
+    case writingProcess
     case profile
 
     var id: String { rawValue }
@@ -322,6 +326,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
         case .attendance: String(localized: "Attendance")
         case .messages: String(localized: "Messages")
         case .intelligence: "Planora AI"
+        case .writingProcess: WritingProcessController.localized("Writing Process", "写作过程")
         case .profile: String(localized: "Profile")
         }
     }
@@ -336,6 +341,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
         case .attendance: "person.badge.clock"
         case .messages: "envelope"
         case .intelligence: "sparkles"
+        case .writingProcess: "record.circle"
         case .profile: "person.crop.circle"
         }
     }
@@ -396,6 +402,7 @@ private struct MacSidebar: View {
                     link(.today)
                     link(.week)
                     link(.intelligence)
+                    link(.writingProcess)
                 }
 
                 if !pinnedTasks.isEmpty {
@@ -505,6 +512,11 @@ private struct MacSidebar: View {
                 .accessibilityHidden(true)
             Text(destination.title)
             Spacer(minLength: 0)
+            if destination == .writingProcess && WritingProcessController.shared.recordingState.isActive {
+                Circle()
+                    .fill(WritingProcessController.shared.recordingState.isRecording ? Color.red : Color.orange)
+                    .frame(width: 7, height: 7)
+            }
         }
             .badge(destination == .messages ? unreadMessages.count : 0)
             .tag(destination)

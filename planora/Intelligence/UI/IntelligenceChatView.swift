@@ -66,6 +66,7 @@ struct IntelligenceChatView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private let t = IntelligenceSettingsView.title
+    private var isEffectiveDark: Bool { onClose != nil || colorScheme == .dark }
     private var messages: [AIChatMessage] { session.current?.messages ?? [] }
     private var replying: Bool { session.replyingTo != nil && session.replyingTo == session.currentID }
     private var activeModel: InstalledAIModel? { manager.modelForRequest(needsEnhancedUnderstanding: true) }
@@ -116,7 +117,8 @@ struct IntelligenceChatView: View {
                 Color.clear
             }
         }
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, onClose != nil ? .dark : colorScheme)
+        .preferredColorScheme(onClose != nil ? .dark : nil)
         .task {
             await session.load()
             if manager.installedModels.isEmpty { await manager.refreshModels() }
@@ -151,7 +153,7 @@ struct IntelligenceChatView: View {
     private var chatMainPane: some View {
         VStack(spacing: 0) {
             chatHeader
-            Divider().overlay(Color.white.opacity(0.10))
+            Divider().overlay(isEffectiveDark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
 
             Group {
                 if messages.isEmpty && !replying {
@@ -259,7 +261,7 @@ struct IntelligenceChatView: View {
                 Button(action: workspaceDrawerToggle) {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isEffectiveDark ? Color.white : Color.primary)
                         .frame(width: 30, height: 30)
                         .contentShape(Circle())
                 }
@@ -281,7 +283,7 @@ struct IntelligenceChatView: View {
                         Capsule().frame(width: 14, height: 1.8)
                         Capsule().frame(width: 9, height: 1.8)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(isEffectiveDark ? Color.white : Color.primary)
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
                 }
@@ -296,7 +298,7 @@ struct IntelligenceChatView: View {
                 HStack(spacing: 0) {
                     Text(session.current?.title ?? (workspaceDrawerToggle != nil ? t("New Chat", "新聊天") : t("Study Assistant", "学习助手")))
                         .font(.headline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isEffectiveDark ? Color.white : Color.primary)
                         .lineLimit(1)
                     Spacer()
                 }
@@ -324,7 +326,7 @@ struct IntelligenceChatView: View {
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(isEffectiveDark ? Color.white : Color.primary)
                                 .frame(width: 30, height: 30)
                                 .contentShape(Circle())
                         }
@@ -359,7 +361,7 @@ struct IntelligenceChatView: View {
                         Button(action: onClose) {
                             Image(systemName: "xmark")
                                 .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(isEffectiveDark ? Color.white : Color.primary)
                                 .frame(width: 30, height: 30)
                                 .contentShape(Circle())
                         }
@@ -1443,7 +1445,9 @@ struct IntelligenceChatView: View {
                     .padding(.horizontal, message.role == .user ? 13 : 0)
                     .padding(.vertical, message.role == .user ? 8 : 0)
                     .background(
-                        message.role == .user ? Color.white.opacity(0.12) : .clear,
+                        message.role == .user
+                            ? (isEffectiveDark ? Color.white.opacity(0.12) : Color.accentColor.opacity(0.12))
+                            : .clear,
                         in: userBubbleShape
                     )
                 if message.role == .assistant, let sources = message.sources, !sources.isEmpty {

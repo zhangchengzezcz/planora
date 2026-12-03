@@ -150,31 +150,37 @@ struct PlanoraSiriGlassBackdrop: NSViewRepresentable {
 
 /// Pure glossy obsidian surface for the main-window AI workspace without bottom white wash.
 struct PlanoraSiriWorkspaceBackground: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.015, green: 0.016, blue: 0.022),
-                    Color(red: 0.032, green: 0.036, blue: 0.048),
-                    Color(red: 0.055, green: 0.062, blue: 0.082)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+    @Environment(\.colorScheme) private var colorScheme
 
-            // Whisper-subtle glossy studio sheen near the top edge, keeping text area deep black.
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(0.06),
-                    Color.white.opacity(0.015),
-                    Color.clear
-                ],
-                startPoint: .top,
-                endPoint: UnitPoint(x: 0.5, y: 0.28)
-            )
-            .allowsHitTesting(false)
+    var body: some View {
+        if colorScheme == .dark {
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.015, green: 0.016, blue: 0.022),
+                        Color(red: 0.032, green: 0.036, blue: 0.048),
+                        Color(red: 0.055, green: 0.062, blue: 0.082)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                // Whisper-subtle glossy studio sheen near the top edge, keeping text area deep black.
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.06),
+                        Color.white.opacity(0.015),
+                        Color.clear
+                    ],
+                    startPoint: .top,
+                    endPoint: UnitPoint(x: 0.5, y: 0.28)
+                )
+                .allowsHitTesting(false)
+            }
+            .ignoresSafeArea()
+        } else {
+            Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
         }
-        .ignoresSafeArea()
     }
 }
 #endif

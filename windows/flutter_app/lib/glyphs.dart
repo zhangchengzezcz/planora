@@ -50,6 +50,8 @@ enum Glyph {
   palette,
   drive,
   refresh,
+  record,
+  film,
 }
 
 class Mark extends StatelessWidget {
@@ -459,6 +461,14 @@ class _Mark extends CustomPainter {
           stroke,
         );
         path([(16.2, 4.4), (19.6, 5.2), (18.8, 8.6)]);
+      case Glyph.record:
+        circle(12, 12, 8.2);
+        circle(12, 12, 3.6, true);
+      case Glyph.film:
+        rect(3.5, 5, 20.5, 19, 2.5);
+        line(7.5, 5, 7.5, 19);
+        line(16.5, 5, 16.5, 19);
+        line(3.5, 12, 20.5, 12);
     }
   }
 

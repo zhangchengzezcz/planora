@@ -7,9 +7,13 @@
 #include <flutter/method_channel.h>
 #include <shellapi.h>
 
+#include <atomic>
 #include <memory>
+#include <mutex>
+#include <vector>
 
 #include "win32_window.h"
+#include "writing_process_native.h"
 
 // A window that hosts the Flutter desktop view and optional Win32 system tray.
 class FlutterWindow : public Win32Window {
@@ -36,6 +40,18 @@ class FlutterWindow : public Win32Window {
   NOTIFYICONDATAW tray_icon_{};
   bool tray_installed_ = false;
   bool close_to_tray_ = false;
+
+  struct PendingVideoResult {
+    std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> callback;
+    writing_process::VideoEncodeResult result;
+  };
+  struct VideoResultQueue {
+    std::mutex mutex;
+    bool alive = true;
+    std::vector<PendingVideoResult> items;
+  };
+  std::shared_ptr<VideoResultQueue> video_queue_ =
+      std::make_shared<VideoResultQueue>();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

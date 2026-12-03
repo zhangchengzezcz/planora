@@ -18,6 +18,7 @@ import 'task_schedule.dart';
 import 'windows_reminders.dart';
 import 'windows_updater.dart';
 import 'workspace.dart';
+import 'writing_process.dart';
 
 String tr(BuildContext context, String en, String zh) =>
     Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
@@ -185,6 +186,7 @@ enum Screen {
   today,
   week,
   assistant,
+  writingProcess,
   profile,
   settings,
 }
@@ -198,6 +200,7 @@ const glyphFor = {
   Screen.today: Glyph.sun,
   Screen.week: Glyph.calendar,
   Screen.assistant: Glyph.sparkles,
+  Screen.writingProcess: Glyph.record,
   Screen.profile: Glyph.profile,
   Screen.settings: Glyph.settings,
 };
@@ -227,6 +230,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
   late final WindowsLocalAiManager localAi;
   late final AiData aiData;
   late final WindowsReminders backgroundReminders;
+  late final WritingProcessController writingProcess;
   bool nativeReminders = false;
   bool schoolSyncOpen = false;
   Timer? reminderTimer;
@@ -254,6 +258,8 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     localAi = WindowsLocalAiManager(db);
     aiData = AiData(db, localAi: localAi);
     backgroundReminders = WindowsReminders(db);
+    writingProcess = WritingProcessController(db.folder);
+    unawaited(writingProcess.initialize());
     WidgetsBinding.instance.addObserver(this);
     capture.load();
     if (!Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -386,6 +392,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     search.dispose();
     searchFocus.dispose();
     capture.dispose();
+    writingProcess.dispose();
     reminderTimer?.cancel();
     super.dispose();
   }
@@ -399,6 +406,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     Screen.today => t('Today', '今天'),
     Screen.week => t('This Week', '本周'),
     Screen.assistant => 'Planora AI',
+    Screen.writingProcess => t('Writing Process', '写作过程'),
     Screen.profile => t('Profile', '个人资料'),
     Screen.settings => t('Settings', '设置'),
   };
@@ -922,7 +930,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
         Screen.attendance,
         Screen.messages,
       ],
-      [Screen.today, Screen.week, Screen.assistant],
+      [Screen.today, Screen.week, Screen.assistant, Screen.writingProcess],
     ];
     final pinned = pending.where((x) => x['isPinned'] == true).take(7).toList();
     return Material(
@@ -1023,6 +1031,27 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                       screen == item,
                       compact,
                       () => navigate(item),
+                      trailingBadge: item == Screen.writingProcess
+                          ? ListenableBuilder(
+                              listenable: writingProcess,
+                              builder: (_, _) {
+                                if (!writingProcess.isActive || compact) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Container(
+                                  width: 7,
+                                  height: 7,
+                                  margin: const EdgeInsets.only(right: 8),
+                                  decoration: BoxDecoration(
+                                    color: writingProcess.isRecording
+                                        ? const Color(0xFFE53935)
+                                        : const Color(0xFFFB8C00),
+                                    shape: BoxShape.circle,
+                                  ),
+                                );
+                              },
+                            )
+                          : null,
                     ),
                 ],
                 if (pinned.isNotEmpty && !compact) ...[
@@ -1104,8 +1133,9 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     String label,
     bool current,
     bool compact,
-    VoidCallback onTap,
-  ) => Padding(
+    VoidCallback onTap, {
+    Widget? trailingBadge,
+  }) => Padding(
     padding: const EdgeInsets.only(bottom: 1),
     child: Material(
       color: current
@@ -1137,6 +1167,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                           : colors.onSurfaceVariant,
                     ),
                   ),
+                if (!compact && trailingBadge != null) trailingBadge,
               ],
             ),
           ),
@@ -1173,6 +1204,10 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
             ),
           );
         },
+      ),
+      Screen.writingProcess => WritingProcessView(
+        controller: writingProcess,
+        activeTasks: pending,
       ),
       Screen.profile => scroll(
         MacProfileView(

@@ -4,3 +4,5 @@ build/
 .idea/
 *.iml
 windows/flutter/ephemeral/
+# Widget Preview related
+.widget_preview/

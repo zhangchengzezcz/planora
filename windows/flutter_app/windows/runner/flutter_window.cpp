@@ -5,9 +5,12 @@
 
 #include <optional>
 #include <regex>
+#include <thread>
+#include <utility>
 
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
+#include "writing_process_native.h"
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -33,6 +36,7 @@ void ApplyWindows11Backdrop(HWND hwnd, bool dark) {
   DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &mica, sizeof(mica));
 }
 constexpr UINT kTrayCallbackMessage = WM_APP + 42;
+constexpr UINT kVideoEncodeDoneMessage = WM_APP + 43;
 constexpr UINT kTrayIconId = 1001;
 constexpr UINT kMenuOpenMain = 41001;
 constexpr UINT kMenuAskAi = 41002;
@@ -198,6 +202,191 @@ bool FlutterWindow::OnCreate() {
     } else if (call.method_name() == "quitApp") {
       RemoveTrayIcon();
       PostQuitMessage(0);
+    } else if (call.method_name() == "listDisplays") {
+      auto displays = writing_process::ListDisplays();
+      flutter::EncodableList list;
+      list.reserve(displays.size());
+      for (const auto& d : displays) {
+        flutter::EncodableMap entry;
+        entry[flutter::EncodableValue("id")] = flutter::EncodableValue(d.id);
+        entry[flutter::EncodableValue("name")] = flutter::EncodableValue(d.name);
+        entry[flutter::EncodableValue("width")] = flutter::EncodableValue(d.width);
+        entry[flutter::EncodableValue("height")] = flutter::EncodableValue(d.height);
+        entry[flutter::EncodableValue("isPrimary")] =
+            flutter::EncodableValue(d.is_primary);
+        list.push_back(flutter::EncodableValue(std::move(entry)));
+      }
+      result->Success(flutter::EncodableValue(std::move(list)));
+      return;
+    } else if (call.method_name() == "captureFullScreen") {
+      const auto* args =
+          call.arguments()
+              ? std::get_if<flutter::EncodableMap>(call.arguments())
+              : nullptr;
+      if (!args) {
+        result->Error("invalid_args");
+        return;
+      }
+      auto read_string = [&](const char* key) -> std::string {
+        auto it = args->find(flutter::EncodableValue(key));
+        if (it == args->end()) return "";
+        const auto* s = std::get_if<std::string>(&it->second);
+        return s ? *s : "";
+      };
+      auto read_int = [&](const char* key, int fallback) -> int {
+        auto it = args->find(flutter::EncodableValue(key));
+        if (it == args->end()) return fallback;
+        if (const auto* v = std::get_if<int32_t>(&it->second)) return *v;
+        if (const auto* v = std::get_if<int64_t>(&it->second)) {
+          return static_cast<int>(*v);
+        }
+        return fallback;
+      };
+
+      std::string output_path = read_string("outputPath");
+      if (output_path.empty()) {
+        result->Error("invalid_output_path");
+        return;
+      }
+      auto cap = writing_process::CaptureFullScreen(
+          output_path, read_string("displayId"), read_int("maxWidth", 1920),
+          read_int("quality", 82));
+      flutter::EncodableMap reply;
+      reply[flutter::EncodableValue("ok")] = flutter::EncodableValue(cap.ok);
+      reply[flutter::EncodableValue("width")] =
+          flutter::EncodableValue(cap.width);
+      reply[flutter::EncodableValue("height")] =
+          flutter::EncodableValue(cap.height);
+      reply[flutter::EncodableValue("byteSize")] =
+          flutter::EncodableValue(cap.byte_size);
+      if (!cap.error.empty()) {
+        reply[flutter::EncodableValue("error")] =
+            flutter::EncodableValue(cap.error);
+      }
+      result->Success(flutter::EncodableValue(std::move(reply)));
+      return;
+    } else if (call.method_name() == "encodeRgbaToJpeg") {
+      const auto* args =
+          call.arguments()
+              ? std::get_if<flutter::EncodableMap>(call.arguments())
+              : nullptr;
+      if (!args) {
+        result->Error("invalid_args");
+        return;
+      }
+      auto it_bytes = args->find(flutter::EncodableValue("bytes"));
+      auto it_w = args->find(flutter::EncodableValue("width"));
+      auto it_h = args->find(flutter::EncodableValue("height"));
+      if (it_bytes == args->end() || it_w == args->end() || it_h == args->end()) {
+        result->Error("invalid_args");
+        return;
+      }
+      const auto* bytes = std::get_if<std::vector<uint8_t>>(&it_bytes->second);
+      int w = std::get_if<int32_t>(&it_w->second) ? *std::get_if<int32_t>(&it_w->second) : 0;
+      int h = std::get_if<int32_t>(&it_h->second) ? *std::get_if<int32_t>(&it_h->second) : 0;
+      int quality = 88;
+      auto it_q = args->find(flutter::EncodableValue("quality"));
+      if (it_q != args->end() && std::get_if<int32_t>(&it_q->second)) {
+        quality = *std::get_if<int32_t>(&it_q->second);
+      }
+      if (!bytes || w <= 0 || h <= 0) {
+        result->Error("invalid_image");
+        return;
+      }
+      std::string err;
+      auto jpg = writing_process::EncodeRgbaToJpeg(*bytes, w, h, quality, &err);
+      if (jpg.empty()) {
+        result->Error("jpeg_encode_failed", err);
+        return;
+      }
+      result->Success(flutter::EncodableValue(std::move(jpg)));
+      return;
+    } else if (call.method_name() == "encodeTimelapseVideo") {
+      const auto* args =
+          call.arguments()
+              ? std::get_if<flutter::EncodableMap>(call.arguments())
+              : nullptr;
+      if (!args) {
+        result->Error("invalid_args");
+        return;
+      }
+      writing_process::VideoEncodeRequest req;
+      if (auto it = args->find(flutter::EncodableValue("framePaths"));
+          it != args->end()) {
+        if (const auto* list =
+                std::get_if<flutter::EncodableList>(&it->second)) {
+          for (const auto& item : *list) {
+            if (const auto* s = std::get_if<std::string>(&item)) {
+              req.frame_paths.push_back(*s);
+            }
+          }
+        }
+      }
+      if (auto it = args->find(flutter::EncodableValue("captions"));
+          it != args->end()) {
+        if (const auto* list =
+                std::get_if<flutter::EncodableList>(&it->second)) {
+          for (const auto& item : *list) {
+            if (const auto* s = std::get_if<std::string>(&item)) {
+              req.captions.push_back(*s);
+            }
+          }
+        }
+      }
+      if (auto it = args->find(flutter::EncodableValue("outputPath"));
+          it != args->end()) {
+        if (const auto* s = std::get_if<std::string>(&it->second)) {
+          req.output_path = *s;
+        }
+      }
+      if (auto it = args->find(flutter::EncodableValue("maxWidth"));
+          it != args->end()) {
+        if (const auto* v = std::get_if<int32_t>(&it->second)) {
+          req.max_width = *v;
+        }
+      }
+      if (auto it = args->find(flutter::EncodableValue("secondsPerFrame"));
+          it != args->end()) {
+        if (const auto* v = std::get_if<double>(&it->second)) {
+          req.seconds_per_frame = *v;
+        }
+      }
+      if (auto it = args->find(flutter::EncodableValue("showWatermark"));
+          it != args->end()) {
+        if (const auto* v = std::get_if<bool>(&it->second)) {
+          req.show_watermark = *v;
+        }
+      }
+      if (req.frame_paths.empty() || req.output_path.empty()) {
+        result->Error("invalid_args");
+        return;
+      }
+
+      auto queue = video_queue_;
+      std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> shared_cb =
+          std::move(result);
+      std::thread([hwnd, queue, req = std::move(req),
+                   cb = std::move(shared_cb)]() mutable {
+        auto encoded = writing_process::EncodeTimelapseVideo(req);
+        {
+          std::lock_guard<std::mutex> lock(queue->mutex);
+          if (!queue->alive) return;
+          queue->items.push_back(PendingVideoResult{std::move(cb), std::move(encoded)});
+        }
+        PostMessage(hwnd, kVideoEncodeDoneMessage, 0, 0);
+      }).detach();
+      return;
+    } else if (call.method_name() == "revealInExplorer") {
+      const auto* raw_path = call.arguments()
+                                 ? std::get_if<std::string>(call.arguments())
+                                 : nullptr;
+      if (!raw_path || raw_path->empty()) {
+        result->Error("invalid_path");
+        return;
+      }
+      result->Success(flutter::EncodableValue(
+          writing_process::RevealInExplorer(*raw_path)));
+      return;
     } else if (call.method_name() != "state") {
       result->NotImplemented();
       return;
@@ -217,6 +406,11 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (video_queue_) {
+    std::lock_guard<std::mutex> lock(video_queue_->mutex);
+    video_queue_->alive = false;
+    video_queue_->items.clear();
+  }
   RemoveTrayIcon();
   window_channel_.reset();
   if (flutter_controller_) {
@@ -262,6 +456,37 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+    case kVideoEncodeDoneMessage: {
+      std::vector<PendingVideoResult> completed;
+      if (video_queue_) {
+        std::lock_guard<std::mutex> lock(video_queue_->mutex);
+        completed.swap(video_queue_->items);
+      }
+      for (auto& item : completed) {
+        if (!item.callback) continue;
+        const auto& r = item.result;
+        if (r.ok) {
+          flutter::EncodableMap reply;
+          reply[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
+          reply[flutter::EncodableValue("outputPath")] =
+              flutter::EncodableValue(r.output_path);
+          reply[flutter::EncodableValue("codec")] =
+              flutter::EncodableValue(r.codec);
+          reply[flutter::EncodableValue("fallbackReason")] =
+              flutter::EncodableValue(r.fallback_reason);
+          reply[flutter::EncodableValue("frameCount")] =
+              flutter::EncodableValue(r.frame_count);
+          reply[flutter::EncodableValue("byteSize")] =
+              flutter::EncodableValue(r.byte_size);
+          reply[flutter::EncodableValue("durationSeconds")] =
+              flutter::EncodableValue(r.duration_seconds);
+          item.callback->Success(flutter::EncodableValue(std::move(reply)));
+        } else {
+          item.callback->Error("video_encode_failed", r.error);
+        }
+      }
+      return 0;
+    }
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
