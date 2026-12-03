@@ -304,7 +304,15 @@ class Workspace {
       if (messages != null) {
         updated['messages'] = [
           for (final m in messages)
-            {'id': uuid(), 'externalSourceRawValue': 'manageBac', ...m},
+            {
+              'id': uuid(),
+              'externalSourceRawValue': 'manageBac',
+              if (string(m, 'remoteIdentifier').isNotEmpty &&
+                  string(m, 'externalIdentifier').isEmpty)
+                'externalIdentifier':
+                    'managebac:$schoolHost:notification:${string(m, 'remoteIdentifier')}',
+              ...m,
+            },
         ];
       }
       if (schedule != null) {

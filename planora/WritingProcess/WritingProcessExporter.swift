@@ -364,7 +364,7 @@ enum WritingProcessExporter {
                     startNumber: start + 1,
                     pageIndex: pageIndex,
                     pageCount: pageCount,
-                    layout: options.layout,
+                    options: options,
                     storage: storage,
                     dateFormatter: dateFormatter
                 )
@@ -423,7 +423,7 @@ enum WritingProcessExporter {
                         startNumber: start + 1,
                         pageIndex: pageIndex,
                         pageCount: pageCount,
-                        layout: options.layout,
+                        options: options,
                         storage: storage,
                         dateFormatter: dateFormatter
                     )
@@ -486,7 +486,7 @@ enum WritingProcessExporter {
                         startNumber: start + 1,
                         pageIndex: pageIndex,
                         pageCount: pageCount,
-                        layout: options.layout,
+                        options: options,
                         storage: storage,
                         dateFormatter: dateFormatter
                     )
@@ -527,146 +527,176 @@ enum WritingProcessExporter {
         startNumber: Int,
         pageIndex: Int,
         pageCount: Int,
-        layout: WritingStoryboardLayout,
+        options: WritingStoryboardExportOptions,
         storage: WritingProcessStorage,
         dateFormatter: DateFormatter
     ) {
         ctx.interpolationQuality = .high
-        ctx.setFillColor(red: 248.0 / 255.0, green: 249.0 / 255.0, blue: 251.0 / 255.0, alpha: 1.0)
+        // Pure white page background, pure black typography, zero borders or divider lines.
+        ctx.setFillColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
 
-        let margin: CGFloat = 26
-        let headerHeight: CGFloat = pageIndex == 0 ? 58 : 34
-        let isChinese = PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh"
-
-        // Header block (top-left coordinates mapped into unflipped CGContext)
-        let titleRect = cgRect(topLeftX: margin, topLeftY: 18, width: pageWidth - margin * 2 - 110, height: 26, pageHeight: pageHeight)
-        let pageLabel = isChinese
-            ? "第 \(pageIndex + 1) / \(pageCount) 页"
-            : "Page \(pageIndex + 1) of \(pageCount)"
-        let pageRect = cgRect(topLeftX: pageWidth - margin - 110, topLeftY: 20, width: 110, height: 18, pageHeight: pageHeight)
-
-        drawText(
-            project.title,
-            in: ctx,
-            rect: titleRect,
-            font: .systemFont(ofSize: pageIndex == 0 ? 18 : 14, weight: .bold),
-            color: NSColor(calibratedRed: 0.09, green: 0.11, blue: 0.16, alpha: 1.0)
-        )
-        drawText(
-            pageLabel,
-            in: ctx,
-            rect: pageRect,
-            font: .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold),
-            color: NSColor(calibratedRed: 0.35, green: 0.39, blue: 0.47, alpha: 1.0),
-            alignment: .right
-        )
+        let layout = options.layout
+        let isChinese = options.language == .chinese
+        let pureBlack = NSColor(calibratedRed: 0, green: 0, blue: 0, alpha: 1.0)
+        let marginX: CGFloat = 22
+        let footerH: CGFloat = 22
+        var gridTop: CGFloat = 16
 
         if pageIndex == 0 {
-            let firstDate = dateFormatter.string(from: allFrames.first?.capturedAt ?? project.createdAt)
-            let lastDate = dateFormatter.string(from: allFrames.last?.capturedAt ?? project.updatedAt)
-            let durationText = formatDuration(project.totalActiveSeconds, isChinese: isChinese)
-            let intervalText = isChinese ? "每 \(project.intervalSeconds) 秒" : "Every \(project.intervalSeconds)s"
-            var summaryParts: [String] = []
-            if let taskTitle = project.linkedTaskTitle, !taskTitle.isEmpty {
-                summaryParts.append(isChinese ? "关联任务：\(taskTitle)" : "Task: \(taskTitle)")
-            }
-            summaryParts.append("\(firstDate) → \(lastDate)")
-            summaryParts.append(isChinese ? "有效写作：\(durationText)" : "Active: \(durationText)")
-            summaryParts.append(intervalText)
-            summaryParts.append(isChinese ? "已选 \(allFrames.count) / 共 \(project.frames.count) 张" : "\(allFrames.count) of \(project.frames.count) frames")
-
-            let metaRect = cgRect(topLeftX: margin, topLeftY: 44, width: pageWidth - margin * 2, height: 18, pageHeight: pageHeight)
+            var cursorY: CGFloat = 14
+            let titleRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: pageWidth - marginX * 2, height: 22, pageHeight: pageHeight)
             drawText(
-                summaryParts.joined(separator: "   ·   "),
+                project.title,
+                in: ctx,
+                rect: titleRect,
+                font: .systemFont(ofSize: 16, weight: .bold),
+                color: pureBlack
+            )
+            cursorY += 20
+
+            if let taskTitle = project.linkedTaskTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !taskTitle.isEmpty {
+                let taskRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: pageWidth - marginX * 2, height: 15, pageHeight: pageHeight)
+                drawText(
+                    isChinese ? "关联任务：\(taskTitle)" : "Linked task: \(taskTitle)",
+                    in: ctx,
+                    rect: taskRect,
+                    font: .systemFont(ofSize: 10, weight: .regular),
+                    color: pureBlack
+                )
+                cursorY += 15
+            }
+
+            let rangeFormatter = DateFormatter()
+            rangeFormatter.locale = Locale(identifier: "en_US_POSIX")
+            rangeFormatter.dateFormat = "yyyy-MM-dd HH:mm"
+            let dayOnlyFmt = DateFormatter()
+            dayOnlyFmt.locale = Locale(identifier: "en_US_POSIX")
+            dayOnlyFmt.dateFormat = "yyyy-MM-dd"
+            let timeOnlyFmt = DateFormatter()
+            timeOnlyFmt.locale = Locale(identifier: "en_US_POSIX")
+            timeOnlyFmt.dateFormat = "HH:mm"
+
+            let startDate = allFrames.first?.capturedAt ?? project.createdAt
+            let endDate = allFrames.last?.capturedAt ?? project.updatedAt
+            let rangeText = dayOnlyFmt.string(from: startDate) == dayOnlyFmt.string(from: endDate)
+                ? "\(rangeFormatter.string(from: startDate)) – \(timeOnlyFmt.string(from: endDate))"
+                : "\(rangeFormatter.string(from: startDate)) – \(rangeFormatter.string(from: endDate))"
+
+            let durationText = formatDuration(project.totalActiveSeconds, isChinese: isChinese)
+            let speedLabel: String
+            if project.intervalSeconds < 60 {
+                speedLabel = isChinese ? "每 \(project.intervalSeconds) 秒" : "Every \(project.intervalSeconds)s"
+            } else {
+                let mins = project.intervalSeconds / 60
+                speedLabel = isChinese ? "每 \(mins) 分钟" : "Every \(mins) min"
+            }
+
+            let breaks = project.interruptionSummary
+            var metaParts: [String] = [
+                rangeText,
+                isChinese ? "总时长：\(durationText)" : "Total time: \(durationText)",
+                isChinese ? "采集频率：\(speedLabel)" : "Record speed: \(speedLabel)",
+            ]
+            if allFrames.count < project.frames.count {
+                metaParts.append(isChinese
+                    ? "已选：\(allFrames.count) / \(project.frames.count)"
+                    : "Selected: \(allFrames.count) / \(project.frames.count)")
+            }
+            if breaks.count > 0 {
+                let breakDuration = formatDuration(breaks.totalBreakSeconds, isChinese: isChinese)
+                metaParts.append(isChinese
+                    ? "中途中断：\(breaks.count) 次（共 \(breakDuration)）"
+                    : "Breaks: \(breaks.count) (\(breakDuration))")
+            }
+
+            let metaRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: pageWidth - marginX * 2, height: 15, pageHeight: pageHeight)
+            drawText(
+                metaParts.joined(separator: "    "),
                 in: ctx,
                 rect: metaRect,
-                font: .systemFont(ofSize: 10.5, weight: .medium),
-                color: NSColor(calibratedRed: 0.32, green: 0.36, blue: 0.44, alpha: 1.0)
+                font: .systemFont(ofSize: 9.5, weight: .regular),
+                color: pureBlack
             )
+            cursorY += 18
+            gridTop = cursorY + 4
         }
 
-        let dividerY = 18 + headerHeight - 8
-        ctx.saveGState()
-        ctx.setStrokeColor(red: 0.84, green: 0.86, blue: 0.90, alpha: 1.0)
-        ctx.setLineWidth(1.0)
-        let lineY = pageHeight - dividerY
-        ctx.move(to: CGPoint(x: margin, y: lineY))
-        ctx.addLine(to: CGPoint(x: pageWidth - margin, y: lineY))
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        let gridTop = dividerY + 12
-        let bottomMargin: CGFloat = 20
-        let colGap: CGFloat = 14
-        let rowGap: CGFloat = 14
+        let colGap: CGFloat = 12
+        let rowGap: CGFloat = 10
         let cols = layout.columns
         let rows = layout.rows
-        let usableW = pageWidth - margin * 2 - colGap * CGFloat(cols - 1)
-        let usableH = pageHeight - gridTop - bottomMargin - rowGap * CGFloat(rows - 1)
+        let usableW = pageWidth - marginX * 2 - colGap * CGFloat(cols - 1)
+        let usableH = pageHeight - gridTop - footerH - rowGap * CGFloat(rows - 1)
         let cellW = usableW / CGFloat(cols)
         let cellH = usableH / CGFloat(rows)
 
         for (offset, frame) in pageFrames.enumerated() {
             let col = offset % cols
             let row = offset / cols
-            let cellTopX = margin + CGFloat(col) * (cellW + colGap)
+            let cellTopX = marginX + CGFloat(col) * (cellW + colGap)
             let cellTopY = gridTop + CGFloat(row) * (cellH + rowGap)
-            let cardRect = cgRect(topLeftX: cellTopX, topLeftY: cellTopY, width: cellW, height: cellH, pageHeight: pageHeight)
 
-            let cardPath = CGPath(roundedRect: cardRect, cornerWidth: 8, cornerHeight: 8, transform: nil)
-            ctx.saveGState()
-            ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
-            ctx.addPath(cardPath)
-            ctx.fillPath()
-            ctx.setStrokeColor(red: 0.82, green: 0.85, blue: 0.89, alpha: 1.0)
-            ctx.setLineWidth(0.8)
-            ctx.addPath(cardPath)
-            ctx.strokePath()
-            ctx.restoreGState()
-
-            let captionH: CGFloat = layout == .grid3x3 ? 28 : 34
-            let imagePad: CGFloat = 6
-            let imageContainer = cgRect(
-                topLeftX: cellTopX + imagePad,
-                topLeftY: cellTopY + imagePad,
-                width: cellW - imagePad * 2,
-                height: max(30, cellH - captionH - imagePad * 2),
-                pageHeight: pageHeight
-            )
-
-            ctx.saveGState()
-            ctx.setFillColor(red: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
-            ctx.fill(imageContainer)
-            if let image = loadCGImage(at: storage.frameURL(projectID: project.id, fileName: frame.fileName)) {
-                let drawRect = aspectFitRect(
-                    imageSize: CGSize(width: image.width, height: image.height),
-                    bounds: imageContainer
-                )
-                ctx.draw(image, in: drawRect)
-            }
-            ctx.restoreGState()
-
-            let indexLabel = String(format: "#%02d", startNumber + offset)
-            let timeLabel = dateFormatter.string(from: frame.capturedAt)
             let noteText = frame.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let captionH: CGFloat = noteText.isEmpty ? 15 : 26
+            let maxImageH = max(30, cellH - captionH - 4)
+
+            var drawX = cellTopX
+            var drawnW = cellW
+            var drawnH = maxImageH
+            if let image = loadCGImage(at: storage.frameURL(projectID: project.id, fileName: frame.fileName)) {
+                let scale = min(cellW / CGFloat(image.width), maxImageH / CGFloat(image.height))
+                drawnW = CGFloat(image.width) * scale
+                drawnH = CGFloat(image.height) * scale
+                drawX = cellTopX + (cellW - drawnW) / 2.0
+                let imageRect = cgRect(
+                    topLeftX: drawX,
+                    topLeftY: cellTopY,
+                    width: drawnW,
+                    height: drawnH,
+                    pageHeight: pageHeight
+                )
+                ctx.draw(image, in: imageRect)
+            }
+
+            let indexLabel = "#\(startNumber + offset)"
+            let timeLabel = dateFormatter.string(from: frame.capturedAt)
             let captionRect = cgRect(
-                topLeftX: cellTopX + 8,
-                topLeftY: cellTopY + cellH - captionH + 3,
-                width: cellW - 16,
-                height: captionH - 6,
+                topLeftX: drawX,
+                topLeftY: cellTopY + drawnH + 3,
+                width: drawnW,
+                height: captionH,
                 pageHeight: pageHeight
             )
             let captionFontSize: CGFloat = layout == .grid3x3 ? 8.5 : 9.5
-            let captionLine = noteText.isEmpty ? "\(indexLabel)  ·  \(timeLabel)" : "\(indexLabel)  ·  \(timeLabel)\n\(noteText)"
+            let captionLine = noteText.isEmpty ? "\(indexLabel) · \(timeLabel)" : "\(indexLabel) · \(timeLabel)\n\(noteText)"
             drawText(
                 captionLine,
                 in: ctx,
                 rect: captionRect,
-                font: .monospacedDigitSystemFont(ofSize: captionFontSize, weight: .medium),
-                color: NSColor(calibratedRed: 0.18, green: 0.21, blue: 0.28, alpha: 1.0)
+                font: .systemFont(ofSize: captionFontSize, weight: .regular),
+                color: pureBlack
             )
         }
+
+        // Centered pure black page number at bottom center.
+        let pageLabel = pageCount > 1 ? "\(pageIndex + 1) / \(pageCount)" : "1"
+        let footerRect = cgRect(
+            topLeftX: marginX,
+            topLeftY: pageHeight - 19,
+            width: pageWidth - marginX * 2,
+            height: 14,
+            pageHeight: pageHeight
+        )
+        drawText(
+            pageLabel,
+            in: ctx,
+            rect: footerRect,
+            font: .systemFont(ofSize: 9.5, weight: .regular),
+            color: pureBlack,
+            alignment: .center
+        )
     }
 
     nonisolated private static func cgRect(

@@ -8,8 +8,8 @@ import 'glyphs.dart';
 import 'local_ai.dart';
 import 'workspace.dart';
 
-const kWindowsAppVersion = '2.5.0';
-const kWindowsBuildNumber = 63;
+const kWindowsAppVersion = '2.5.1';
+const kWindowsBuildNumber = 64;
 const kWindowsReleaseRepo = 'zhangchengzezcz/planora';
 
 class WindowsUpdateRelease {

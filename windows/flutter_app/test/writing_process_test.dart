@@ -26,6 +26,27 @@ void main() {
     expect(hd720.$2, 720);
   });
 
+  test('computeWritingInterruptions detects pauses and ignores steady cadence', () {
+    final base = DateTime(2026, 12, 3, 18, 0);
+    final steady = [
+      base,
+      base.add(const Duration(seconds: 60)),
+      base.add(const Duration(seconds: 120)),
+    ];
+    final noBreaks = computeWritingInterruptions(steady, 60);
+    expect(noBreaks.count, 0);
+    expect(noBreaks.totalBreakSeconds, 0);
+
+    final withBreak = [
+      base,
+      base.add(const Duration(seconds: 60)),
+      base.add(const Duration(seconds: 420)),
+    ];
+    final summary = computeWritingInterruptions(withBreak, 60);
+    expect(summary.count, 1);
+    expect(summary.totalBreakSeconds, 300);
+  });
+
   test('WritingProcessStore persists projects and mutates frame selection', () async {
     final tmp = await Directory.systemTemp.createTemp('planora_writing_test_');
     addTearDown(() => tmp.delete(recursive: true));

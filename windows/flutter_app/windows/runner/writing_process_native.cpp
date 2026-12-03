@@ -349,87 +349,144 @@ class ComPtr {
   T* ptr_ = nullptr;
 };
 
-HRESULT WriteWithSinkWriter(const GUID& codec_subtype,
-                            int width,
-                            int height,
-                            UINT32 bitrate,
-                            UINT32 fps_num,
-                            UINT32 fps_den,
-                            LONGLONG frame_duration_100ns,
-                            const std::vector<std::vector<uint8_t>>& nv12_frames,
-                            const std::wstring& output_path) {
+bool HasSyncEncoderMft(const GUID& subtype) {
+  MFT_REGISTER_TYPE_INFO output_type{MFMediaType_Video, subtype};
+  IMFActivate** activates = nullptr;
+  UINT32 count = 0;
+  HRESULT hr = MFTEnumEx(
+      MFT_CATEGORY_VIDEO_ENCODER,
+      MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT |
+          MFT_ENUM_FLAG_SORTANDFILTER,
+      nullptr, &output_type, &activates, &count);
+  bool found = SUCCEEDED(hr) && count > 0;
+  if (activates) {
+    for (UINT32 i = 0; i < count; ++i) {
+      if (activates[i]) activates[i]->Release();
+    }
+    CoTaskMemFree(activates);
+  }
+  return found;
+}
+
+std::string FormatHrError(const char* stage, HRESULT hr) {
+  std::ostringstream oss;
+  oss << stage << " failed (HRESULT=0x" << std::hex << std::uppercase
+      << static_cast<unsigned long>(hr) << ")";
+  return oss.str();
+}
+
+HRESULT StreamWriteWithSinkWriter(const GUID& codec_subtype,
+                                  int width,
+                                  int height,
+                                  UINT32 bitrate,
+                                  const VideoEncodeRequest& request,
+                                  const std::wstring& output_path,
+                                  std::string* error_out) {
+  constexpr UINT32 kFpsNum = 5U;
+  constexpr UINT32 kFpsDen = 1U;
+  constexpr LONGLONG kTick100ns = 2000000LL;  // 0.2s per sample at 5 fps
+  const double clamped_spf =
+      std::max(0.25, std::min(5.0, request.seconds_per_frame));
+  const int repeat_count =
+      static_cast<int>(std::max(1LL, std::llround(clamped_spf * 5.0)));
+
+  auto fail_hr = [&](const char* stage, HRESULT code) -> HRESULT {
+    if (error_out) *error_out = FormatHrError(stage, code);
+    return code;
+  };
+
   ComPtr<IMFAttributes> attrs;
   HRESULT hr = MFCreateAttributes(&attrs, 2);
-  if (FAILED(hr)) return hr;
-  attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+  if (FAILED(hr)) return fail_hr("MFCreateAttributes", hr);
+  // Use reliable in-process software MFTs so missing/buggy GPU drivers never stall.
+  attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, FALSE);
   attrs->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
 
   ComPtr<IMFSinkWriter> writer;
   hr = MFCreateSinkWriterFromURL(output_path.c_str(), nullptr, attrs.get(),
                                  &writer);
-  if (FAILED(hr)) return hr;
+  if (FAILED(hr)) return fail_hr("MFCreateSinkWriterFromURL", hr);
 
   ComPtr<IMFMediaType> out_type;
   hr = MFCreateMediaType(&out_type);
-  if (FAILED(hr)) return hr;
+  if (FAILED(hr)) return fail_hr("MFCreateMediaType(out)", hr);
   out_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
   out_type->SetGUID(MF_MT_SUBTYPE, codec_subtype);
   out_type->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
   out_type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
   MFSetAttributeSize(out_type.get(), MF_MT_FRAME_SIZE,
                      static_cast<UINT32>(width), static_cast<UINT32>(height));
-  MFSetAttributeRatio(out_type.get(), MF_MT_FRAME_RATE, fps_num, fps_den);
+  MFSetAttributeRatio(out_type.get(), MF_MT_FRAME_RATE, kFpsNum, kFpsDen);
   MFSetAttributeRatio(out_type.get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
 
   DWORD stream_index = 0;
   hr = writer->AddStream(out_type.get(), &stream_index);
-  if (FAILED(hr)) return hr;
+  if (FAILED(hr)) return fail_hr("AddStream", hr);
 
   ComPtr<IMFMediaType> in_type;
   hr = MFCreateMediaType(&in_type);
-  if (FAILED(hr)) return hr;
+  if (FAILED(hr)) return fail_hr("MFCreateMediaType(in)", hr);
   in_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
   in_type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
   in_type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
   MFSetAttributeSize(in_type.get(), MF_MT_FRAME_SIZE,
                      static_cast<UINT32>(width), static_cast<UINT32>(height));
-  MFSetAttributeRatio(in_type.get(), MF_MT_FRAME_RATE, fps_num, fps_den);
+  MFSetAttributeRatio(in_type.get(), MF_MT_FRAME_RATE, kFpsNum, kFpsDen);
   MFSetAttributeRatio(in_type.get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
 
   hr = writer->SetInputMediaType(stream_index, in_type.get(), nullptr);
-  if (FAILED(hr)) return hr;
+  if (FAILED(hr)) return fail_hr("SetInputMediaType", hr);
 
   hr = writer->BeginWriting();
-  if (FAILED(hr)) return hr;
+  if (FAILED(hr)) return fail_hr("BeginWriting", hr);
 
-  for (size_t i = 0; i < nv12_frames.size(); ++i) {
-    const auto& frame_bytes = nv12_frames[i];
-    ComPtr<IMFMediaBuffer> buffer;
-    hr = MFCreateMemoryBuffer(static_cast<DWORD>(frame_bytes.size()), &buffer);
-    if (FAILED(hr)) return hr;
+  LONGLONG pts = 0;
+  std::vector<uint8_t> nv12;
+  for (size_t i = 0; i < request.frame_paths.size(); ++i) {
+    std::wstring path_w = Utf8ToWide(request.frame_paths[i]);
+    std::wstring caption_w =
+        (request.show_watermark && i < request.captions.size())
+            ? Utf8ToWide(request.captions[i])
+            : L"";
+    std::unique_ptr<Gdiplus::Bitmap> canvas;
+    if (!RenderFrameBitmap(path_w, width, height, caption_w, &canvas,
+                           error_out)) {
+      return E_FAIL;
+    }
+    if (!BitmapToNv12(*canvas, width, height, &nv12)) {
+      if (error_out) *error_out = "Failed to convert frame to NV12.";
+      return E_FAIL;
+    }
 
-    BYTE* dest = nullptr;
-    hr = buffer->Lock(&dest, nullptr, nullptr);
-    if (FAILED(hr)) return hr;
-    std::memcpy(dest, frame_bytes.data(), frame_bytes.size());
-    buffer->Unlock();
-    buffer->SetCurrentLength(static_cast<DWORD>(frame_bytes.size()));
+    for (int rep = 0; rep < repeat_count; ++rep) {
+      ComPtr<IMFMediaBuffer> buffer;
+      hr = MFCreateMemoryBuffer(static_cast<DWORD>(nv12.size()), &buffer);
+      if (FAILED(hr)) return fail_hr("MFCreateMemoryBuffer", hr);
 
-    ComPtr<IMFSample> sample;
-    hr = MFCreateSample(&sample);
-    if (FAILED(hr)) return hr;
-    hr = sample->AddBuffer(buffer.get());
-    if (FAILED(hr)) return hr;
+      BYTE* dest = nullptr;
+      hr = buffer->Lock(&dest, nullptr, nullptr);
+      if (FAILED(hr)) return fail_hr("IMFMediaBuffer::Lock", hr);
+      std::memcpy(dest, nv12.data(), nv12.size());
+      buffer->Unlock();
+      buffer->SetCurrentLength(static_cast<DWORD>(nv12.size()));
 
-    const LONGLONG pts = static_cast<LONGLONG>(i) * frame_duration_100ns;
-    sample->SetSampleTime(pts);
-    sample->SetSampleDuration(frame_duration_100ns);
+      ComPtr<IMFSample> sample;
+      hr = MFCreateSample(&sample);
+      if (FAILED(hr)) return fail_hr("MFCreateSample", hr);
+      hr = sample->AddBuffer(buffer.get());
+      if (FAILED(hr)) return fail_hr("IMFSample::AddBuffer", hr);
 
-    hr = writer->WriteSample(stream_index, sample.get());
-    if (FAILED(hr)) return hr;
+      sample->SetSampleTime(pts);
+      sample->SetSampleDuration(kTick100ns);
+      hr = writer->WriteSample(stream_index, sample.get());
+      if (FAILED(hr)) return fail_hr("WriteSample", hr);
+      pts += kTick100ns;
+    }
   }
 
-  return writer->Finalize();
+  hr = writer->Finalize();
+  if (FAILED(hr)) return fail_hr("Finalize", hr);
+  return hr;
 }
 
 std::wstring FindFfmpegExecutable() {
@@ -509,20 +566,44 @@ bool TryEncodeWithFfmpegHevc(
   list_file.close();
 
   std::wostringstream cmd;
-  cmd << L"\"" << ffmpeg << L"\" -y -f concat -safe 0 -i \""
+  cmd << L"\"" << ffmpeg << L"\" -nostdin -y -f concat -safe 0 -i \""
       << list_path.wstring()
-      << L"\" -c:v libx265 -tag:v hvc1 -crf 28 -preset medium -pix_fmt yuv420p -movflags +faststart \""
+      << L"\" -c:v libx265 -tag:v hvc1 -crf 28 -preset veryfast -pix_fmt yuv420p -movflags +faststart \""
       << output_path << L"\"";
   std::wstring cmd_line = cmd.str();
 
+  SECURITY_ATTRIBUTES sa{};
+  sa.nLength = sizeof(sa);
+  sa.bInheritHandle = TRUE;
+  HANDLE nul_in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  HANDLE nul_out = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
   STARTUPINFOW si{};
   si.cb = sizeof(si);
+  if (nul_in != INVALID_HANDLE_VALUE && nul_out != INVALID_HANDLE_VALUE) {
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nul_in;
+    si.hStdOutput = nul_out;
+    si.hStdError = nul_out;
+  }
   PROCESS_INFORMATION pi{};
-  if (!CreateProcessW(nullptr, cmd_line.data(), nullptr, nullptr, FALSE,
-                      CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+  BOOL started = CreateProcessW(nullptr, cmd_line.data(), nullptr, nullptr, TRUE,
+                                CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+  if (nul_in != INVALID_HANDLE_VALUE) CloseHandle(nul_in);
+  if (nul_out != INVALID_HANDLE_VALUE) CloseHandle(nul_out);
+  if (!started) {
     return false;
   }
-  WaitForSingleObject(pi.hProcess, INFINITE);
+
+  DWORD wait_rc = WaitForSingleObject(pi.hProcess, 90000);
+  if (wait_rc == WAIT_TIMEOUT) {
+    TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return false;
+  }
   DWORD exit_code = 1;
   GetExitCodeProcess(pi.hProcess, &exit_code);
   CloseHandle(pi.hProcess);
@@ -772,37 +853,6 @@ VideoEncodeResult EncodeTimelapseVideo(const VideoEncodeRequest& request) {
   const int target_h = dims.second;
   const UINT32 bitrate = target_w >= 1600 ? 1600000U : 900000U;
   const double clamped_spf = std::max(0.25, std::min(5.0, request.seconds_per_frame));
-  const UINT32 fps_num = static_cast<UINT32>(std::max(1LL, std::llround(10.0 / clamped_spf)));
-  const UINT32 fps_den = 10U;
-  const LONGLONG frame_duration_100ns =
-      static_cast<LONGLONG>(std::llround(clamped_spf * 10000000.0));
-
-  std::vector<std::pair<std::wstring, std::wstring>> prepared;
-  prepared.reserve(request.frame_paths.size());
-  std::vector<std::vector<uint8_t>> nv12_frames;
-  nv12_frames.reserve(request.frame_paths.size());
-
-  for (size_t i = 0; i < request.frame_paths.size(); ++i) {
-    std::wstring path_w = Utf8ToWide(request.frame_paths[i]);
-    std::wstring caption_w =
-        (request.show_watermark && i < request.captions.size())
-            ? Utf8ToWide(request.captions[i])
-            : L"";
-    prepared.emplace_back(path_w, caption_w);
-
-    std::unique_ptr<Gdiplus::Bitmap> canvas;
-    std::string decode_err;
-    if (!RenderFrameBitmap(path_w, target_w, target_h, caption_w, &canvas, &decode_err)) {
-      result.error = decode_err;
-      return result;
-    }
-    std::vector<uint8_t> nv12;
-    if (!BitmapToNv12(*canvas, target_w, target_h, &nv12)) {
-      result.error = "Failed to convert frame to NV12.";
-      return result;
-    }
-    nv12_frames.push_back(std::move(nv12));
-  }
 
   std::wstring out_wide = Utf8ToWide(request.output_path);
   std::filesystem::path fs_out(out_wide);
@@ -812,11 +862,38 @@ VideoEncodeResult EncodeTimelapseVideo(const VideoEncodeRequest& request) {
   }
   std::filesystem::remove(fs_out, ec);
 
-  HRESULT hr_hevc = E_FAIL;
-  if (mf.started) {
-    hr_hevc = WriteWithSinkWriter(MFVideoFormat_HEVC, target_w, target_h, bitrate,
-                                  fps_num, fps_den, frame_duration_100ns,
-                                  nv12_frames, out_wide);
+  // 1. Prefer ffmpeg libx265 when installed locally (most reliable software HEVC).
+  if (!FindFfmpegExecutable().empty()) {
+    std::vector<std::pair<std::wstring, std::wstring>> prepared;
+    prepared.reserve(request.frame_paths.size());
+    for (size_t i = 0; i < request.frame_paths.size(); ++i) {
+      std::wstring path_w = Utf8ToWide(request.frame_paths[i]);
+      std::wstring caption_w =
+          (request.show_watermark && i < request.captions.size())
+              ? Utf8ToWide(request.captions[i])
+              : L"";
+      prepared.emplace_back(std::move(path_w), std::move(caption_w));
+    }
+    if (TryEncodeWithFfmpegHevc(prepared, target_w, target_h, clamped_spf, out_wide)) {
+      std::uintmax_t sz = std::filesystem::file_size(fs_out, ec);
+      result.ok = true;
+      result.output_path = request.output_path;
+      result.codec = "H.265 (HEVC / libx265)";
+      result.frame_count = static_cast<int>(request.frame_paths.size());
+      result.byte_size = ec ? 0 : static_cast<int64_t>(sz);
+      result.duration_seconds =
+          static_cast<double>(request.frame_paths.size()) * clamped_spf;
+      return result;
+    }
+    std::filesystem::remove(fs_out, ec);
+  }
+
+  // 2. Try built-in synchronous HEVC Media Foundation encoder MFT if present.
+  std::string stream_err;
+  if (mf.started && HasSyncEncoderMft(MFVideoFormat_HEVC)) {
+    HRESULT hr_hevc = StreamWriteWithSinkWriter(
+        MFVideoFormat_HEVC, target_w, target_h, bitrate, request, out_wide,
+        &stream_err);
     if (SUCCEEDED(hr_hevc)) {
       std::uintmax_t sz = std::filesystem::file_size(fs_out, ec);
       result.ok = true;
@@ -831,23 +908,12 @@ VideoEncodeResult EncodeTimelapseVideo(const VideoEncodeRequest& request) {
     std::filesystem::remove(fs_out, ec);
   }
 
-  if (TryEncodeWithFfmpegHevc(prepared, target_w, target_h, clamped_spf, out_wide)) {
-    std::uintmax_t sz = std::filesystem::file_size(fs_out, ec);
-    result.ok = true;
-    result.output_path = request.output_path;
-    result.codec = "H.265 (HEVC / libx265)";
-    result.frame_count = static_cast<int>(request.frame_paths.size());
-    result.byte_size = ec ? 0 : static_cast<int64_t>(sz);
-    result.duration_seconds =
-        static_cast<double>(request.frame_paths.size()) * clamped_spf;
-    return result;
-  }
-
+  // 3. Fallback to synchronous software Media Foundation H.264 encoder (universal).
   if (mf.started) {
-    HRESULT hr_h264 = WriteWithSinkWriter(MFVideoFormat_H264, target_w, target_h,
-                                          bitrate, fps_num, fps_den,
-                                          frame_duration_100ns, nv12_frames,
-                                          out_wide);
+    stream_err.clear();
+    HRESULT hr_h264 = StreamWriteWithSinkWriter(
+        MFVideoFormat_H264, target_w, target_h, bitrate, request, out_wide,
+        &stream_err);
     if (SUCCEEDED(hr_h264)) {
       std::uintmax_t sz = std::filesystem::file_size(fs_out, ec);
       result.ok = true;
@@ -863,8 +929,9 @@ VideoEncodeResult EncodeTimelapseVideo(const VideoEncodeRequest& request) {
     }
   }
 
-  result.error =
-      "Both Windows Media Foundation HEVC/H.264 and ffmpeg encoding failed.";
+  result.error = !stream_err.empty()
+      ? stream_err
+      : "Both Windows Media Foundation HEVC/H.264 and ffmpeg encoding failed.";
   return result;
 }
 

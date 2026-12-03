@@ -1083,6 +1083,13 @@ private struct WritingStoryboardExportSheet: View {
             }
             .pickerStyle(.segmented)
 
+            Picker(WritingProcessController.localized("Export Language", "导出语言"), selection: $options.language) {
+                ForEach(WritingExportLanguage.allCases) { lang in
+                    Text(lang.label).tag(lang)
+                }
+            }
+            .pickerStyle(.segmented)
+
             let pages = max(1, Int(ceil(Double(selectedFrames.count) / Double(options.layout.framesPerPage))))
             Text(WritingProcessController.localized(
                 "\(selectedFrames.count) selected screenshots across \(pages) page(s) with timestamps, project header, and notes.",

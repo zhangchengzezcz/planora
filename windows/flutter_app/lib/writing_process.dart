@@ -732,6 +732,9 @@ class WritingProcessController extends ChangeNotifier {
         'secondsPerFrame': secondsPerFrame,
         'showWatermark': showWatermark,
       },
+    ).timeout(
+      const Duration(seconds: 95),
+      onTimeout: () => throw TimeoutException('Video encoding timed out after 95s.'),
     );
     if (res == null || res['ok'] != true) {
       throw StateError(res?['error']?.toString() ?? 'Video encoding failed.');
@@ -752,7 +755,6 @@ class WritingProcessController extends ChangeNotifier {
     required WritingProject project,
     required WritingStoryboardOptions options,
     required String outputPath,
-    required bool chinese,
     void Function(double progress)? onProgress,
   }) async {
     final entries = project.selectedFrames
@@ -770,10 +772,10 @@ class WritingProcessController extends ChangeNotifier {
       intervalSeconds: project.intervalSeconds,
       totalActiveSeconds: project.totalActiveSeconds,
       totalProjectFrames: project.frames.length,
+      allProjectTimestamps: [for (final f in project.sortedFrames) f.capturedAt],
       selectedFrames: entries,
       options: options,
       outputPath: outputPath,
-      chinese: chinese,
       channel: _channel,
       onProgress: onProgress,
     );
@@ -1906,6 +1908,9 @@ class _WritingProcessViewState extends State<WritingProcessView> {
   Future<void> _showStoryboardDialog(WritingProject project) async {
     var format = WritingStoryboardFormat.pdf;
     var layout = WritingStoryboardLayout.grid2x3;
+    var language = Localizations.localeOf(context).languageCode == 'zh'
+        ? WritingExportLanguage.chinese
+        : WritingExportLanguage.english;
     var exporting = false;
     double progress = 0;
     WritingStoryboardExportResult? result;
@@ -1916,7 +1921,6 @@ class _WritingProcessViewState extends State<WritingProcessView> {
       barrierDismissible: false,
       builder: (dialog) => StatefulBuilder(
         builder: (dialog, setDialogState) {
-          final isZh = Localizations.localeOf(dialog).languageCode == 'zh';
           return AlertDialog(
             title: Text(t('Generate Writing Storyboard', '生成写作过程 Storyboard')),
             content: SizedBox(
@@ -1945,6 +1949,17 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                     onSelectionChanged: exporting
                         ? null
                         : (s) => setDialogState(() => layout = s.first),
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<WritingExportLanguage>(
+                    segments: [
+                      for (final lang in WritingExportLanguage.values)
+                        ButtonSegment(value: lang, label: Text(lang.label)),
+                    ],
+                    selected: {language},
+                    onSelectionChanged: exporting
+                        ? null
+                        : (s) => setDialogState(() => language = s.first),
                   ),
                   const SizedBox(height: 10),
                   if (exporting) LinearProgressIndicator(value: progress),
@@ -2017,9 +2032,9 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                             options: WritingStoryboardOptions(
                               format: format,
                               layout: layout,
+                              language: language,
                             ),
                             outputPath: loc.path,
-                            chinese: isZh,
                             onProgress: (p) {
                               if (dialog.mounted) {
                                 setDialogState(() => progress = p);

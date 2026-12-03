@@ -445,7 +445,7 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         if (window_channel_) {
           window_channel_->InvokeMethod(
               "trayAction",
-              std::make_unique<flutter::EncodableValue>("quickPanel"));
+              std::make_unique<flutter::EncodableValue>("openMain"));
         }
         return 0;
       } else if (lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {

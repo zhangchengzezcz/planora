@@ -86,6 +86,7 @@ class _ManageBacConnectionFlowDialogState
   final List<RecordData> _units = [];
   final Map<String, RecordData> _tasksByRemoteId = {};
   final List<RecordData> _messages = [];
+  bool _notificationsHydrated = false;
   final List<RecordData> _schedule = [];
   RecordData? _attendanceOverview;
   final List<String> _skippedItems = [];
@@ -159,6 +160,7 @@ class _ManageBacConnectionFlowDialogState
     bool useWatchdog = true,
   }) async {
     _pageLoadGeneration++;
+    _needsAnotherPageCheck = false;
     final gen = _pageLoadGeneration;
     _watchdog?.cancel();
     if (useWatchdog && !_showsWebView) {
@@ -294,8 +296,16 @@ class _ManageBacConnectionFlowDialogState
           if (!uri.path.startsWith('/student/classes')) continue;
           await _readCourses();
         } else if (_phase == ManageBacSyncPhase.loadingTasks) {
+          if (_taskPathIndex < _taskPaths.length) {
+            final expectedBase = _taskPaths[_taskPathIndex].split('?').first;
+            if (!uri.path.startsWith(expectedBase)) continue;
+          }
           await _readTasksPage(uri);
         } else if (_phase == ManageBacSyncPhase.loadingWorkspace) {
+          if (_workspacePathIndex < _workspacePaths.length &&
+              !uri.path.startsWith(_workspacePaths[_workspacePathIndex])) {
+            continue;
+          }
           await _readWorkspacePage(uri);
         }
       } while (_needsAnotherPageCheck && mounted && !_closed && _controller != null);
@@ -605,7 +615,13 @@ class _ManageBacConnectionFlowDialogState
       final raw = res?.value;
       if (raw is String) {
         final parsed = jsonDecode(raw) as RecordData;
-        _messages.addAll(records(parsed, 'messages'));
+        final loadedMessages = records(parsed, 'messages');
+        _messages.addAll(loadedMessages);
+        if (uri.path.startsWith('/student/notifications') &&
+            (loadedMessages.isNotEmpty ||
+                parsed['notificationsLoadedEmpty'] == true)) {
+          _notificationsHydrated = true;
+        }
         _schedule.addAll(records(parsed, 'schedule'));
         if (parsed['attendanceOverview'] is RecordData) {
           _attendanceOverview = parsed['attendanceOverview'] as RecordData;
@@ -641,7 +657,9 @@ class _ManageBacConnectionFlowDialogState
       courses: _courses,
       units: _units,
       tasks: _tasksByRemoteId.values.toList(),
-      messages: syncMessages ? _messages : null,
+      messages: syncMessages && (_messages.isNotEmpty || _notificationsHydrated)
+          ? _messages
+          : null,
       schedule: syncTimetable ? _schedule : null,
       attendanceOverview: syncTimetable ? _attendanceOverview : null,
       syncMode: widget.syncMode.id,
@@ -2121,13 +2139,23 @@ try {
 
 const _notificationHistoryScript = r'''
 const pause = ms => new Promise(r => setTimeout(r, ms));
-const pane = document.querySelector('.mn-timeline-wrapper');
+const selector = 'a[href*="/notifications/"], a[href*="/student/notifications/"], .mn-item, [class*=notification-item], [data-testid*=notification]';
+const started = Date.now();
+while (Date.now() - started < 6000) {
+  if (document.querySelector(selector)) break;
+  await pause(200);
+}
+const pane = document.querySelector('.mn-timeline-wrapper') || document.querySelector('main, #main-content');
 if (pane) {
   for (let i = 0; i < 6; i++) {
-    const before = pane.querySelectorAll('a[href*="/student/notifications/"]').length;
-    pane.scrollTop = pane.scrollHeight;
+    const before = document.querySelectorAll(selector).length;
+    if (typeof pane.scrollTop === 'number' && pane.scrollHeight > pane.clientHeight) {
+      pane.scrollTop = pane.scrollHeight;
+    } else {
+      window.scrollTo(0, document.body.scrollHeight);
+    }
     await pause(350);
-    if (pane.querySelectorAll('a[href*="/student/notifications/"]').length === before) break;
+    if (document.querySelectorAll(selector).length === before) break;
   }
 }
 return JSON.stringify(true);
@@ -2136,31 +2164,116 @@ return JSON.stringify(true);
 const _workspaceScript = r'''
 const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
 const absolute = value => { try { return new URL(value, location.origin).href; } catch (_) { return ''; } };
+const courses = typeof courseRecords !== 'undefined' && Array.isArray(courseRecords) ? courseRecords : [];
 const messages = [];
 const schedule = [];
 let attendanceOverview = null;
+let notificationsLoadedEmpty = false;
 const path = location.pathname;
 
+const nearestRow = (link, pattern, maxLength = 3000) => {
+  const preferred = link.closest('.mn-item,article,li,tr,[data-testid*=notification],[class*=notification-item],[class*=notification-row]');
+  if (preferred) return preferred;
+  let node = link.parentElement;
+  for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+    const matchingLinks = Array.from(node.querySelectorAll('a[href]')).filter(item => pattern.test(absolute(item.getAttribute('href'))));
+    const text = normalize(node.textContent);
+    if (matchingLinks.length === 1 && text.length > 12 && text.length < maxLength) return node;
+  }
+  return link.parentElement;
+};
+
+const dateToISO = raw => {
+  if (!raw) return null;
+  const clean = normalize(raw);
+  const withYear = /\b\d{4}\b/.test(clean) ? clean : `${clean}, ${new Date().getFullYear()}`;
+  const parsed = new Date(withYear);
+  return Number.isNaN(parsed.valueOf()) ? clean : parsed.toISOString();
+};
+
 if (path.startsWith('/student/notifications')) {
-  const notificationPath = /\/student\/notifications\/(\d+)/;
+  const notificationPath = /\/(?:student\/)?notifications\/(\d+)/;
+  const rowSelector = '.mn-item, [class*=notification-item], [class*=notification-row], [data-testid*=notification]';
+  const hasContent = () =>
+    Array.from(document.querySelectorAll('a[href]')).some(link => notificationPath.test(absolute(link.getAttribute('href')))) ||
+    document.querySelectorAll(rowSelector).length > 0;
+  if (!hasContent()) {
+    await new Promise(resolve => {
+      const started = Date.now();
+      const timer = setInterval(() => {
+        const bodyTxt = document.body?.innerText || '';
+        const emptyHint = /no notifications|nothing here|暂无通知|暂无消息/i.test(bodyTxt) && !/loading/i.test(bodyTxt);
+        if (hasContent() || emptyHint || Date.now() - started > 8000) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 200);
+    });
+  }
+
   const seen = new Set();
   for (const link of document.querySelectorAll('a[href]')) {
     const detailURL = absolute(link.getAttribute('href'));
     const match = (() => { try { return new URL(detailURL).pathname.match(notificationPath); } catch (_) { return null; } })();
-    if (!match || seen.has(match[1])) continue;
+    if (!match || new URL(detailURL).origin !== location.origin || seen.has(match[1])) continue;
     seen.add(match[1]);
-    const row = link.closest('.mn-item,article,li,tr,[data-testid*=notification],[class*=notification-item]') || link.parentElement;
+    const row = nearestRow(link, notificationPath);
     const rowText = normalize(row?.textContent);
     if (!rowText) continue;
-    const title = normalize(row?.querySelector('.author-name strong,h2,h3,h4,[class*=title]')?.textContent) || rowText.slice(0, 80);
+    const metadataNode = normalize(row?.querySelector('.author-name-secondary')?.textContent) || Array.from(row?.querySelectorAll('p,small,span,div') || [])
+      .map(node => normalize(node.textContent))
+      .find(value => value.split('·').length >= 3 && value.length < 300);
+    const metadata = (metadataNode || '').split('·').map(normalize).filter(Boolean);
+    const courseName = metadata[0] || '';
+    const senderName = metadata[1] || '';
+    const dateText = metadata[2] || normalize(row?.querySelector('time')?.textContent);
+    const course = courses.find(item => courseName && normalize(item.name).toLowerCase() === courseName.toLowerCase());
+    let title = normalize(row?.querySelector('.author-name strong,h1,h2,h3,h4,[class*=title]')?.textContent);
+    if (!title || title === courseName) {
+      const taskTitle = rowText.match(/^((?:New|Updated) Task:\s*.*?):\s+.+?\s+has just/i);
+      const discussionTitle = rowText.match(/^(.*?):\s+.+?\s+has posted/i);
+      title = normalize(taskTitle?.[1] || discussionTitle?.[1] || rowText.split(/(?<=[.!?])\s/)[0]) || rowText.slice(0, 80);
+    }
     messages.push({
       remoteIdentifier: match[1],
       title,
       bodyPreview: rowText,
-      publishedDateText: normalize(row?.querySelector('time')?.textContent),
+      senderName,
+      publishedDateText: dateToISO(dateText) || dateText,
       isUnread: Boolean(row?.matches('.unread,[data-unread="true"]') || row?.querySelector('.unread,[data-unread="true"]')),
+      courseIdentifier: course?.remoteIdentifier || null,
       detailURL
     });
+  }
+
+  // Fallback for newer notification DOM structures without explicit /student/notifications/<id> anchors
+  if (messages.length === 0) {
+    let idx = 0;
+    for (const row of document.querySelectorAll(rowSelector)) {
+      const rowText = normalize(row.textContent);
+      if (!rowText || rowText.length < 4) continue;
+      const anchor = row.querySelector('a[href]');
+      const detailURL = anchor ? absolute(anchor.getAttribute('href')) : location.href;
+      const explicitId = row.getAttribute('data-id') || row.getAttribute('id') || `dom-${idx++}`;
+      if (seen.has(explicitId)) continue;
+      seen.add(explicitId);
+      const title = normalize(row.querySelector('.author-name strong,h1,h2,h3,h4,[class*=title],strong')?.textContent) || rowText.slice(0, 80);
+      const timeText = normalize(row.querySelector('time')?.textContent);
+      messages.push({
+        remoteIdentifier: explicitId,
+        title,
+        bodyPreview: rowText,
+        senderName: normalize(row.querySelector('.author-name-secondary')?.textContent),
+        publishedDateText: dateToISO(timeText) || timeText,
+        isUnread: Boolean(row.matches('.unread,[data-unread="true"]') || row.querySelector('.unread,[data-unread="true"]')),
+        detailURL
+      });
+    }
+  }
+
+  if (messages.length === 0) {
+    const bodyText = normalize(document.body?.innerText || '');
+    notificationsLoadedEmpty = !/loading/i.test(bodyText) && bodyText.length > 0;
   }
 }
 
@@ -2229,5 +2342,5 @@ if (path.startsWith('/student/timetables')) {
     } catch (_) {}
   }
 }
-return JSON.stringify({ messages, schedule, attendanceOverview });
+return JSON.stringify({ messages, schedule, attendanceOverview, notificationsLoadedEmpty });
 ''';

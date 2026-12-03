@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:planora/managebac.dart';
+import 'package:planora/workspace.dart';
 
 const school = 'example.managebac.com';
 const task = {
@@ -192,4 +195,63 @@ void main() {
       ]);
     },
   );
+
+  test('syncManageBacSnapshot stores messages with stable IDs and preserves read state', () async {
+    final tmp = await Directory.systemTemp.createTemp('planora_msg_sync_');
+    addTearDown(() => tmp.delete(recursive: true));
+    final db = await Workspace.open(directory: tmp);
+
+    await db.syncManageBacSnapshot(
+      schoolHost: school,
+      courses: const [],
+      units: const [],
+      tasks: const [],
+      messages: const [
+        {
+          'remoteIdentifier': '9012',
+          'title': 'EE Supervisor Meeting',
+          'bodyPreview': 'Please bring your outline on Friday.',
+          'senderName': 'Dr. Smith',
+          'publishedDateText': '2026-12-03T10:00:00.000Z',
+          'isUnread': true,
+          'detailURL': 'https://$school/student/notifications/9012',
+        },
+      ],
+      syncMode: 'full',
+    );
+
+    final firstMessages = records(db.data, 'messages');
+    expect(firstMessages.length, 1);
+    expect(
+      Workspace.messageId(firstMessages.single),
+      'managebac:$school:notification:9012',
+    );
+    expect(db.messageUnread(firstMessages.single), isTrue);
+
+    await db.markMessagesRead(firstMessages);
+    expect(db.messageUnread(firstMessages.single), isFalse);
+
+    // Re-syncing keeps local read status even though message gets refreshed.
+    await db.syncManageBacSnapshot(
+      schoolHost: school,
+      courses: const [],
+      units: const [],
+      tasks: const [],
+      messages: const [
+        {
+          'remoteIdentifier': '9012',
+          'title': 'EE Supervisor Meeting',
+          'bodyPreview': 'Please bring your outline on Friday.',
+          'senderName': 'Dr. Smith',
+          'publishedDateText': '2026-12-03T10:00:00.000Z',
+          'isUnread': true,
+          'detailURL': 'https://$school/student/notifications/9012',
+        },
+      ],
+      syncMode: 'full',
+    );
+    final resynced = records(db.data, 'messages');
+    expect(resynced.length, 1);
+    expect(db.messageUnread(resynced.single), isFalse);
+  });
 }

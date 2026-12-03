@@ -220,13 +220,14 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
   final searchFocus = FocusNode();
   bool hidden = false, saving = false, month = false, fetchingTaskInstructions = false;
   int monthOrWeek = 0, filter = 0, taskSource = 0, settingsTab = 0;
-  bool selectingTasks = false, showQuickPanel = false, homeResultPercent = false;
+  bool selectingTasks = false, homeResultPercent = false;
   bool showPriorityBreakdown = false, showAccountMenu = false, showHelpMenu = false;
   String homeResultSubject = '', taskSubjectFilter = '';
   final Set<String> selectedTaskIds = <String>{};
   List<RecordData>? deletedUndoTasks;
   DateTime chosen = dayOnly(DateTime.now());
   RecordData? detail, selected, selectedCourse;
+  Screen? returnScreenBeforeTask;
   late final WindowsLocalAiManager localAi;
   late final AiData aiData;
   late final WindowsReminders backgroundReminders;
@@ -267,18 +268,15 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       const MethodChannel('planora/window').setMethodCallHandler((call) async {
         if (call.method == 'trayAction' && mounted) {
           switch (call.arguments) {
-            case 'quickPanel':
-              change(() => showQuickPanel = !showQuickPanel);
             case 'openMain':
-              change(() => showQuickPanel = false);
+              change(() {});
             case 'askAi':
               change(() {
-                showQuickPanel = false;
                 screen = Screen.assistant;
                 detail = null;
+                returnScreenBeforeTask = null;
               });
             case 'newTask':
-              change(() => showQuickPanel = false);
               unawaited(edit());
           }
         }
@@ -422,6 +420,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     screen = next;
     detail = null;
     selected = null;
+    returnScreenBeforeTask = null;
     if (next != Screen.tasks) search.clear();
   });
 
@@ -564,6 +563,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     }
   }
   void showTask(RecordData task) => change(() {
+    if (detail == null) returnScreenBeforeTask = screen;
     screen = Screen.tasks;
     detail = task;
     selected = task;
@@ -684,13 +684,6 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
           t('Sync ManageBac', '同步 ManageBac'),
           syncSchool,
           size: 16,
-        )
-      else
-        glyphButton(
-          Glyph.sparkles,
-          t('Quick Panel', '快捷浮窗'),
-          () => change(() => showQuickPanel = !showQuickPanel),
-          size: 16,
         ),
     ];
 
@@ -713,7 +706,13 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
             glyphButton(
               Glyph.left,
               t('Back', '返回'),
-              () => change(() => detail = null),
+              () => change(() {
+                if (returnScreenBeforeTask != null) {
+                  screen = returnScreenBeforeTask!;
+                  returnScreenBeforeTask = null;
+                }
+                detail = null;
+              }),
             ),
           if (selectedCourse != null && screen == Screen.courses && detail == null)
             glyphButton(
@@ -737,12 +736,9 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
               maxLines: 1,
             ),
           ),
-          LiquidPane(
-            radius: 999,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: compactControls,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: compactControls,
           ),
         ],
       ),
@@ -873,7 +869,6 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                                 ),
                               ),
                             ),
-                          if (showQuickPanel) _buildQuickPanelOverlay(),
                         ],
                       ),
                     ),
@@ -944,25 +939,22 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
               alignment: compact ? Alignment.center : Alignment.centerLeft,
               child: Padding(
                 padding: EdgeInsets.only(left: compact ? 0 : 10),
-                child: LiquidPane(
-                  radius: 999,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!compact)
-                        glyphButton(
-                          Glyph.sidebar,
-                          t('Hide Sidebar', '隐藏侧栏'),
-                          () => change(() => hidden = true),
-                        ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!compact)
                       glyphButton(
-                        Glyph.plus,
-                        t('New Task', '新建任务'),
-                        () => edit(),
-                        size: 21,
+                        Glyph.sidebar,
+                        t('Hide Sidebar', '隐藏侧栏'),
+                        () => change(() => hidden = true),
                       ),
-                    ],
-                  ),
+                    glyphButton(
+                      Glyph.plus,
+                      t('New Task', '新建任务'),
+                      () => edit(),
+                      size: 21,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1240,6 +1232,13 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
         ? Padding(padding: padding, child: child)
         : InkWell(
             onTap: tap,
+            borderRadius: BorderRadius.circular(radius),
+            hoverColor: dark
+                ? Colors.white.withValues(alpha: .07)
+                : Colors.black.withValues(alpha: .055),
+            highlightColor: dark
+                ? Colors.white.withValues(alpha: .10)
+                : Colors.black.withValues(alpha: .09),
             child: Padding(padding: padding, child: child),
           ),
   );
@@ -1673,14 +1672,24 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       ],
     ], gap: 6),
     radius: 27,
-    padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
   );
 
   Widget taskTile(RecordData task, {String? trailing, bool rich = false}) =>
       InkWell(
         onTap: () => showTask(task),
+        borderRadius: BorderRadius.circular(12),
+        hoverColor: dark
+            ? Colors.white.withValues(alpha: .07)
+            : Colors.black.withValues(alpha: .055),
+        highlightColor: dark
+            ? Colors.white.withValues(alpha: .10)
+            : Colors.black.withValues(alpha: .09),
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: rich ? 9 : 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: rich ? 9 : 6,
+          ),
           child: column([
             Row(
               children: [
@@ -2339,211 +2348,487 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     ], gap: 20);
   }
 
-  Widget taskDetail(RecordData row) => column([
-    text(string(row, 'title'), size: 25, weight: FontWeight.w700),
-    Row(
-      children: [
-        Expanded(
-          child: text(string(row, 'subject'), color: colors.onSurfaceVariant),
-        ),
-        priorityBadge(row),
-      ],
-    ),
-    Wrap(
-      spacing: 7,
-      runSpacing: 4,
-      children: [
-        TextButton(onPressed: () => edit(row), child: Text(t('Edit', '编辑'))),
-        TextButton(
-          onPressed: () => save({
-            ...row,
-            'isCompleted': row['isCompleted'] != true,
-            'completedDate': row['isCompleted'] == true
-                ? null
-                : iso(DateTime.now()),
-          }),
-          child: Text(
-            row['isCompleted'] == true
-                ? t('Reopen', '重新打开')
-                : t('Complete', '完成'),
-          ),
-        ),
-        TextButton(
-          onPressed: () => save({...row, 'isPinned': row['isPinned'] != true}),
-          child: Text(
-            row['isPinned'] == true ? t('Unpin', '取消置顶') : t('Pin', '置顶'),
-          ),
-        ),
-        TextButton(
-          onPressed: () => deleteTask(row),
-          child: Text(
-            row['deletedDate'] == null ? t('Delete', '删除') : t('Restore', '恢复'),
-          ),
-        ),
-        if (row['deletedDate'] == null)
-          TextButton(
-            onPressed: () => save({
-              ...row,
-              'archivedDate': row['archivedDate'] == null
-                  ? iso(DateTime.now())
-                  : null,
-            }),
-            child: Text(
-              row['archivedDate'] == null
-                  ? t('Archive', '归档')
-                  : t('Unarchive', '取消归档'),
-            ),
-          )
-        else
-          TextButton(
-            onPressed: () => _permanentlyDelete([row]),
-            child: Text(
-              t('Delete Permanently', '永久删除'),
-              style: TextStyle(color: colors.error),
-            ),
-          ),
-        TextButton.icon(
-          onPressed: () => _copyTaskMarkdown(row),
-          icon: const Mark(Glyph.copy, size: 14),
-          label: Text(t('Copy Markdown', '复制 Markdown')),
-        ),
-        TextButton.icon(
-          onPressed: () => _exportTaskMarkdown(row),
-          icon: const Mark(Glyph.share, size: 14),
-          label: Text(t('Export .md', '导出 .md')),
-        ),
-      ],
-    ),
-    text(
-      '${t('Deadline', '截止日期')}  ${formatted(taskDate(row, 'deadline'))}    ${t('Planned Date', '计划日期')}  ${formatted(taskDate(row, 'plannedDate'))}',
-      color: colors.onSurfaceVariant,
-    ),
-    progress(fraction(row)),
-    plate(
-      column([
-        InkWell(
-          onTap: () =>
-              change(() => showPriorityBreakdown = !showPriorityBreakdown),
+  Widget taskDetail(RecordData row) {
+    final instructions = string(row, 'remoteInstructions').trim();
+    final canFetch = _canFetchInstructions(row);
+    final detailText = string(row, 'detail').trim();
+    final notesText = string(row, 'notes').trim();
+    final examScope = string(row, 'examScope').trim();
+    final isCompleted = row['isCompleted'] == true;
+    final reminderDates = [
+      for (final reminder in taskReminders(row))
+        if (reminderDate(row, reminder) case final DateTime date) date,
+    ];
+    final frequency = taskFrequency(row);
+
+    Widget detailRow(Glyph icon, String label, String value, {Color? tint}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           child: Row(
             children: [
-              Mark(Glyph.brain, size: 15, color: colors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: text(
-                  t(
-                    'AI & Local Assessment',
-                    'AI 与本地规则优先级评估',
-                  ),
-                  weight: FontWeight.w700,
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: (tint ?? colors.primary).withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Center(
+                  child: Mark(icon, size: 15, color: tint ?? colors.primary),
                 ),
               ),
-              Mark(
-                showPriorityBreakdown ? Glyph.down : Glyph.right,
-                size: 13,
+              const SizedBox(width: 12),
+              Expanded(
+                child: text(label, size: 13.5, color: colors.onSurfaceVariant),
               ),
+              text(value, size: 13.5, weight: FontWeight.w600),
             ],
           ),
-        ),
-        if (showPriorityBreakdown) ...[
-          Divider(height: 12, color: line),
-          for (final item in db.priorityBreakdown(
-            row,
-            today,
-            chinese: Localizations.localeOf(context).languageCode == 'zh',
-          ))
-            Row(
-              children: [
-                Expanded(
-                  child: text(
-                    item.$1,
-                    size: 12,
-                    color: colors.onSurfaceVariant,
+        );
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 860),
+        child: column([
+          // macOS-style Task Detail Header
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: colors.primary.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Center(
+                  child: Mark(Glyph.tasks, size: 24, color: colors.primary),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      string(row, 'title'),
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      string(row, 'subject'),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              priorityBadge(row),
+            ],
+          ),
+
+          // Compact Action Strip
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => edit(row),
+                icon: const Mark(Glyph.edit, size: 14),
+                label: Text(t('Edit', '编辑')),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => save({...row, 'isPinned': row['isPinned'] != true}),
+                icon: Mark(
+                  row['isPinned'] == true ? Glyph.unpin : Glyph.pin,
+                  size: 14,
+                ),
+                label: Text(
+                  row['isPinned'] == true ? t('Unpin', '取消置顶') : t('Pin', '置顶'),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _copyTaskMarkdown(row),
+                icon: const Mark(Glyph.copy, size: 14),
+                label: Text(t('Copy MD', '复制 MD')),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _exportTaskMarkdown(row),
+                icon: const Mark(Glyph.share, size: 14),
+                label: Text(t('Export .md', '导出 .md')),
+              ),
+              if (row['deletedDate'] == null)
+                TextButton(
+                  onPressed: () => save({
+                    ...row,
+                    'archivedDate': row['archivedDate'] == null
+                        ? iso(DateTime.now())
+                        : null,
+                  }),
+                  child: Text(
+                    row['archivedDate'] == null
+                        ? t('Archive', '归档')
+                        : t('Unarchive', '取消归档'),
                   ),
                 ),
-                text(item.$2, size: 12, weight: FontWeight.w600),
-              ],
-            ),
-        ],
-      ], gap: 6),
-    ),
-    if (taskFrequency(row) case final String frequency)
-      text(
-        '${t('Repeat', '重复')}: ${repeatOptions(context)[frequency] ?? frequency}',
-      ),
-    for (final reminder in taskReminders(row))
-      if (reminderDate(row, reminder) case final DateTime date)
-        text(
-          '${t('Reminder', '提醒')}: ${formatted(date)} ${TimeOfDay.fromDateTime(date).format(context)}',
-        ),
-    for (final pair in [
-      ('detail', t('Task Details', '任务说明')),
-      ('remoteInstructions', t('Teacher Instructions', '教师原文')),
-      ('notes', t('Personal Notes', '个人笔记')),
-      ('examScope', t('Exam Scope', '考试范围')),
-    ])
-      if (string(row, pair.$1).isNotEmpty ||
-          pair.$1 == 'detail' ||
-          (pair.$1 == 'remoteInstructions' && _canFetchInstructions(row)))
-        plate(
-          column([
-            Row(
-              children: [
-                Expanded(child: text(pair.$2, weight: FontWeight.w700)),
-                if (pair.$1 == 'remoteInstructions' &&
-                    _canFetchInstructions(row))
-                  TextButton.icon(
-                    onPressed: fetchingTaskInstructions
-                        ? null
-                        : () => unawaited(_fetchSingleTaskInstructions(row)),
-                    icon: fetchingTaskInstructions
-                        ? const SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Mark(Glyph.refresh, size: 13),
-                    label: Text(
-                      string(row, 'remoteInstructions').isEmpty
-                          ? t('Fetch Instructions', '获取教师原文')
-                          : t('Refresh', '刷新教师原文'),
-                    ),
+              TextButton(
+                onPressed: () => deleteTask(row),
+                child: Text(
+                  row['deletedDate'] == null
+                      ? t('Delete', '删除')
+                      : t('Restore', '恢复'),
+                  style: TextStyle(
+                    color: row['deletedDate'] == null ? colors.error : null,
                   ),
-              ],
-            ),
-            SelectableText(
-              string(row, pair.$1).isEmpty
-                  ? (pair.$1 == 'remoteInstructions'
+                ),
+              ),
+              if (row['deletedDate'] != null)
+                TextButton(
+                  onPressed: () => _permanentlyDelete([row]),
+                  child: Text(
+                    t('Delete Permanently', '永久删除'),
+                    style: TextStyle(color: colors.error),
+                  ),
+                ),
+            ],
+          ),
+
+          // Topmost Card: Teacher Instructions (教师原文置顶) + Task Details
+          if (instructions.isNotEmpty || canFetch || detailText.isNotEmpty)
+            plate(
+              radius: 16,
+              padding: const EdgeInsets.all(18),
+              column([
+                if (instructions.isNotEmpty || canFetch) ...[
+                  Row(
+                    children: [
+                      Mark(Glyph.book, size: 16, color: colors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: text(
+                          t('Teacher Instructions', '教师原文'),
+                          size: 15,
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                      if (canFetch)
+                        TextButton.icon(
+                          onPressed: fetchingTaskInstructions
+                              ? null
+                              : () => unawaited(_fetchSingleTaskInstructions(row)),
+                          icon: fetchingTaskInstructions
+                              ? const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Mark(Glyph.refresh, size: 13),
+                          label: Text(
+                            instructions.isEmpty
+                                ? t('Fetch Instructions', '获取教师原文')
+                                : t('Refresh', '刷新教师原文'),
+                          ),
+                        ),
+                    ],
+                  ),
+                  SelectableText(
+                    instructions.isEmpty
                         ? t(
                             'No teacher instructions loaded yet. Click "Fetch Instructions" to load from ManageBac.',
                             '尚未读取教师原文，点击右上角「获取教师原文」即可从 ManageBac 单独获取（支持已完成与历史任务）。',
                           )
-                        : t('No task detail', '尚无任务说明'))
-                  : string(row, pair.$1),
-            ),
-          ]),
-        ),
-    if (records(row, 'subtasks').isNotEmpty)
-      plate(
-        column([
-          text(t('Steps', '步骤'), weight: FontWeight.w700),
-          for (final step in records(row, 'subtasks'))
-            CheckboxListTile(
-              value: step['isCompleted'] == true,
-              title: Text(string(step, 'title')),
-              onChanged: (v) => save({
-                ...row,
-                'subtasks': [
-                  for (final other in records(row, 'subtasks'))
-                    if (other['id'] == step['id'])
-                      {...other, 'isCompleted': v}
-                    else
-                      other,
+                        : instructions,
+                    style: const TextStyle(fontSize: 13.5, height: 1.5),
+                  ),
                 ],
-              }),
+                if (detailText.isNotEmpty) ...[
+                  if (instructions.isNotEmpty || canFetch)
+                    Divider(height: 12, color: line),
+                  text(
+                    t('Task Details', '任务说明'),
+                    size: 15,
+                    weight: FontWeight.w700,
+                  ),
+                  SelectableText(
+                    detailText,
+                    style: const TextStyle(fontSize: 13.5, height: 1.5),
+                  ),
+                ],
+              ], gap: 10),
             ),
-        ]),
+
+          // Overview Panel (macOS grouped layout)
+          plate(
+            radius: 16,
+            padding: EdgeInsets.zero,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                detailRow(
+                  Glyph.calendar,
+                  t('Deadline', '截止日期'),
+                  formatted(taskDate(row, 'deadline')),
+                ),
+                Divider(height: 1, indent: 56, color: line),
+                detailRow(
+                  Glyph.calendarClock,
+                  t('Planned Date', '计划日期'),
+                  formatted(taskDate(row, 'plannedDate')),
+                  tint: const Color(0xff1ea885),
+                ),
+                if (frequency != null) ...[
+                  Divider(height: 1, indent: 56, color: line),
+                  detailRow(
+                    Glyph.refresh,
+                    t('Repeat', '重复'),
+                    repeatOptions(context)[frequency] ?? frequency,
+                  ),
+                ],
+                for (final rDate in reminderDates) ...[
+                  Divider(height: 1, indent: 56, color: line),
+                  detailRow(
+                    Glyph.bell,
+                    t('Reminder', '提醒'),
+                    '${formatted(rDate)} ${TimeOfDay.fromDateTime(rDate).format(context)}',
+                  ),
+                ],
+                Divider(height: 1, indent: 56, color: line),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          text(
+                            t('Progress', '进度'),
+                            size: 13.5,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const Spacer(),
+                          text(
+                            '${(fraction(row) * 100).round()}%',
+                            size: 13.5,
+                            weight: FontWeight.w700,
+                            color: colors.primary,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      progress(fraction(row)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Full-bleed rounded Priority Assessment Card (entire rounded surface darkens on hover/tap)
+          plate(
+            radius: 16,
+            padding: EdgeInsets.zero,
+            tap: () =>
+                change(() => showPriorityBreakdown = !showPriorityBreakdown),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Mark(Glyph.brain, size: 16, color: colors.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: text(
+                          t(
+                            'AI & Local Assessment',
+                            'AI 与本地规则优先级评估',
+                          ),
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                      Mark(
+                        showPriorityBreakdown ? Glyph.down : Glyph.right,
+                        size: 13,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
+                if (showPriorityBreakdown) ...[
+                  Divider(height: 1, color: line),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                    child: column([
+                      for (final item in db.priorityBreakdown(
+                        row,
+                        today,
+                        chinese:
+                            Localizations.localeOf(context).languageCode ==
+                            'zh',
+                      ))
+                        Row(
+                          children: [
+                            Expanded(
+                              child: text(
+                                item.$1,
+                                size: 12.5,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                            text(item.$2, size: 12.5, weight: FontWeight.w600),
+                          ],
+                        ),
+                    ], gap: 6),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          if (notesText.isNotEmpty)
+            plate(
+              radius: 16,
+              padding: const EdgeInsets.all(18),
+              column([
+                text(t('Personal Notes', '个人笔记'), weight: FontWeight.w700),
+                SelectableText(notesText),
+              ], gap: 8),
+            ),
+
+          if (examScope.isNotEmpty)
+            plate(
+              radius: 16,
+              padding: const EdgeInsets.all(18),
+              column([
+                text(t('Exam Scope', '考试范围'), weight: FontWeight.w700),
+                SelectableText(examScope),
+              ], gap: 8),
+            ),
+
+          if (records(row, 'subtasks').isNotEmpty)
+            plate(
+              radius: 16,
+              padding: const EdgeInsets.all(16),
+              column([
+                text(t('Steps', '步骤'), weight: FontWeight.w700),
+                for (final step in records(row, 'subtasks'))
+                  CheckboxListTile(
+                    value: step['isCompleted'] == true,
+                    title: Text(string(step, 'title')),
+                    onChanged: (v) => save({
+                      ...row,
+                      'subtasks': [
+                        for (final other in records(row, 'subtasks'))
+                          if (other['id'] == step['id'])
+                            {...other, 'isCompleted': v}
+                          else
+                            other,
+                      ],
+                    }),
+                  ),
+              ]),
+            ),
+
+          // Prominent Bottom Completion Button with Double Confirmation & Auto-Exit
+          if (row['deletedDate'] == null)
+            SizedBox(
+              height: 46,
+              child: FilledButton.icon(
+                onPressed: () => unawaited(_confirmToggleCompletion(row)),
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: Mark(
+                  isCompleted ? Glyph.refresh : Glyph.check,
+                  size: 16,
+                  color: colors.onPrimary,
+                ),
+                label: Text(
+                  isCompleted
+                      ? t('Mark Incomplete', '标记为未完成')
+                      : t('Mark Complete', '标记为已完成'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ], gap: 14),
       ),
-  ], gap: 14);
+    );
+  }
+
+  Future<void> _confirmToggleCompletion(RecordData row) async {
+    final willComplete = row['isCompleted'] != true;
+    final incompleteSubtasks = records(
+      row,
+      'subtasks',
+    ).where((s) => s['isCompleted'] != true).length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          willComplete
+              ? t('Mark Complete?', '确认完成此任务？')
+              : t('Mark Incomplete?', '确认重新打开此任务？'),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(string(row, 'title')),
+            if (willComplete && incompleteSubtasks > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                t(
+                  'There are still $incompleteSubtasks unfinished subtasks.',
+                  '仍有 $incompleteSubtasks 个子步骤尚未勾选完成。',
+                ),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: Theme.of(dialog).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: Text(t('Cancel', '取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(
+              willComplete ? t('Mark Complete', '确认完成') : t('Reopen', '确认'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await save({
+      ...row,
+      'isCompleted': willComplete,
+      'completedDate': willComplete ? iso(DateTime.now()) : null,
+    }, returnToList: true);
+  }
 
   bool _canFetchInstructions(RecordData row) {
     final host = string(db.preferences, 'manageBacSchool').trim();
@@ -2600,7 +2885,10 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       await db.updateTasks(series ?? [row]);
       await refreshReminders();
       change(() {
-        screen = Screen.tasks;
+        screen = returnToList
+            ? (returnScreenBeforeTask ?? Screen.tasks)
+            : Screen.tasks;
+        if (returnToList) returnScreenBeforeTask = null;
         detail = returnToList ? null : row;
         selected = returnToList ? null : row;
       });
@@ -3353,229 +3641,6 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickPanelOverlay() {
-    final open = pending;
-    final topTwo = open.take(2).toList();
-    final lastSync = string(db.preferences, 'manageBacLastSync');
-    return Positioned(
-      top: 48,
-      right: 14,
-      child: SizedBox(
-        width: 342,
-        child: SiriObsidianVeil(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: DefaultTextStyle(
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Text(
-                        'Planora',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const Spacer(),
-                      LiquidPill(
-                        onTap: () => change(() {
-                          showQuickPanel = false;
-                          screen = Screen.assistant;
-                          detail = null;
-                        }),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Mark(Glyph.sparkles, size: 13, color: Colors.white),
-                            SizedBox(width: 4),
-                            Text('AI', style: TextStyle(color: Colors.white)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      LiquidPill(
-                        padding: const EdgeInsets.all(6),
-                        onTap: () => change(() => showQuickPanel = false),
-                        child: const Mark(
-                          Glyph.close,
-                          size: 13,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Divider(color: Colors.white.withValues(alpha: .12), height: 18),
-                  Row(
-                    children: [
-                      Text(
-                        t('Open Tasks', '未完成任务'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white.withValues(alpha: .65),
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${open.length}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: .72),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (topTwo.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Text(
-                        t('No Upcoming Tasks', '暂无待办任务'),
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: .68),
-                        ),
-                      ),
-                    )
-                  else
-                    for (final item in topTwo)
-                      InkWell(
-                        onTap: () {
-                          change(() => showQuickPanel = false);
-                          showTask(item);
-                        },
-                        borderRadius: BorderRadius.circular(9),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 7,
-                            horizontal: 4,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      string(item, 'title'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    Text(
-                                      string(item, 'subject'),
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: Colors.white.withValues(alpha: .62),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Text(
-                                formatted(taskDate(item, 'deadline')),
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: Colors.white.withValues(alpha: .68),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  Divider(color: Colors.white.withValues(alpha: .12), height: 18),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      LiquidPill(
-                        onTap: () {
-                          change(() => showQuickPanel = false);
-                          unawaited(syncSchool());
-                        },
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Mark(Glyph.download, size: 12, color: Colors.white),
-                            const SizedBox(width: 5),
-                            Text(
-                              t('Sync ManageBac', '同步 ManageBac'),
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          ],
-                        ),
-                      ),
-                      LiquidPill(
-                        onTap: () {
-                          change(() => showQuickPanel = false);
-                          unawaited(edit());
-                        },
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Mark(Glyph.plus, size: 12, color: Colors.white),
-                            const SizedBox(width: 4),
-                            Text(
-                              t('New Task', '新建任务'),
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      if (lastSync.isNotEmpty)
-                        Text(
-                          '${t("Last Sync", "上次同步")} $lastSync',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withValues(alpha: .72),
-                          ),
-                        ),
-                      const Spacer(),
-                      InkWell(
-                        onTap: () async {
-                          try {
-                            await const MethodChannel(
-                              'planora/window',
-                            ).invokeMethod('quitApp');
-                          } catch (_) {
-                            exit(0);
-                          }
-                        },
-                        child: Text(
-                          t('Quit Planora', '退出 Planora'),
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
           ),
         ),
       ),

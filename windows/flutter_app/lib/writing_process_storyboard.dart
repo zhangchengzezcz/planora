@@ -8,6 +8,50 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+enum WritingExportLanguage {
+  chinese('zh', '中文'),
+  english('en', 'English');
+
+  final String id;
+  final String label;
+  const WritingExportLanguage(this.id, this.label);
+}
+
+class WritingInterruptionSummary {
+  final int count;
+  final int totalBreakSeconds;
+
+  const WritingInterruptionSummary({
+    required this.count,
+    required this.totalBreakSeconds,
+  });
+}
+
+WritingInterruptionSummary computeWritingInterruptions(
+  List<DateTime> chronologicalTimestamps,
+  int intervalSeconds,
+) {
+  if (chronologicalTimestamps.length < 2) {
+    return const WritingInterruptionSummary(count: 0, totalBreakSeconds: 0);
+  }
+  final threshold = math.max(intervalSeconds * 2 + 30, 180);
+  var count = 0;
+  var totalBreakSeconds = 0;
+  for (var i = 1; i < chronologicalTimestamps.length; i++) {
+    final gap = chronologicalTimestamps[i]
+        .difference(chronologicalTimestamps[i - 1])
+        .inSeconds;
+    if (gap > threshold) {
+      count++;
+      totalBreakSeconds += math.max(0, gap - intervalSeconds);
+    }
+  }
+  return WritingInterruptionSummary(
+    count: count,
+    totalBreakSeconds: totalBreakSeconds,
+  );
+}
+
 enum WritingStoryboardFormat {
   pdf('pdf', 'PDF (A4)'),
   png('png', 'PNG');
@@ -33,9 +77,11 @@ enum WritingStoryboardLayout {
 class WritingStoryboardOptions {
   final WritingStoryboardFormat format;
   final WritingStoryboardLayout layout;
+  final WritingExportLanguage language;
   const WritingStoryboardOptions({
     this.format = WritingStoryboardFormat.pdf,
     this.layout = WritingStoryboardLayout.grid2x3,
+    this.language = WritingExportLanguage.chinese,
   });
 }
 
@@ -90,7 +136,7 @@ Uint8List buildMultiPagePdf(List<PdfPageImage> pages) {
   }
 
   final out = BytesBuilder(copy: false);
-  final offsets = <int>[0]; // object 0 unused
+  final offsets = <int>[0];
 
   void writeAscii(String s) => out.add(latin1.encode(s));
 
@@ -115,18 +161,6 @@ Uint8List buildMultiPagePdf(List<PdfPageImage> pages) {
 
   writeAscii('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
 
-  final pageObjNums = <int>[];
-  // Reserve obj 1 = Catalog, obj 2 = Pages by building page resources first starting at obj 3?
-  // Simpler: create Catalog (1) and Pages (2) placeholders? No, forward references are valid in PDF,
-  // or write objects 3..N first and put Pages + Catalog at known positions, or precompute object numbers!
-  // Let's write Pages = 2 with known pageObjNums by creating pages starting at index 3.
-  //Wait: offsets must strictly be indexed 1..M in order! So pre-computing obj numbers is easy:
-  // obj 1: Catalog (/Pages 2 0 R)
-  // obj 2: Pages (/Kids [...] /Count K)
-  // For page i (0..K-1):
-  //   imageObj = 3 + i*3
-  //   contentObj = 4 + i*3
-  //   pageObj = 5 + i*3
   final pageCount = pages.length;
   final kidsRefs = <String>[];
   for (var i = 0; i < pageCount; i++) {
@@ -172,8 +206,7 @@ Uint8List buildMultiPagePdf(List<PdfPageImage> pages) {
         '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] '
         '/Resources << /XObject << /Im0 $imageObjNum 0 R >> >> '
         '/Contents $contentObjNum 0 R >>';
-    final addedPageObj = addObject(latin1.encode(pageDict));
-    pageObjNums.add(addedPageObj);
+    addObject(latin1.encode(pageDict));
   }
 
   final xrefOffset = out.length;
@@ -195,16 +228,17 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
   required int intervalSeconds,
   required int totalActiveSeconds,
   required int totalProjectFrames,
+  required List<DateTime> allProjectTimestamps,
   required List<StoryboardFrameEntry> selectedFrames,
   required WritingStoryboardOptions options,
   required String outputPath,
-  required bool chinese,
   MethodChannel channel = const MethodChannel('planora/window'),
   void Function(double progress)? onProgress,
 }) async {
+  final isChinese = options.language == WritingExportLanguage.chinese;
   if (selectedFrames.isEmpty) {
     throw StateError(
-      chinese ? '请至少选择一张截图后再生成 Storyboard。' : 'Select at least one frame.',
+      isChinese ? '请至少选择一张截图后再生成 Storyboard。' : 'Select at least one frame.',
     );
   }
 
@@ -213,6 +247,10 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
   const pageW = 2000;
   const pageH = 1414;
   final dateFmt = DateFormat('yyyy-MM-dd HH:mm:ss');
+  final interruptions = computeWritingInterruptions(
+    allProjectTimestamps,
+    intervalSeconds,
+  );
 
   final renderedImages = <ui.Image>[];
   try {
@@ -228,13 +266,14 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
         intervalSeconds: intervalSeconds,
         totalActiveSeconds: totalActiveSeconds,
         totalProjectFrames: totalProjectFrames,
-        allFrames: selectedFrames,
+        interruptions: interruptions,
+        allSelectedFrames: selectedFrames,
         pageFrames: slice,
         startNumber: start + 1,
         pageIndex: pageIndex,
         pageCount: pageCount,
         layout: options.layout,
-        chinese: chinese,
+        chinese: isChinese,
         dateFmt: dateFmt,
       );
       renderedImages.add(img);
@@ -264,7 +303,7 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
             'bytes': rgba,
             'width': pageW,
             'height': pageH,
-            'quality': 88,
+            'quality': 90,
           });
         } on MissingPluginException {
           jpeg = null;
@@ -384,7 +423,8 @@ Future<ui.Image> _renderStoryboardPageImage({
   required int intervalSeconds,
   required int totalActiveSeconds,
   required int totalProjectFrames,
-  required List<StoryboardFrameEntry> allFrames,
+  required WritingInterruptionSummary interruptions,
+  required List<StoryboardFrameEntry> allSelectedFrames,
   required List<StoryboardFrameEntry> pageFrames,
   required int startNumber,
   required int pageIndex,
@@ -400,7 +440,7 @@ Future<ui.Image> _renderStoryboardPageImage({
       final file = File(entry.filePath);
       if (await file.exists()) {
         final bytes = await file.readAsBytes();
-        final codec = await ui.instantiateImageCodec(bytes, targetWidth: 960);
+        final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1200);
         final frameInfo = await codec.getNextFrame();
         decoded = frameInfo.image;
         codec.dispose();
@@ -418,130 +458,128 @@ Future<ui.Image> _renderStoryboardPageImage({
       Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
     );
 
-    // Background
+    // Pure white clean page background, pure black typography, zero borders or lines.
     canvas.drawRect(
       Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-      Paint()..color = const Color(0xFFF6F7FA),
+      Paint()..color = const Color(0xFFFFFFFF),
     );
 
-    const margin = 56.0;
-    final headerH = pageIndex == 0 ? 124.0 : 72.0;
-
-    _paintText(
-      canvas,
-      projectTitle,
-      Offset(margin, 38),
-      width - margin * 2 - 220,
-      TextStyle(
-        color: const Color(0xFF141821),
-        fontSize: pageIndex == 0 ? 38 : 30,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-
-    final pageStr = chinese
-        ? '第 ${pageIndex + 1} / $pageCount 页'
-        : 'Page ${pageIndex + 1} of $pageCount';
-    _paintText(
-      canvas,
-      pageStr,
-      Offset(width - margin - 220, 44),
-      220,
-      const TextStyle(
-        color: Color(0xFF555E6F),
-        fontSize: 22,
-        fontWeight: FontWeight.w600,
-      ),
-      align: TextAlign.right,
-    );
+    final fontFamily = chinese ? 'Microsoft YaHei UI' : 'Segoe UI';
+    const black = Color(0xFF000000);
+    const marginX = 48.0;
+    const footerH = 44.0;
+    double gridTop = 36.0;
 
     if (pageIndex == 0) {
-      final firstDate = dateFmt.format(allFrames.first.capturedAt);
-      final lastDate = dateFmt.format(allFrames.last.capturedAt);
-      final parts = <String>[
-        if (linkedTaskTitle != null && linkedTaskTitle.trim().isNotEmpty)
-          chinese ? '关联任务：$linkedTaskTitle' : 'Task: $linkedTaskTitle',
-        '$firstDate → $lastDate',
+      double cursorY = 34.0;
+      _paintText(
+        canvas,
+        projectTitle,
+        Offset(marginX, cursorY),
+        width - marginX * 2,
+        TextStyle(
+          fontFamily: fontFamily,
+          color: black,
+          fontSize: 38,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+      cursorY += 48.0;
+
+      if (linkedTaskTitle != null && linkedTaskTitle.trim().isNotEmpty) {
+        _paintText(
+          canvas,
+          chinese
+              ? '关联任务：$linkedTaskTitle'
+              : 'Linked task: $linkedTaskTitle',
+          Offset(marginX, cursorY),
+          width - marginX * 2,
+          TextStyle(
+            fontFamily: fontFamily,
+            color: black,
+            fontSize: 22,
+            fontWeight: FontWeight.w400,
+          ),
+        );
+        cursorY += 32.0;
+      }
+
+      final rangeFmt = DateFormat('yyyy-MM-dd HH:mm');
+      final firstDate = rangeFmt.format(allSelectedFrames.first.capturedAt);
+      final lastDate = DateFormat('yyyy-MM-dd').format(allSelectedFrames.first.capturedAt) ==
+              DateFormat('yyyy-MM-dd').format(allSelectedFrames.last.capturedAt)
+          ? DateFormat('HH:mm').format(allSelectedFrames.last.capturedAt)
+          : rangeFmt.format(allSelectedFrames.last.capturedAt);
+      final speedLabel = intervalSeconds < 60
+          ? (chinese ? '每 $intervalSeconds 秒' : 'Every ${intervalSeconds}s')
+          : (chinese
+              ? '每 ${intervalSeconds ~/ 60} 分钟'
+              : 'Every ${intervalSeconds ~/ 60} min');
+      final metaParts = <String>[
+        '$firstDate – $lastDate',
         chinese
-            ? '累计时长：${_formatDuration(totalActiveSeconds, chinese: true)}'
-            : 'Active: ${_formatDuration(totalActiveSeconds, chinese: false)}',
-        chinese ? '每 $intervalSeconds 秒' : 'Every ${intervalSeconds}s',
-        chinese
-            ? '已选 ${allFrames.length} / 共 $totalProjectFrames 张'
-            : '${allFrames.length} of $totalProjectFrames shots',
+            ? '总时长：${_formatDuration(totalActiveSeconds, chinese: true)}'
+            : 'Total time: ${_formatDuration(totalActiveSeconds, chinese: false)}',
+        chinese ? '采集频率：$speedLabel' : 'Record speed: $speedLabel',
+        if (allSelectedFrames.length < totalProjectFrames)
+          chinese
+              ? '已选：${allSelectedFrames.length} / $totalProjectFrames'
+              : 'Selected: ${allSelectedFrames.length} / $totalProjectFrames',
+        if (interruptions.count > 0)
+          chinese
+              ? '中途中断：${interruptions.count} 次（共 ${_formatDuration(interruptions.totalBreakSeconds, chinese: true)}）'
+              : 'Breaks: ${interruptions.count} (${_formatDuration(interruptions.totalBreakSeconds, chinese: false)})',
       ];
       _paintText(
         canvas,
-        parts.join('   ·   '),
-        const Offset(margin, 94),
-        width - margin * 2,
-        const TextStyle(
-          color: Color(0xFF4A5262),
+        metaParts.join('     '),
+        Offset(marginX, cursorY),
+        width - marginX * 2,
+        TextStyle(
+          fontFamily: fontFamily,
+          color: black,
           fontSize: 21,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w400,
         ),
+        maxLines: 2,
       );
+      cursorY += 38.0;
+      gridTop = cursorY + 8.0;
     }
 
-    final dividerY = 38.0 + headerH - 12.0;
-    canvas.drawLine(
-      Offset(margin, dividerY),
-      Offset(width - margin, dividerY),
-      Paint()
-        ..color = const Color(0xFFD5DAE2)
-        ..strokeWidth = 2.0,
-    );
-
-    final gridTop = dividerY + 24.0;
-    const bottomMargin = 42.0;
-    const gap = 28.0;
+    const colGap = 24.0;
+    const rowGap = 22.0;
     final cols = layout.columns;
     final rows = layout.rows;
-    final cellW = (width - margin * 2 - gap * (cols - 1)) / cols;
-    final cellH = (height - gridTop - bottomMargin - gap * (rows - 1)) / rows;
+    final usableW = width - marginX * 2 - colGap * (cols - 1);
+    final usableH = height - gridTop - footerH - rowGap * (rows - 1);
+    final cellW = usableW / cols;
+    final cellH = usableH / rows;
 
     for (var i = 0; i < pageFrames.length; i++) {
       final frame = pageFrames[i];
       final img = decodedImages[i];
       final col = i % cols;
       final row = i ~/ cols;
-      final left = margin + col * (cellW + gap);
-      final top = gridTop + row * (cellH + gap);
-      final cardRect = Rect.fromLTWH(left, top, cellW, cellH);
-      final rrect = RRect.fromRectAndRadius(cardRect, const Radius.circular(16));
+      final left = marginX + col * (cellW + colGap);
+      final top = gridTop + row * (cellH + rowGap);
 
-      canvas.drawRRect(rrect, Paint()..color = Colors.white);
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..color = const Color(0xFFD1D6E0)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6,
-      );
+      final hasNote = frame.note.trim().isNotEmpty;
+      final captionH = hasNote ? 56.0 : 32.0;
+      final maxImgH = math.max(40.0, cellH - captionH - 8.0);
 
-      final captionH = layout == WritingStoryboardLayout.grid3x3 ? 64.0 : 76.0;
-      const pad = 12.0;
-      final imgBox = Rect.fromLTWH(
-        left + pad,
-        top + pad,
-        cellW - pad * 2,
-        math.max(40.0, cellH - captionH - pad * 2),
-      );
-      canvas.drawRect(imgBox, Paint()..color = const Color(0xFFEDF0F5));
-
+      var drawX = left;
+      var drawW = cellW;
+      var drawH = maxImgH;
       if (img != null) {
         final scale = math.min(
-          imgBox.width / img.width,
-          imgBox.height / img.height,
+          cellW / img.width,
+          maxImgH / img.height,
         );
-        final drawW = img.width * scale;
-        final drawH = img.height * scale;
-        final dest = Rect.fromLTWH(
-          imgBox.center.dx - drawW / 2,
-          imgBox.center.dy - drawH / 2,
-          drawW,
-          drawH,
-        );
+        drawW = img.width * scale;
+        drawH = img.height * scale;
+        drawX = left + (cellW - drawW) / 2.0;
+        final dest = Rect.fromLTWH(drawX, top, drawW, drawH);
         canvas.drawImageRect(
           img,
           Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
@@ -550,24 +588,41 @@ Future<ui.Image> _renderStoryboardPageImage({
         );
       }
 
-      final seq = '#${(startNumber + i).toString().padLeft(2, '0')}';
+      final seq = '#${startNumber + i}';
       final stamp = dateFmt.format(frame.capturedAt);
       final note = frame.note.trim();
-      final caption = note.isEmpty ? '$seq  ·  $stamp' : '$seq  ·  $stamp\n$note';
+      final caption = hasNote ? '$seq · $stamp\n$note' : '$seq · $stamp';
       _paintText(
         canvas,
         caption,
-        Offset(left + 16, top + cellH - captionH + 8),
-        cellW - 32,
+        Offset(drawX, top + drawH + 6.0),
+        drawW,
         TextStyle(
-          color: const Color(0xFF282E3B),
-          fontSize: layout == WritingStoryboardLayout.grid3x3 ? 17.5 : 19.5,
-          fontWeight: FontWeight.w500,
+          fontFamily: fontFamily,
+          color: black,
+          fontSize: layout == WritingStoryboardLayout.grid3x3 ? 19 : 21,
+          fontWeight: FontWeight.w400,
           height: 1.25,
         ),
         maxLines: 2,
       );
     }
+
+    // Centered pure black page number at bottom center.
+    final pageNumberText = pageCount > 1 ? '${pageIndex + 1} / $pageCount' : '1';
+    _paintText(
+      canvas,
+      pageNumberText,
+      Offset(marginX, height - 38.0),
+      width - marginX * 2,
+      TextStyle(
+        fontFamily: fontFamily,
+        color: black,
+        fontSize: 22,
+        fontWeight: FontWeight.w400,
+      ),
+      align: TextAlign.center,
+    );
 
     final picture = recorder.endRecording();
     final pageImage = await picture.toImage(width, height);
@@ -595,7 +650,7 @@ void _paintText(
     textAlign: align,
     maxLines: maxLines,
     ellipsis: '…',
-  )..layout(maxWidth: maxWidth);
+  )..layout(minWidth: align == TextAlign.center ? maxWidth : 0, maxWidth: maxWidth);
   painter.paint(canvas, offset);
   painter.dispose();
 }

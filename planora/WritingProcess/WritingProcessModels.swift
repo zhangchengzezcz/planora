@@ -88,6 +88,53 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
     var totalBytes: Int64 {
         frames.reduce(0) { $0 + max(0, $1.byteSize) }
     }
+
+    var interruptionSummary: WritingInterruptionSummary {
+        Self.computeInterruptions(sortedFrames: sortedFrames, intervalSeconds: intervalSeconds)
+    }
+
+    static func computeInterruptions(
+        sortedFrames: [WritingFrame],
+        intervalSeconds: Int
+    ) -> WritingInterruptionSummary {
+        guard sortedFrames.count >= 2 else {
+            return WritingInterruptionSummary(count: 0, totalBreakSeconds: 0)
+        }
+        let threshold = Double(max(intervalSeconds * 2 + 30, 180))
+        var count = 0
+        var totalBreakSeconds = 0
+        for index in 1..<sortedFrames.count {
+            let gap = sortedFrames[index].capturedAt.timeIntervalSince(sortedFrames[index - 1].capturedAt)
+            if gap > threshold {
+                count += 1
+                totalBreakSeconds += max(0, Int((gap - Double(intervalSeconds)).rounded()))
+            }
+        }
+        return WritingInterruptionSummary(count: count, totalBreakSeconds: totalBreakSeconds)
+    }
+}
+
+nonisolated struct WritingInterruptionSummary: Equatable, Sendable {
+    let count: Int
+    let totalBreakSeconds: Int
+}
+
+nonisolated enum WritingExportLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
+    case chinese
+    case english
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .chinese: "中文"
+        case .english: "English"
+        }
+    }
+
+    static var defaultForCurrentLocale: WritingExportLanguage {
+        PlanoraLocalization.preferredLocale.language.languageCode?.identifier == "zh" ? .chinese : .english
+    }
 }
 
 nonisolated enum WritingVideoResolution: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -179,6 +226,7 @@ nonisolated enum WritingStoryboardFormat: String, Codable, CaseIterable, Identif
 nonisolated struct WritingStoryboardExportOptions: Equatable, Sendable {
     var format: WritingStoryboardFormat = .pdf
     var layout: WritingStoryboardLayout = .grid2x3
+    var language: WritingExportLanguage = .defaultForCurrentLocale
 }
 
 nonisolated struct WritingVideoExportResult: Equatable, Sendable {
