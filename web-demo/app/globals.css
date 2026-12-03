@@ -3427,3 +3427,12 @@ textarea:focus-visible,
     animation-iteration-count: 1 !important;
   }
 }
+
+.showcase-copy .showcase-product-link {
+  display: inline-block;
+  margin-top: 1rem;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .23em;
+}

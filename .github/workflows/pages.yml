@@ -8,6 +8,10 @@ on:
       - "web-demo/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+  release:
+    types: [published]
+  schedule:
+    - cron: "27 4 * * *"
 
 permissions:
   contents: read
@@ -27,6 +31,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -46,8 +52,13 @@ jobs:
       - name: Build static demo
         run: pnpm build
 
+      - name: Build product and validate both platform releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node product/build.mjs
+
       - name: Test demo date rollover
-        run: pnpm test
+        run: pnpm test && node --test product/*.test.mjs
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
