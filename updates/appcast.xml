@@ -9,6 +9,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.0</title>
+            <pubDate>Thu, 03 Dec 2026 18:32:52 +0800</pubDate>
+            <sparkle:version>63</sparkle:version>
+            <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.0
+
+- 新增 **写作过程（Writing Process）** 录屏取证功能：支持定时采集**完整桌面画面**（默认每 1 分钟 1 张，全屏覆盖 Word、浏览器资料、PDF 文献等），支持多项目分次累积、自由勾选筛选截图与备注、导出**小体积高清 H.265 (HEVC) 过程视频**（带时间戳与序号水印）以及 **多页 A4 PDF / PNG Storyboard**，满足 IB EE 等学术写作真实性核查需求。
+- 修复 macOS 浅色模式下 `Planora AI` 工作区黑底叠加黑字的对比度异常问题，恢复浅色模式清晰可读界面，并保留菜单栏独立 Siri 悬浮面板的深色玻璃风格。
+- Added **Writing Process** recorder across macOS and Windows: automatic full-screen desktop snapshots (every 1 minute by default), persistent multi-session projects, frame selection & milestone notes, compact legible **H.265 (HEVC)** timelapse export with timestamp watermarks, and multi-page A4 **PDF / PNG Storyboards** for EE & essay verification.
+- Fixed the macOS Light Mode contrast bug in the Planora AI workspace while keeping dark obsidian glass on the menu-bar popover and Dark Mode.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.0/Planora-2.5.0-macOS.zip" length="22365343" type="application/octet-stream" sparkle:edSignature="VkkSJQJA9lx9uNpK33+5QjebORqjsSv+8T66o10kkAWnFVlyMMkWa01x+7+2ZTmTCgt4TeJncw3bLDl2IqY7AQ=="/>
+        </item>
+        <item>
             <title>2.4.9</title>
             <pubDate>Wed, 02 Dec 2026 23:50:42 +0800</pubDate>
             <sparkle:version>62</sparkle:version>
@@ -43,25 +59,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Copy or export single tasks (with deadline, description, and teacher instructions) as `.md`, and batch-export selected tasks to `.json` on macOS and iOS.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.8/Planora-2.4.8-macOS.zip" length="21886426" type="application/octet-stream" sparkle:edSignature="VsMeTzx77nV+UgEQ576GmTk5NtPa2wZ2Pr1HVBIwg+6y7pXV7cxH+I9r2R24wKh025jSnXzCpUepruz6fLW0BQ=="/>
-        </item>
-        <item>
-            <title>2.4.7</title>
-            <pubDate>Mon, 30 Nov 2026 20:08:41 +0800</pubDate>
-            <sparkle:version>60</sparkle:version>
-            <sparkle:shortVersionString>2.4.7</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.7
-
-- 菜单栏助手改用无描边玻璃：深色模式上方为近纯黑，底边逐渐透出背景。只显示优先级最高的两项待办。
-- 聊天按模型调整上下文，并优化标题、代码和 JSON 显示。可选 DeepSeek Flash、Pro 与思考档位。
-- ManageBac 同步可一并读取老师原文，消息可在 Planora 一键标记已读。
-- The menu bar assistant fades into the backdrop along the bottom, with a near-black upper surface in Dark Mode and no border. It shows your two highest-priority open tasks.
-- Chat adapts to the selected model and displays headings, code, and JSON clearly. Optional DeepSeek Flash and Pro profiles include thinking controls.
-- ManageBac sync can fetch teacher instructions, and you can mark all messages as read locally.
-
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.7/Planora-2.4.7-macOS.zip" length="21918542" type="application/octet-stream" sparkle:edSignature="+HmUlmzoVYBEB51U58FIzK4rTVo1dvMuffPpk0B1cy5xFFyxU+x+f982mN+1o/6qWbcrzW10zEkrT6e6cNkGBg=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -154,6 +151,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: SZB8IxiGlQQB2NDSuWeNcktcejc4hmqV1nzARvUv4w2dPEUfRf4JFRj5jN7NyG1hJgtpp6t4/qN/vgm55FQ8Cg==
-length: 14233
+edSignature: Nr6G5UfMebOtyVz14WVYLNW6NN+b/1IlCjTQEmEv/nvEgANWGjoRD18vOtJN670PQP97+tDn+j02DdZgD8hgBw==
+length: 14593
 -->
