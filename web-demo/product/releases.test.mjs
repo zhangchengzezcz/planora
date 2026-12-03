@@ -5,7 +5,7 @@ import { render } from './render.mjs';
 
 function release(version, windows=false, extras={}) {
   const tag = (windows ? 'windows-v' : '') + version;
-  const name = 'Planora-' + version + (windows ? '-Windows-x64-Setup.exe' : '-macOS.zip');
+  const name = 'Planora-' + version + (windows ? '-Windows-x64-Setup.exe' : '-macOS.dmg');
   return {tag_name:tag,assets:[{name,state:'uploaded',digest:'sha256:'+'0'.repeat(64),size:25000000,
     browser_download_url:'https://github.com/zhangchengzezcz/planora/releases/download/'+tag+'/'+name}],...extras};
 }
@@ -30,9 +30,23 @@ test('renders working platform URLs, and correct locale links on both hosts', ()
     for (const lang of ['zh','en']) {
       const html=render(lang,releases,opts);
       assert.ok(html.includes(releases.mac.url));
+      assert.ok(html.includes('2.5.1 · DMG'));
+      assert.ok(html.includes('2.5.1 · EXE'));
+      assert.ok(!html.includes('macOS.zip'));
       assert.ok(html.includes(releases.windows.url));
       assert.ok(html.includes('href="'+assets+(lang === 'zh' ? '/en/' : '/')+'"'));
       assert.ok(html.includes('src="'+assets+'/media/home-light.webp"'));
     }
   }
+});
+
+test('does not treat a macOS Sparkle ZIP as an installer DMG', () => {
+  const zipOnly = release('2.6.0');
+  zipOnly.assets[0].name = zipOnly.assets[0].name.replace('.dmg','.zip');
+  zipOnly.assets[0].browser_download_url = zipOnly.assets[0].browser_download_url.replace('.dmg','.zip');
+  const win = release('2.6.1',true);
+  assert.throws(() => selectReleases([zipOnly, win]), /verified stable/);
+  const result = selectReleases([zipOnly,win,release('2.5.1')]);
+  assert.equal(result.mac.filename,'Planora-2.5.1-macOS.dmg');
+  assert.equal(result.windows.filename,'Planora-2.6.1-Windows-x64-Setup.exe');
 });

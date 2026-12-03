@@ -9,7 +9,7 @@ const copy = {
     sync:'不用切窗口，也知道接下来做什么。', syncBody:'在 Mac 菜单栏就能查看待办和截止日期。连接 ManageBac 后，打开任务还能看到老师的原文。',
     menuAlt:'Planora 的 Mac 菜单栏助手，显示任务和截止日期',
     get:'下载 Planora', mac:'Apple 芯片 · macOS 26 或更新', windows:'Windows 11 · x64',
-    release:'发行说明', source:'源代码', dlMac:'下载 Mac 版', dlWindows:'下载 Windows 版',
+    release:'发行说明', source:'源代码', dlMac:'下载 DMG', dlWindows:'下载 EXE',
   },
   en: {
     lang:'en', features:'Features', download:'Download', demo:'Try the interactive demo', skip:'Skip to content',
@@ -21,7 +21,7 @@ const copy = {
     sync:'Your next task, one click away.', syncBody:'See tasks and due dates in the Mac menu bar. Connect ManageBac to read the teacher’s original instructions in the app.',
     menuAlt:'The Planora Mac menu bar assistant showing tasks and deadlines',
     get:'Get Planora', mac:'Apple silicon · macOS 26 or later', windows:'Windows 11 · x64',
-    release:'Release notes', source:'Source code', dlMac:'Download for Mac', dlWindows:'Download for Windows',
+    release:'Release notes', source:'Source code', dlMac:'Download DMG', dlWindows:'Download EXE',
   },
 };
 export function render(language, releases, paths) {
@@ -48,6 +48,6 @@ export function render(language, releases, paths) {
 <section class="features" id="features"><div class="shell quiet"><h2>${t.today}</h2><p>${t.todayBody}</p></div>
 <article class="dark"><div class="shell pair"><div><h2>${t.ee}</h2><p>${t.eeBody}</p></div><video controls playsinline preload="none" width="1280" height="859" poster="${asset('mac-ee.webp')}" src="${asset('mac-ee-setup.mp4')}" aria-label="${t.eeAlt}"></video></div></article>
 <article class="shell pair light"><div><h2>${t.sync}</h2><p>${t.syncBody}</p></div>${image('mac-menu.webp',t.menuAlt,[670,720])}</article></section>
-<section class="download" id="download"><div class="shell"><img width="62" height="62" src="${asset('icon.png')}" alt=""><h2>${t.get}</h2><div class="platforms">${option('mac','macOS',t.mac,t.dlMac,'ZIP')}${option('windows','Windows',t.windows,t.dlWindows,'EXE')}</div></div></section></main>
+<section class="download" id="download"><div class="shell"><img width="62" height="62" src="${asset('icon.png')}" alt=""><h2>${t.get}</h2><div class="platforms">${option('mac','macOS',t.mac,t.dlMac,'DMG')}${option('windows','Windows',t.windows,t.dlWindows,'EXE')}</div></div></section></main>
 <footer class="shell footer"><strong>Planora</strong><a href="https://github.com/zhangchengzezcz/planora">${t.source} <span aria-hidden="true">↗</span></a></footer></body></html>`;
 }

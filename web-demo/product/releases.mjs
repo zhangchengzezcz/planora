@@ -8,7 +8,7 @@ export function selectReleases(releases) {
     const match = /^(windows-v)?(\d+(?:\.\d+){2,3})$/.exec(release.tag_name);
     if (!match) continue;
     const [, windows, version] = match;
-    const filename = windows ? `Planora-${version}-Windows-x64-Setup.exe` : `Planora-${version}-macOS.zip`;
+    const filename = windows ? `Planora-${version}-Windows-x64-Setup.exe` : `Planora-${version}-macOS.dmg`;
     const url = github + '/releases/download/' + release.tag_name + '/' + filename;
     const asset = release.assets?.find(a => a.name === filename && a.state === 'uploaded' &&
       a.browser_download_url === url && /^sha256:[a-f0-9]{64}$/.test(a.digest) &&
