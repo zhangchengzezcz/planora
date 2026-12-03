@@ -9,6 +9,24 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.1</title>
+            <pubDate>Thu, 03 Dec 2026 20:05:54 +0800</pubDate>
+            <sparkle:version>64</sparkle:version>
+            <sparkle:shortVersionString>2.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.1
+
+- 重构写作过程 **Storyboard（PDF / PNG）**：纯白底纯黑字无 AI 装饰线与边框，最大化清晰展示原图，每张截图下方左对齐标明序号与拍摄时间，底部居中纯黑页码；支持 **中文 / English** 一键切换导出语言，自动识别并汇总中途录屏中断次数与时长，无关联任务或全选时自动隐藏冗余信息。
+- 修复 Windows 写作过程视频导出偶发卡死问题：切换至恒定帧率与流式纯软件 Media Foundation 编码器（支持 `H.265 / libx265`、`MF HEVC` 与 `H.264` 级联并带超时保护），大幅提升导出速度与稳定性。
+- 全面打磨 Windows 界面与交互：移除左侧与顶部多余白色胶囊底框及快捷浮窗，对齐 macOS 任务详情页（教师原文置顶、分组概览、圆角高亮完整贴合及底部「完成」双重确认并自动返回上一页面），并修复 Windows 端 ManageBac `/student/notifications` 消息同步等待与解析问题。
+- Redesigned Writing Process **Storyboards (PDF / PNG)** with pure `#FFFFFF` background, `#000000` system typography, zero decorative lines or card borders, larger edge-to-edge screenshots, centered black page numbers, **Chinese / English** export language switcher, and automatic interruption-break summaries.
+- Fixed Windows video export hangs via constant-fps streaming software Media Foundation encoding (`ffmpeg libx265` -> `MF HEVC` -> `H.264` cascade with timeout protection).
+- Polished Windows UI and ManageBac message sync: removed Quick Panel overlay and top icon pill backgrounds, aligned Task Detail with macOS (Teacher Instructions on top, full-bleed rounded card hover, double-confirmed completion auto-returning to the previous view), and added SPA hydration & fallback parsing for ManageBac notifications.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.1/Planora-2.5.1-macOS.zip" length="22372605" type="application/octet-stream" sparkle:edSignature="ZuOTuF4M1TfgwaEgwFjOJCoKujqabFD4VdbNxFK+ahM0iGWZ7ftuUTaASSI+DUFUWiwVv7LUG7Z6sOEzpmKRAA=="/>
+        </item>
+        <item>
             <title>2.5.0</title>
             <pubDate>Thu, 03 Dec 2026 18:32:52 +0800</pubDate>
             <sparkle:version>63</sparkle:version>
@@ -41,24 +59,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Fixes across AI Markdown/math/table rendering, `<think>`/`<thought>` tag filtering, OpenAI reasoning & Ollama/DeepSeek/Qwen payloads, stream cancellation, Windows Light Mode reply contrast, multi-profile DPAPI key storage, and local GPU runner stability.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.9/Planora-2.4.9-macOS.zip" length="21936260" type="application/octet-stream" sparkle:edSignature="KHtO4JYnakT8UxGhYDxtBsY7HzKOskVjYPXbx32HgWs59zxg+DqYSdcv7c2KznXHo0LEjJO2hCg+UhQ7N3wSAA=="/>
-        </item>
-        <item>
-            <title>2.4.8</title>
-            <pubDate>Tue, 01 Dec 2026 22:53:32 +0800</pubDate>
-            <sparkle:version>61</sparkle:version>
-            <sparkle:shortVersionString>2.4.8</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.4.8
-
-- 菜单栏与 Ask AI 浮窗升级无描边曜黑液态玻璃，优化菜单栏底部纯黑时间与退出按钮；主应用 AI 页面采用纯黑亮面，聊天底部三按钮统一为液态玻璃胶囊，新增独立头像菜单与浮窗内一键全屏。
-- 单一 API 支持在聊天页直接切换模型与思考档位；优化 Markdown 表格、列表、公式块与可折叠深度思考显示，新增模型自主联网搜索与完整任务 JSON 传递。
-- 任务详情页支持一键复制或导出含 DDL 与老师原文的 Markdown（`.md`），任务主页支持多选批量导出 JSON；同步包含学习空间开场动画与 iOS 端侧模型适配优化。
-- Obsidian Liquid Glass for the macOS menu bar assistant and floating Ask AI panel, paired with a pure glossy obsidian AI workspace, unified capsule glass buttons, a separate avatar account menu, and in-panel fullscreen expansion.
-- Switch models and thinking depth in-place on a single API inside chat; render Markdown tables, formulas, and collapsible thoughts; add model-decided Auto Web Search with relevance filtering and full task JSON context.
-- Copy or export single tasks (with deadline, description, and teacher instructions) as `.md`, and batch-export selected tasks to `.json` on macOS and iOS.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.4.8/Planora-2.4.8-macOS.zip" length="21886426" type="application/octet-stream" sparkle:edSignature="VsMeTzx77nV+UgEQ576GmTk5NtPa2wZ2Pr1HVBIwg+6y7pXV7cxH+I9r2R24wKh025jSnXzCpUepruz6fLW0BQ=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -151,6 +151,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: Nr6G5UfMebOtyVz14WVYLNW6NN+b/1IlCjTQEmEv/nvEgANWGjoRD18vOtJN670PQP97+tDn+j02DdZgD8hgBw==
-length: 14593
+edSignature: fLoj5/YBiv/ZC3Rx3lxM3iQllykSObLlImR9Q+E8GFU0KWV1vuwG4pzPkOPHStZdohWXdY0v6hizmJiVQHMWDQ==
+length: 15123
 -->
