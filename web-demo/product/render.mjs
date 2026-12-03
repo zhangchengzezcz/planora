@@ -1,53 +1,76 @@
-const copy = {
-  zh: {
-    lang:'zh-Hans', features:'功能', download:'下载', demo:'打开交互演示', skip:'跳到正文',
-    headline:'把这一周，\n安排得明明白白。', summary:'给 IB 和 IGCSE 学生的学习计划工具。把作业、课程和考试放在一起，先看今天该做什么。',
-    today:'一天，从手上的事开始。', todayBody:'打开 Planora 就能看到今天的任务、临近截止的作业和本周进度。',
-    todayAlt:'Planora Windows 首页，显示今日任务和学习进度',
-    ee:'保留写论文的过程。', eeBody:'为 EE 设置截屏间隔，写完后选出关键画面，导出过程视频或 A4 故事板。',
-    eeAlt:'Planora 的 EE 写作过程项目设置界面',
-    sync:'不用切窗口，也知道接下来做什么。', syncBody:'在 Mac 菜单栏就能查看待办和截止日期。连接 ManageBac 后，打开任务还能看到老师的原文。',
-    menuAlt:'Planora 的 Mac 菜单栏助手，显示任务和截止日期',
-    get:'下载 Planora', mac:'Apple 芯片 · macOS 26 或更新', windows:'Windows 11 · x64',
-    release:'发行说明', source:'源代码', dlMac:'下载 DMG', dlWindows:'下载 EXE',
-  },
-  en: {
-    lang:'en', features:'Features', download:'Download', demo:'Try the interactive demo', skip:'Skip to content',
-    headline:'See what’s next.\nMake time for it.', summary:'A planner for IB and IGCSE students. Keep assignments, classes and exams together, and see what needs your attention today.',
-    today:'Start with what’s due.', todayBody:'Open Planora to see today’s tasks, upcoming deadlines and your progress this week.',
-    todayAlt:'Planora for Windows showing today’s tasks and study progress',
-    ee:'Keep a record of your writing.', eeBody:'Set a capture interval for your Extended Essay, then choose the moments you want to export as a video or an A4 storyboard.',
-    eeAlt:'Planora’s Extended Essay writing project settings',
-    sync:'Your next task, one click away.', syncBody:'See tasks and due dates in the Mac menu bar. Connect ManageBac to read the teacher’s original instructions in the app.',
-    menuAlt:'The Planora Mac menu bar assistant showing tasks and deadlines',
-    get:'Get Planora', mac:'Apple silicon · macOS 26 or later', windows:'Windows 11 · x64',
-    release:'Release notes', source:'Source code', dlMac:'Download DMG', dlWindows:'Download EXE',
-  },
+import { copy } from './content.mjs';
+import { evidence as e } from './evidence.mjs';
+
+const marks = {
+  planning:'<rect x="4" y="6" width="24" height="22" rx="4"/><path d="M4 12h24M11 4v5m10-5v5m-11 12 3 3 7-7"/>',
+  sync:'<path d="M24 12a9 9 0 0 0-16-2L5 14m0 0V7m0 7h7m-4 6a9 9 0 0 0 16 2l3-4m0 0v7m0-7h-7"/>',
+  ee:'<rect x="4" y="7" width="24" height="18" rx="4"/><path d="m13 12 7 4-7 4z"/>',
+  assistant:'<path d="M16 4c0 7-5 12-12 12 7 0 12 5 12 12 0-7 5-12 12-12-7 0-12-5-12-12Z"/>',
 };
+
+function plot(values, maximum, best = -1) {
+  const points = values.map((value,i)=>[77+i*182, 217-value/maximum*181]);
+  const line = points.map(([x,y],i)=>(i?'L':'M')+x+' '+y.toFixed(2)).join(' ');
+  const grid = [36, 96, 156, 217].map(y=>`<line class="plot-grid" x1="22" x2="678" y1="${y}" y2="${y}"/>`).join('');
+  const circles = points.map(([x,y],i)=>`<circle class="point${i===best?' best':''}" cx="${x}" cy="${y.toFixed(2)}" r="${i===best?8:5.5}"/>`).join('');
+  return `<svg class="plot" viewBox="0 0 700 244" width="700" height="244" aria-hidden="true">${grid}<path class="chart-line" d="${line}" pathLength="1"/>${circles}</svg>`;
+}
+
 export function render(language, releases, paths) {
-  const t = copy[language];
-  const asset = (name) => paths.assets + '/media/' + name;
-  const locale = language === 'en' ? '/en/' : '/';
-  const site = paths.site;
-  const image = (name, alt, size, priority = false) =>
-    `<img src="${asset(name)}" alt="${alt}" width="${size[0]}" height="${size[1]}" ${priority ? 'fetchpriority="high"' : 'loading="lazy"'}>`;
-  const option = (platform, name, requirements, label, format) => {
-    const a = releases[platform];
-    return `<div class="platform"><h3>${name}</h3><p>${requirements}</p><a class="button" href="${a.url}">${label}</a><p class="meta">${a.version} · ${format} · ${(a.bytes/1e6).toFixed(1)} MB</p><a class="text" href="${a.notes}">${t.release} <span aria-hidden="true">↗</span></a></div>`;
+  const t=copy[language];
+  const locale=language==='en'?'/en/':'/';
+  const site=paths.site;
+  const asset=(name)=>paths.assets+'/media/'+name;
+  const dims={'home-light.webp':[1120,747],'assistant-light.jpg':[1440,960],'mac-ee.webp':[1280,859]};
+  const img=(name,alt,priority=false)=>{
+    const [w,h]=dims[name];
+    return `<img src="${asset(name)}" width="${w}" height="${h}" alt="${alt}" ${priority?'fetchpriority="high"':'loading="lazy"'}>`;
   };
+  const arrow='<span aria-hidden="true">↗</span>';
+  const plus='<span class="plus" aria-hidden="true">+</span>';
+  const topicLink=(key,label,style='open-topic')=>`<a class="${style}" data-topic="${key}" href="#topic-${key}">${label} ${plus}</a>`;
+  const card=(key,index)=>{
+    const c=t.topics[key];
+    return `<a class="topic-card" data-topic="${key}" href="#topic-${key}"><div class="card-top"><svg viewBox="0 0 32 32" width="34" height="34" class="card-icon" aria-hidden="true">${marks[key]}</svg><span class="card-index">0${index+1}</span></div><div class="card-body"><h3>${c.name}</h3><p>${c.blurb}</p></div><span class="card-more"><span>${t.more}</span>${plus}</span></a>`;
+  };
+  const captions=(labels,values)=>`<dl class="plot-caption">${labels.map((label,i)=>`<div><dt>${label}</dt><dd>${values[i]}</dd></div>`).join('')}</dl>`;
+  const downloads=(key,name,requirements,label,fmt)=>{
+    const a=releases[key];
+    return `<div class="platform"><h3>${name}</h3><p>${requirements}</p><a class="button" href="${a.url}">${label}</a><div class="release-row"><span>${a.version} · ${fmt} · ${(a.bytes/1e6).toFixed(1)} MB</span><a class="inline-link" href="${a.notes}">${t.releases} ${arrow}</a></div></div>`;
+  };
+  const topicBodies=Object.entries(t.topics).map(([key,item])=>`<details class="topic-fallback" id="topic-${key}"><summary>${item.name}</summary><div class="topic-detail"><p class="eyebrow">${item.name}</p><h2 class="topic-title">${item.title}</h2><p class="topic-intro">${item.blurb}</p>${item.image?`<figure class="media-frame">${img(item.image,item.alt)}</figure>`:''}${key==='ee'?`<video controls playsinline preload="none" width="1280" height="859" poster="${asset('mac-ee.webp')}" src="${asset('mac-ee-setup.mp4')}" aria-label="${item.alt}"></video>`:''}<div class="topic-notes">${item.parts.map(([head,body])=>`<section><h3>${head}</h3><p>${body}</p></section>`).join('')}</div>${key==='research'?`<a class="inline-link" href="${e.modelRelease}">${t.modelSource} ${arrow}</a>`:key==='sync'||key==='planning'?`<a class="inline-link" href="${paths.demo}">${t.openDemo} ${arrow}</a>`:''}</div></details>`).join('');
+  const metrics=[e.cases.train,e.cases.validation,e.cases.appChat,e.cases.appBench];
   return `<!doctype html>
-<html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#fafaf8">
-<title>Planora</title><meta name="description" content="${t.summary}">
+<html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#ffffff">
+<title>Planora</title><meta name="description" content="${t.heroSub}">
 <link rel="canonical" href="${site}${locale}"><link rel="alternate" hreflang="zh-Hans" href="${site}/"><link rel="alternate" hreflang="en" href="${site}/en/">
-<meta property="og:title" content="Planora"><meta property="og:description" content="${t.summary}"><meta property="og:image" content="${site}/media/home-light.webp">
-<link rel="icon" href="${asset('icon.png')}"><link rel="stylesheet" href="${paths.assets}/site.css"></head>
-<body><a class="skip" href="#main">${t.skip}</a><header class="nav"><nav class="shell" aria-label="${t.features}">
-<a class="wordmark" href="#main"><img src="${asset('icon.png')}" width="28" height="28" alt="">Planora</a><div class="navlinks"><a class="feature-link" href="#features">${t.features}</a><a href="${paths.assets}${language === 'en' ? '/' : '/en/'}" lang="${language === 'en' ? 'zh-Hans' : 'en'}">${language === 'en' ? '中文' : 'EN'}</a><a class="button small" href="#download">${t.download}</a></div></nav></header>
-<main id="main"><section class="hero shell"><h1>${t.headline.split('\n').join('<br>')}</h1><p>${t.summary}</p><div class="actions"><a class="button" href="#download">${t.download}</a><a class="text" href="${paths.demo}">${t.demo} <span aria-hidden="true">↗</span></a></div>
-<figure class="hero-image">${image('home-light.webp',t.todayAlt,[1120,747],true)}<figcaption>Planora for Windows</figcaption></figure></section>
-<section class="features" id="features"><div class="shell quiet"><h2>${t.today}</h2><p>${t.todayBody}</p></div>
-<article class="dark"><div class="shell pair"><div><h2>${t.ee}</h2><p>${t.eeBody}</p></div><video controls playsinline preload="none" width="1280" height="859" poster="${asset('mac-ee.webp')}" src="${asset('mac-ee-setup.mp4')}" aria-label="${t.eeAlt}"></video></div></article>
-<article class="shell pair light"><div><h2>${t.sync}</h2><p>${t.syncBody}</p></div>${image('mac-menu.webp',t.menuAlt,[670,720])}</article></section>
-<section class="download" id="download"><div class="shell"><img width="62" height="62" src="${asset('icon.png')}" alt=""><h2>${t.get}</h2><div class="platforms">${option('mac','macOS',t.mac,t.dlMac,'DMG')}${option('windows','Windows',t.windows,t.dlWindows,'EXE')}</div></div></section></main>
-<footer class="shell footer"><strong>Planora</strong><a href="https://github.com/zhangchengzezcz/planora">${t.source} <span aria-hidden="true">↗</span></a></footer></body></html>`;
+<meta property="og:title" content="Planora"><meta property="og:description" content="${t.heroSub}"><meta property="og:image" content="${site}/media/home-light.webp">
+<link rel="icon" href="${asset('icon.png')}"><link rel="stylesheet" href="${paths.assets}/site.css?v=20261203-2"><script src="${paths.assets}/site.js?v=20261203-2" defer></script></head>
+<body><a class="skip" href="#main">${t.skip}</a><header class="mast"><nav class="shell nav" aria-label="${t.nav}">
+<a class="wordmark" href="#main"><img src="${asset('icon.png')}" width="25" height="25" alt="">Planora</a>
+<div class="sections"><a href="#main">${t.overview}</a><a href="#ai">${t.ai}</a><a href="#features">${t.explore}</a></div>
+<div class="nav-end"><a href="${paths.assets}${language==='en'?'/':'/en/'}" lang="${language==='en'?'zh-Hans':'en'}">${t.langLink}</a><a class="button compact" href="#download">${t.download}</a></div></nav></header>
+<main id="main">
+<section class="hero shell" aria-labelledby="hero-title"><p class="eyebrow hero-label">PLANORA <span aria-hidden="true">/</span> IB · IGCSE</p><h1 id="hero-title">${t.hero.join('<br class="hero-break">')}</h1><p class="lead">${t.heroSub}</p>
+<div class="actions"><a class="button" href="#download">${t.download}</a><a class="inline-link" href="${paths.demo}">${t.demo} ${arrow}</a></div>
+<figure class="hero-figure"><div class="hero-media">${img('home-light.webp',t.heroAlt,true)}</div><figcaption>${t.heroCaption}</figcaption></figure></section>
+<section class="shell section intro" aria-label="${t.overview}"><h2>${t.highlights}</h2><p>${t.highlightsSub}</p></section>
+<section class="shell section ai" id="ai" aria-labelledby="ai-title"><div class="chapter"><span>01</span><p class="eyebrow">PLANORA AI</p></div>
+<div class="section-head"><h2 id="ai-title">${t.aiTitle.replace('\n','<br>')}</h2><div><p>${t.aiSub}</p>${topicLink('assistant',t.aiMore)}</div></div>
+<figure class="product-figure"><div class="ai-media">${img('assistant-light.jpg',t.aiAlt)}</div><figcaption>${t.aiCaption}</figcaption></figure>
+<div class="ai-points">${t.aiPoints.map(([a,b])=>`<article><h3>${a}</h3><p>${b}</p></article>`).join('')}</div></section>
+<section class="shell section model" id="model" aria-labelledby="model-title"><div class="chapter"><span>02</span><p class="eyebrow">${t.modelEyebrow}</p></div>
+<div class="section-head"><h2 id="model-title">${t.modelTitle}</h2><div><p>${t.modelLead}</p>${topicLink('research',t.trainMore)}</div></div>
+<div class="chart-area"><div class="chart-header"><div class="chip">${e.model}</div><div class="chart-switch" aria-label="${t.tabLabel}"><button type="button" data-chart="capability">${t.compare}</button><button type="button" data-chart="training">${t.training}</button></div></div>
+<section class="chart" id="capability" data-plot><div class="graph-intro"><h3>${t.compareHeading}</h3><p>${t.compareAxis}</p></div>${plot(e.extraction.values,e.extraction.total)}${captions(e.extraction.versions,e.extraction.values.map(x=>x+'/'+e.extraction.total))}<p class="graph-note">${t.compareBody}</p></section>
+<section class="chart" id="training" data-plot><div class="graph-intro"><h3>${t.trainingHeading}</h3><p>${t.trainingAxis}</p></div>${plot(e.validation.values,0.8,e.validation.best)}${captions(t.epochs,e.validation.values.map(x=>x.toFixed(4)))}<p class="graph-note">${t.trainingBody}</p></section>
+</div>
+<dl class="metrics">${metrics.map((v,i)=>`<div><dt>${t.trainCounts[i]}</dt><dd>${v}</dd></div>`).join('')}</dl>
+<p class="fine">${t.limits} <a class="inline-link" href="${e.modelRelease}">${t.modelSource} ${arrow}</a></p></section>
+<section class="shell section features" id="features" aria-labelledby="feature-title"><div class="chapter"><span>03</span><p class="eyebrow">${t.featureEyebrow}</p></div>
+<div class="section-head"><h2 id="feature-title">${t.featureTitle}</h2><p>${t.featureSub}</p></div><div class="topic-grid">${['planning','sync','ee','assistant'].map(card).join('')}</div></section>
+<div class="shell topic-fallbacks">${topicBodies}</div>
+<section class="section download" id="download"><div class="shell install"><div><img src="${asset('icon.png')}" width="49" height="49" alt=""><h2>${t.get}</h2><a class="inline-link" href="${paths.demo}">${t.openDemo} ${arrow}</a></div><div class="platforms">${downloads('mac','macOS',t.mac,t.dlMac,'DMG')}${downloads('windows','Windows',t.windows,t.dlWindows,'EXE')}</div></div></section></main>
+<footer class="shell footer"><strong>Planora</strong><a class="inline-link" href="https://github.com/zhangchengzezcz/planora">${t.source} ${arrow}</a></footer>
+<dialog class="topic-dialog" id="topic-dialog" aria-labelledby="dialog-title"><button type="button" class="dialog-close" aria-label="${t.close}">×</button><div class="dialog-content"></div></dialog></body></html>`;
 }

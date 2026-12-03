@@ -22,6 +22,7 @@ const releases = selectReleases(data);
 await mkdir(destination + '/en', {recursive:true});
 await cp(new URL('media',source), destination + '/media', {recursive:true});
 await cp(new URL('site.css',source), destination + '/site.css');
+await cp(new URL('site.js',source), destination + '/site.js');
 for (const [lang,file] of [['zh','index.html'],['en','en/index.html']]) {
   await writeFile(destination + '/' + file, render(lang,releases,{site, assets, demo}));
 }
