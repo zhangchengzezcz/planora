@@ -9,6 +9,31 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.4</title>
+            <pubDate>Fri, 04 Dec 2026 19:40:26 +0800</pubDate>
+            <sparkle:version>67</sparkle:version>
+            <sparkle:shortVersionString>2.5.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.4
+
+## 中文
+- **彻底修复 macOS 更新后需要重复授予「屏幕录制 / 输入监控」权限的问题**：
+  - 将 macOS 正式版与 Sparkle 内嵌组件签名由临时 ad-hoc（每次构建更换哈希，导致系统 TCC 强制重签）升级为固定团队标识证书签名（Team `TK2NMDS7ZC`，由内向外完整重签 Sparkle XPC 服务与框架）。以后升级不再需要从系统设置中删掉应用重新导入，并会在从系统设置切回 Planora 时自动刷新权限状态。
+  *(注：首次从旧版临时签名更新至 2.5.4 时系统可能会完成最后一次确认，此后 2.5.4 及所有后续版本将永久保留 TCC 权限，不再重置。)*
+- **新增通用 Android 版（iOS 同款界面风格）**：
+  - 独立发布 `Planora-2.5.4-Android.apk`（支持 arm64 / armv7 / x86_64 通用设备），采用与 iOS 版一致的 5 标签底部导航栏（首页、任务、居中绿色 `+` 新建、课程、Planora AI），支持本地数据持久化及 ManageBac WebView 同步。
+
+## English
+- **Permanent Fix for macOS TCC Re-Authorization Across Updates**:
+  - Replaced ephemeral ad-hoc signing (`cdhash`) with persistent Team `TK2NMDS7ZC` certificate signing (inside-out signing for `Sparkle.framework` XPC services, `Updater.app`, `Autoupdate`, and the main app bundle), and added automatic permission refresh on `NSApplication.didBecomeActiveNotification` when returning from System Settings.
+  *(Note: Upgrading from earlier ad-hoc builds onto 2.5.4 may require one final TCC approval; from 2.5.4 onward, Screen Recording & Input Monitoring permissions stay preserved across all future Sparkle/DMG updates.)*
+- **Universal Android Release with iOS-Identical Navigation**:
+  - Added universal Android support (`Planora-2.5.4-Android.apk`) matching the iOS 5-tab mobile layout (Home, Tasks, centered `+` Create, Courses, AI) with native local storage and ManageBac WebView sync.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.4/Planora-2.5.4-macOS.zip" length="22475405" type="application/octet-stream" sparkle:edSignature="2d84Eb1vSU0OkaMmvwMCfAIx96Mgi4Ohs6pyRC0jCkK1cXZSSX7iK0ID5NxqfGyie7EiWfELJ7DVoykCBATlCw=="/>
+        </item>
+        <item>
             <title>2.5.3</title>
             <pubDate>Fri, 04 Dec 2026 18:42:51 +0800</pubDate>
             <sparkle:version>66</sparkle:version>
@@ -55,24 +80,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - **Windows macOS-Parity & Fixes**: Edge-style borderless top chrome with single-instance background wakeup, Week/Month Home calendar parity, 2-mode Home & 3-mode Course grade charts with unified subject tinting, de-glassed Learning Progress, universal ManageBac completion seals, custom SVG glyphs, ManageBac attendance scraping fixes, and rounded dropdown/segmented controls.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.2/Planora-2.5.2-macOS.zip" length="22401892" type="application/octet-stream" sparkle:edSignature="8h/5HruvsI6TVaGpe4wqdp8QVtQ44TsWe8Fdn51BSl3VLDSiE+gHtSd6Rjkts4OGz4IbUhcfkgDv71882QZ8CA=="/>
-        </item>
-        <item>
-            <title>2.5.1</title>
-            <pubDate>Thu, 03 Dec 2026 20:05:54 +0800</pubDate>
-            <sparkle:version>64</sparkle:version>
-            <sparkle:shortVersionString>2.5.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.1
-
-- 重构写作过程 **Storyboard（PDF / PNG）**：纯白底纯黑字无 AI 装饰线与边框，最大化清晰展示原图，每张截图下方左对齐标明序号与拍摄时间，底部居中纯黑页码；支持 **中文 / English** 一键切换导出语言，自动识别并汇总中途录屏中断次数与时长，无关联任务或全选时自动隐藏冗余信息。
-- 修复 Windows 写作过程视频导出偶发卡死问题：切换至恒定帧率与流式纯软件 Media Foundation 编码器（支持 `H.265 / libx265`、`MF HEVC` 与 `H.264` 级联并带超时保护），大幅提升导出速度与稳定性。
-- 全面打磨 Windows 界面与交互：移除左侧与顶部多余白色胶囊底框及快捷浮窗，对齐 macOS 任务详情页（教师原文置顶、分组概览、圆角高亮完整贴合及底部「完成」双重确认并自动返回上一页面），并修复 Windows 端 ManageBac `/student/notifications` 消息同步等待与解析问题。
-- Redesigned Writing Process **Storyboards (PDF / PNG)** with pure `#FFFFFF` background, `#000000` system typography, zero decorative lines or card borders, larger edge-to-edge screenshots, centered black page numbers, **Chinese / English** export language switcher, and automatic interruption-break summaries.
-- Fixed Windows video export hangs via constant-fps streaming software Media Foundation encoding (`ffmpeg libx265` -> `MF HEVC` -> `H.264` cascade with timeout protection).
-- Polished Windows UI and ManageBac message sync: removed Quick Panel overlay and top icon pill backgrounds, aligned Task Detail with macOS (Teacher Instructions on top, full-bleed rounded card hover, double-confirmed completion auto-returning to the previous view), and added SPA hydration & fallback parsing for ManageBac notifications.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.1/Planora-2.5.1-macOS.zip" length="22372605" type="application/octet-stream" sparkle:edSignature="ZuOTuF4M1TfgwaEgwFjOJCoKujqabFD4VdbNxFK+ahM0iGWZ7ftuUTaASSI+DUFUWiwVv7LUG7Z6sOEzpmKRAA=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -165,6 +172,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: lQi+T5lN2NVryhDIweDPgZF7Oqq2mIldvdD9oUVc11s4afAdJwlTgQlrHnTSvyclu5WIOdHRxE4Lq/HcZ+c4Ag==
-length: 17246
+edSignature: Wb3FoOUa9pw0BotN0p23kO5//ZNegf8sb9KDAPVPbCMI6SexU/7uK4u7zIFZCYRNVYOyCT65iJxdtu4Vh5puCg==
+length: 17362
 -->
