@@ -17,7 +17,9 @@
 #include <codecapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -26,6 +28,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -944,6 +947,228 @@ bool RevealInExplorer(const std::string& file_path) {
   HINSTANCE res = ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(),
                                 nullptr, SW_SHOWNORMAL);
   return reinterpret_cast<INT_PTR>(res) > 32;
+}
+
+namespace {
+
+std::atomic<int64_t> g_key_presses{0};
+std::atomic<int64_t> g_mouse_clicks{0};
+std::atomic<int64_t> g_mouse_scrolls{0};
+std::atomic<int64_t> g_mouse_distance_px{0};
+std::atomic<bool> g_telemetry_active{false};
+std::atomic<DWORD> g_hook_thread_id{0};
+
+std::mutex g_telemetry_mutex;
+std::thread g_telemetry_thread;
+
+// Accessed strictly from the dedicated hook message-loop thread.
+bool g_hook_key_down[256]{};
+bool g_has_last_pt = false;
+POINT g_last_pt{};
+double g_dist_rem = 0.0;
+int g_wheel_rem = 0;
+double g_dpi_scale = 1.0;
+
+double QuerySystemDpiScale() {
+  using GetDpiForSystemFn = UINT(WINAPI*)();
+  HMODULE user32 = GetModuleHandleW(L"user32.dll");
+  if (user32) {
+    auto fn = reinterpret_cast<GetDpiForSystemFn>(
+        GetProcAddress(user32, "GetDpiForSystem"));
+    if (fn) {
+      UINT dpi = fn();
+      if (dpi >= 96) return static_cast<double>(dpi) / 96.0;
+    }
+  }
+  HDC hdc = GetDC(nullptr);
+  if (hdc) {
+    int dpi = GetDeviceCaps(hdc, LOGPIXELSX);
+    ReleaseDC(nullptr, hdc);
+    if (dpi >= 96) return static_cast<double>(dpi) / 96.0;
+  }
+  return 1.0;
+}
+
+LRESULT CALLBACK LowLevelKeyboardProc(int nCode,
+                                      WPARAM wParam,
+                                      LPARAM lParam) {
+  if (nCode == HC_ACTION && lParam != 0) {
+    const auto* kb = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+    const DWORD vk = kb->vkCode & 0xFFu;
+    if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
+      if (!g_hook_key_down[vk]) {
+        g_hook_key_down[vk] = true;
+        g_key_presses.fetch_add(1, std::memory_order_relaxed);
+      }
+    } else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
+      g_hook_key_down[vk] = false;
+    }
+  }
+  return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
+  if (nCode == HC_ACTION && lParam != 0) {
+    const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
+    switch (wParam) {
+      case WM_LBUTTONDOWN:
+      case WM_RBUTTONDOWN:
+      case WM_MBUTTONDOWN:
+      case WM_XBUTTONDOWN:
+        g_mouse_clicks.fetch_add(1, std::memory_order_relaxed);
+        break;
+      case WM_MOUSEWHEEL:
+      case WM_MOUSEHWHEEL: {
+        const short delta = static_cast<short>(HIWORD(ms->mouseData));
+        const int mag = std::abs(static_cast<int>(delta));
+        if (mag > 0) {
+          if (mag < 120 && g_wheel_rem == 0) {
+            // Bias tiny initial precision-touchpad ticks so a gentle swipe registers cleanly.
+            g_wheel_rem = 60;
+          }
+          g_wheel_rem += mag;
+          const int steps = g_wheel_rem / 120;
+          if (steps > 0) {
+            g_wheel_rem %= 120;
+            g_mouse_scrolls.fetch_add(steps, std::memory_order_relaxed);
+          }
+        }
+        break;
+      }
+      case WM_MOUSEMOVE: {
+        if (g_has_last_pt) {
+          const double dx =
+              static_cast<double>(ms->pt.x - g_last_pt.x) / g_dpi_scale;
+          const double dy =
+              static_cast<double>(ms->pt.y - g_last_pt.y) / g_dpi_scale;
+          const double dist = std::hypot(dx, dy);
+          if (dist > 0.0 && dist < 2000.0) {
+            g_dist_rem += dist;
+            const auto whole = static_cast<int64_t>(g_dist_rem);
+            if (whole > 0) {
+              g_dist_rem -= static_cast<double>(whole);
+              g_mouse_distance_px.fetch_add(whole, std::memory_order_relaxed);
+            }
+          }
+        }
+        g_last_pt = ms->pt;
+        g_has_last_pt = true;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+}  // namespace
+
+bool StartInputTelemetry() {
+  std::lock_guard<std::mutex> lock(g_telemetry_mutex);
+  if (g_telemetry_active.load(std::memory_order_acquire) &&
+      g_telemetry_thread.joinable()) {
+    return true;
+  }
+  if (g_telemetry_thread.joinable()) {
+    g_telemetry_thread.join();
+  }
+
+  g_key_presses.store(0, std::memory_order_relaxed);
+  g_mouse_clicks.store(0, std::memory_order_relaxed);
+  g_mouse_scrolls.store(0, std::memory_order_relaxed);
+  g_mouse_distance_px.store(0, std::memory_order_relaxed);
+
+  std::mutex ready_mutex;
+  std::condition_variable ready_cv;
+  bool ready = false;
+  bool hooked_ok = false;
+
+  g_telemetry_thread = std::thread([&]() {
+    MSG init_msg{};
+    PeekMessageW(&init_msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+
+    std::fill(std::begin(g_hook_key_down), std::end(g_hook_key_down), false);
+    g_has_last_pt = false;
+    g_dist_rem = 0.0;
+    g_wheel_rem = 0;
+    g_dpi_scale = QuerySystemDpiScale();
+    if (g_dpi_scale < 1.0) g_dpi_scale = 1.0;
+
+    POINT cursor{};
+    if (GetCursorPos(&cursor)) {
+      g_last_pt = cursor;
+      g_has_last_pt = true;
+    }
+
+    HHOOK kb_hook = SetWindowsHookExW(
+        WH_KEYBOARD_LL, LowLevelKeyboardProc, GetModuleHandleW(nullptr), 0);
+    HHOOK ms_hook = SetWindowsHookExW(
+        WH_MOUSE_LL, LowLevelMouseProc, GetModuleHandleW(nullptr), 0);
+
+    const DWORD tid = GetCurrentThreadId();
+    g_hook_thread_id.store(tid, std::memory_order_release);
+    const bool ok = (kb_hook != nullptr || ms_hook != nullptr);
+    g_telemetry_active.store(ok, std::memory_order_release);
+
+    {
+      std::lock_guard<std::mutex> rl(ready_mutex);
+      hooked_ok = ok;
+      ready = true;
+    }
+    ready_cv.notify_one();
+
+    if (ok) {
+      MSG msg{};
+      while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+      }
+    }
+
+    if (kb_hook) UnhookWindowsHookEx(kb_hook);
+    if (ms_hook) UnhookWindowsHookEx(ms_hook);
+    g_telemetry_active.store(false, std::memory_order_release);
+    g_hook_thread_id.store(0, std::memory_order_release);
+  });
+
+  std::unique_lock<std::mutex> rl(ready_mutex);
+  ready_cv.wait(rl, [&]() { return ready; });
+  if (!hooked_ok && g_telemetry_thread.joinable()) {
+    g_telemetry_thread.join();
+  }
+  return hooked_ok;
+}
+
+InputTelemetryDelta TakeInputTelemetryDelta() {
+  InputTelemetryDelta delta;
+  delta.active = g_telemetry_active.load(std::memory_order_acquire);
+  delta.key_presses = g_key_presses.exchange(0, std::memory_order_acq_rel);
+  delta.mouse_clicks = g_mouse_clicks.exchange(0, std::memory_order_acq_rel);
+  delta.mouse_scrolls = g_mouse_scrolls.exchange(0, std::memory_order_acq_rel);
+  delta.mouse_distance_px =
+      g_mouse_distance_px.exchange(0, std::memory_order_acq_rel);
+  return delta;
+}
+
+InputTelemetryDelta StopInputTelemetry() {
+  std::lock_guard<std::mutex> lock(g_telemetry_mutex);
+  const DWORD tid = g_hook_thread_id.load(std::memory_order_acquire);
+  if (tid != 0) {
+    PostThreadMessageW(tid, WM_QUIT, 0, 0);
+  }
+  if (g_telemetry_thread.joinable()) {
+    g_telemetry_thread.join();
+  }
+  g_telemetry_active.store(false, std::memory_order_release);
+  InputTelemetryDelta delta;
+  delta.active = false;
+  delta.key_presses = g_key_presses.exchange(0, std::memory_order_acq_rel);
+  delta.mouse_clicks = g_mouse_clicks.exchange(0, std::memory_order_acq_rel);
+  delta.mouse_scrolls = g_mouse_scrolls.exchange(0, std::memory_order_acq_rel);
+  delta.mouse_distance_px =
+      g_mouse_distance_px.exchange(0, std::memory_order_acq_rel);
+  return delta;
 }
 
 }  // namespace writing_process

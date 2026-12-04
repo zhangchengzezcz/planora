@@ -45,6 +45,12 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
     var totalActiveSeconds: Int
     var frames: [WritingFrame]
     var deletedTimestamps: [Date]
+    var inputKeyPresses: Int
+    var inputMouseClicks: Int
+    var inputMouseScrolls: Int
+    var inputMouseDistancePx: Int
+    var inputTrackedSeconds: Int
+    var keyboardTelemetryAuthorized: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -57,6 +63,12 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         case totalActiveSeconds
         case frames
         case deletedTimestamps
+        case inputKeyPresses
+        case inputMouseClicks
+        case inputMouseScrolls
+        case inputMouseDistancePx
+        case inputTrackedSeconds
+        case keyboardTelemetryAuthorized
     }
 
     init(
@@ -69,7 +81,13 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         intervalSeconds: Int = 60,
         totalActiveSeconds: Int = 0,
         frames: [WritingFrame] = [],
-        deletedTimestamps: [Date] = []
+        deletedTimestamps: [Date] = [],
+        inputKeyPresses: Int = 0,
+        inputMouseClicks: Int = 0,
+        inputMouseScrolls: Int = 0,
+        inputMouseDistancePx: Int = 0,
+        inputTrackedSeconds: Int = 0,
+        keyboardTelemetryAuthorized: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -81,6 +99,12 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         self.totalActiveSeconds = max(0, totalActiveSeconds)
         self.frames = frames
         self.deletedTimestamps = deletedTimestamps.sorted()
+        self.inputKeyPresses = max(0, inputKeyPresses)
+        self.inputMouseClicks = max(0, inputMouseClicks)
+        self.inputMouseScrolls = max(0, inputMouseScrolls)
+        self.inputMouseDistancePx = max(0, inputMouseDistancePx)
+        self.inputTrackedSeconds = max(0, inputTrackedSeconds)
+        self.keyboardTelemetryAuthorized = keyboardTelemetryAuthorized || inputKeyPresses > 0
     }
 
     init(from decoder: Decoder) throws {
@@ -95,6 +119,13 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         self.totalActiveSeconds = max(0, try container.decode(Int.self, forKey: .totalActiveSeconds))
         self.frames = try container.decodeIfPresent([WritingFrame].self, forKey: .frames) ?? []
         self.deletedTimestamps = (try container.decodeIfPresent([Date].self, forKey: .deletedTimestamps) ?? []).sorted()
+        let decodedKeys = max(0, try container.decodeIfPresent(Int.self, forKey: .inputKeyPresses) ?? 0)
+        self.inputKeyPresses = decodedKeys
+        self.inputMouseClicks = max(0, try container.decodeIfPresent(Int.self, forKey: .inputMouseClicks) ?? 0)
+        self.inputMouseScrolls = max(0, try container.decodeIfPresent(Int.self, forKey: .inputMouseScrolls) ?? 0)
+        self.inputMouseDistancePx = max(0, try container.decodeIfPresent(Int.self, forKey: .inputMouseDistancePx) ?? 0)
+        self.inputTrackedSeconds = max(0, try container.decodeIfPresent(Int.self, forKey: .inputTrackedSeconds) ?? 0)
+        self.keyboardTelemetryAuthorized = (try container.decodeIfPresent(Bool.self, forKey: .keyboardTelemetryAuthorized) ?? false) || decodedKeys > 0
     }
 
     static let allowedIntervals = [30, 60, 120, 300]
@@ -133,6 +164,82 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
 
     var totalBytes: Int64 {
         frames.reduce(0) { $0 + max(0, $1.byteSize) }
+    }
+
+    var hasInputStats: Bool {
+        inputTrackedSeconds > 0
+            || inputKeyPresses > 0
+            || inputMouseClicks > 0
+            || inputMouseScrolls > 0
+            || inputMouseDistancePx > 0
+    }
+
+    func formattedInputStats(
+        isChinese: Bool,
+        extraKeyPresses: Int = 0,
+        extraMouseClicks: Int = 0,
+        extraMouseScrolls: Int = 0,
+        extraMouseDistancePx: Int = 0,
+        extraTrackedSeconds: Int = 0,
+        keyboardAuthorizedOverride: Bool? = nil,
+        includePrefix: Bool = true
+    ) -> String {
+        Self.formatInputStatsSummary(
+            keyPresses: inputKeyPresses + max(0, extraKeyPresses),
+            mouseClicks: inputMouseClicks + max(0, extraMouseClicks),
+            mouseScrolls: inputMouseScrolls + max(0, extraMouseScrolls),
+            mouseDistancePx: inputMouseDistancePx + max(0, extraMouseDistancePx),
+            trackedSeconds: inputTrackedSeconds + max(0, extraTrackedSeconds),
+            keyboardAuthorized: keyboardAuthorizedOverride ?? (keyboardTelemetryAuthorized || inputKeyPresses > 0 || extraKeyPresses > 0),
+            isChinese: isChinese,
+            includePrefix: includePrefix
+        )
+    }
+
+    static func formatInputStatsSummary(
+        keyPresses: Int,
+        mouseClicks: Int,
+        mouseScrolls: Int,
+        mouseDistancePx: Int,
+        trackedSeconds: Int,
+        keyboardAuthorized: Bool,
+        isChinese: Bool,
+        includePrefix: Bool = true
+    ) -> String {
+        let intFmt = NumberFormatter()
+        intFmt.locale = Locale(identifier: "en_US_POSIX")
+        intFmt.numberStyle = .decimal
+        intFmt.usesGroupingSeparator = true
+        intFmt.groupingSeparator = ","
+        func fmtInt(_ v: Int) -> String {
+            intFmt.string(from: NSNumber(value: max(0, v))) ?? "\(max(0, v))"
+        }
+        func fmtDist(_ px: Int) -> String {
+            let clean = max(0, px)
+            if clean < 1000 { return "\(clean) px" }
+            if clean < 100_000 { return String(format: "%.1fk px", Double(clean) / 1000.0) }
+            return "\(fmtInt(clean / 1000))k px"
+        }
+
+        let kStr = fmtInt(keyPresses)
+        let keyPart: String
+        if !keyboardAuthorized && keyPresses == 0 {
+            keyPart = isChinese ? "键盘敲击 未授予输入监控权限" : "Keystrokes (input permission not granted)"
+        } else if trackedSeconds >= 60 && keyPresses > 0 {
+            let kpm = Int((Double(keyPresses) / (Double(trackedSeconds) / 60.0)).rounded())
+            keyPart = isChinese
+                ? "键盘敲击 \(kStr) 次（约 \(fmtInt(kpm)) 次/分钟）"
+                : "Keystrokes \(kStr) (~\(fmtInt(kpm))/min)"
+        } else {
+            keyPart = isChinese ? "键盘敲击 \(kStr) 次" : "Keystrokes \(kStr)"
+        }
+
+        let clickPart = isChinese ? "鼠标点击 \(fmtInt(mouseClicks)) 次" : "Clicks \(fmtInt(mouseClicks))"
+        let scrollPart = isChinese ? "滚轮滚动 \(fmtInt(mouseScrolls)) 次" : "Scrolls \(fmtInt(mouseScrolls))"
+        let distPart = isChinese ? "光标移动 \(fmtDist(mouseDistancePx))" : "Cursor travel \(fmtDist(mouseDistancePx))"
+        let body = [keyPart, clickPart, scrollPart, distPart].joined(separator: includePrefix ? "    " : " · ")
+        if !includePrefix { return body }
+        return (isChinese ? "工作期间操作统计：" : "Activity Stats (While Recording): ") + body
     }
 
     var interruptionSummary: WritingInterruptionSummary {

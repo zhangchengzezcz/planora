@@ -62,6 +62,18 @@ VideoEncodeResult EncodeTimelapseVideo(const VideoEncodeRequest& request);
 
 bool RevealInExplorer(const std::string& file_path);
 
+struct InputTelemetryDelta {
+  int64_t key_presses = 0;
+  int64_t mouse_clicks = 0;
+  int64_t mouse_scrolls = 0;
+  int64_t mouse_distance_px = 0;
+  bool active = false;
+};
+
+bool StartInputTelemetry();
+InputTelemetryDelta TakeInputTelemetryDelta();
+InputTelemetryDelta StopInputTelemetry();
+
 }  // namespace writing_process
 
 #endif  // RUNNER_WRITING_PROCESS_NATIVE_H_

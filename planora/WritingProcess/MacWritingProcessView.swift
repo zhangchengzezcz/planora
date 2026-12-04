@@ -414,6 +414,38 @@ struct MacWritingProcessView: View {
                 .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
+            if !controller.hasInputPermission {
+                HStack(spacing: 12) {
+                    Image(systemName: "keyboard")
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t("Input Monitoring Permission Recommended", "建议授予「输入监控」权限"))
+                            .font(.subheadline.weight(.semibold))
+                        Text(t(
+                            "Allow global keystroke counting across Word and browsers (counts only, never logs typed text). Mouse activity is always recorded.",
+                            "授权后可在工作期间统计 Word 与浏览器内的键盘敲击次数（仅计数，绝不记录输入文字内容）；鼠标点击、滚轮与移动统计默认自动开启。"
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(t("Authorize", "请求授权")) {
+                        if !controller.requestInputPermission() {
+                            controller.openInputMonitoringSettings()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Button(t("Open Settings", "打开系统设置")) {
+                        controller.openInputMonitoringSettings()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(10)
+                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
             if let error = controller.lastError, !error.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "info.circle.fill").foregroundStyle(.red)
@@ -460,6 +492,24 @@ struct MacWritingProcessView: View {
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                    if project.hasInputStats || isRecordingThis || isPausedThis {
+                        let isChinese = WritingProcessController.localized("en", "zh") == "zh"
+                        let telemetryText = project.formattedInputStats(
+                            isChinese: isChinese,
+                            extraKeyPresses: isRecordingThis ? controller.sessionKeyPresses : 0,
+                            extraMouseClicks: isRecordingThis ? controller.sessionMouseClicks : 0,
+                            extraMouseScrolls: isRecordingThis ? controller.sessionMouseScrolls : 0,
+                            extraMouseDistancePx: isRecordingThis ? controller.sessionMouseDistancePx : 0,
+                            extraTrackedSeconds: isRecordingThis ? controller.sessionElapsedSeconds : 0,
+                            keyboardAuthorizedOverride: isRecordingThis ? (controller.hasInputPermission || project.keyboardTelemetryAuthorized || project.inputKeyPresses > 0 || controller.sessionKeyPresses > 0) : nil,
+                            includePrefix: false
+                        )
+                        Text(telemetryText)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
 
                 Spacer()
@@ -609,6 +659,7 @@ struct MacWritingProcessView: View {
             Spacer()
 
             Button {
+                controller.flushActiveSessionMetrics()
                 isShowingStoryboardExport = true
             } label: {
                 Label(t("Generate Storyboard", "生成 Storyboard"), systemImage: "rectangle.grid.3x2")
@@ -1180,8 +1231,8 @@ private struct WritingStoryboardExportSheet: View {
 
             let pages = max(1, Int(ceil(Double(selectedFrames.count) / Double(options.layout.framesPerPage))))
             Text(WritingProcessController.localized(
-                "\(selectedFrames.count) selected screenshots across \(pages) portrait A4 page(s) with timestamps, project header, and notes.",
-                "共 \(selectedFrames.count) 张已选截图，将排成 \(pages) 页 A4 竖版页面，包含项目标题、时间范围、累计时长、逐帧时间戳与备注。"
+                "\(selectedFrames.count) selected screenshots across \(pages) portrait A4 page(s) with project header, input activity stats, timestamps, and notes.",
+                "共 \(selectedFrames.count) 张已选截图，将排成 \(pages) 页 A4 竖版页面，包含项目标题、时间范围、累计时长、工作期间键鼠操作统计、逐帧时间戳与备注。"
             ))
             .font(.caption)
             .foregroundStyle(.secondary)

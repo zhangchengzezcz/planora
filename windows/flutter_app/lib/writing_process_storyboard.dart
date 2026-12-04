@@ -222,6 +222,57 @@ Uint8List buildMultiPagePdf(List<PdfPageImage> pages) {
   return out.takeBytes();
 }
 
+String formatWritingInputStatsSummary({
+  required int keyPresses,
+  required int mouseClicks,
+  required int mouseScrolls,
+  required int mouseDistancePx,
+  required int trackedSeconds,
+  bool keyboardAuthorized = true,
+  required bool chinese,
+  bool includePrefix = true,
+}) {
+  final intFmt = NumberFormat('#,##0', 'en_US');
+  String fmtInt(int v) => intFmt.format(math.max(0, v));
+  String fmtDist(int px) {
+    final clean = math.max(0, px);
+    if (clean < 1000) return '$clean px';
+    if (clean < 100000) return '${(clean / 1000.0).toStringAsFixed(1)}k px';
+    return '${fmtInt(clean ~/ 1000)}k px';
+  }
+
+  final k = math.max(0, keyPresses);
+  final kStr = fmtInt(k);
+  String keyPart;
+  if (!keyboardAuthorized && k == 0) {
+    keyPart = chinese
+        ? '键盘敲击 未授权采集'
+        : 'Keystrokes (input permission not granted)';
+  } else if (trackedSeconds >= 60 && k > 0) {
+    final kpm = (k / (trackedSeconds / 60.0)).round();
+    keyPart = chinese
+        ? '键盘敲击 $kStr 次（约 ${fmtInt(kpm)} 次/分钟）'
+        : 'Keystrokes $kStr (~${fmtInt(kpm)}/min)';
+  } else {
+    keyPart = chinese ? '键盘敲击 $kStr 次' : 'Keystrokes $kStr';
+  }
+
+  final clickPart = chinese
+      ? '鼠标点击 ${fmtInt(mouseClicks)} 次'
+      : 'Clicks ${fmtInt(mouseClicks)}';
+  final scrollPart = chinese
+      ? '滚轮滚动 ${fmtInt(mouseScrolls)} 次'
+      : 'Scrolls ${fmtInt(mouseScrolls)}';
+  final distPart = chinese
+      ? '光标移动 ${fmtDist(mouseDistancePx)}'
+      : 'Cursor travel ${fmtDist(mouseDistancePx)}';
+
+  final body = [keyPart, clickPart, scrollPart, distPart]
+      .join(includePrefix ? '    ' : ' · ');
+  if (!includePrefix) return body;
+  return (chinese ? '工作期间操作统计：' : 'Activity Stats (While Recording): ') + body;
+}
+
 Future<WritingStoryboardExportResult> exportWritingStoryboard({
   required String projectTitle,
   String? linkedTaskTitle,
@@ -232,6 +283,12 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
   required List<StoryboardFrameEntry> selectedFrames,
   List<DateTime> excludedTimestamps = const [],
   List<DateTime> deletedTimestamps = const [],
+  int inputKeyPresses = 0,
+  int inputMouseClicks = 0,
+  int inputMouseScrolls = 0,
+  int inputMouseDistancePx = 0,
+  int inputTrackedSeconds = 0,
+  bool keyboardTelemetryAuthorized = false,
   required WritingStoryboardOptions options,
   required String outputPath,
   MethodChannel channel = const MethodChannel('planora/window'),
@@ -279,6 +336,12 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
         totalProjectFrames: effectiveTotal,
         excludedTimestamps: excludedTimestamps,
         deletedTimestamps: deletedTimestamps,
+        inputKeyPresses: inputKeyPresses,
+        inputMouseClicks: inputMouseClicks,
+        inputMouseScrolls: inputMouseScrolls,
+        inputMouseDistancePx: inputMouseDistancePx,
+        inputTrackedSeconds: inputTrackedSeconds,
+        keyboardTelemetryAuthorized: keyboardTelemetryAuthorized,
         interruptions: interruptions,
         allSelectedFrames: selectedFrames,
         pageFrames: slice,
@@ -438,6 +501,12 @@ Future<ui.Image> _renderStoryboardPageImage({
   required int totalProjectFrames,
   required List<DateTime> excludedTimestamps,
   required List<DateTime> deletedTimestamps,
+  required int inputKeyPresses,
+  required int inputMouseClicks,
+  required int inputMouseScrolls,
+  required int inputMouseDistancePx,
+  required int inputTrackedSeconds,
+  required bool keyboardTelemetryAuthorized,
   required WritingInterruptionSummary interruptions,
   required List<StoryboardFrameEntry> allSelectedFrames,
   required List<StoryboardFrameEntry> pageFrames,
@@ -557,6 +626,39 @@ Future<ui.Image> _renderStoryboardPageImage({
         maxLines: 2,
       );
       cursorY += metaH + 10.0;
+
+      final hasInputStats = inputTrackedSeconds > 0 ||
+          inputKeyPresses > 0 ||
+          inputMouseClicks > 0 ||
+          inputMouseScrolls > 0 ||
+          inputMouseDistancePx > 0;
+      if (hasInputStats) {
+        final statsText = formatWritingInputStatsSummary(
+          keyPresses: inputKeyPresses,
+          mouseClicks: inputMouseClicks,
+          mouseScrolls: inputMouseScrolls,
+          mouseDistancePx: inputMouseDistancePx,
+          trackedSeconds: inputTrackedSeconds,
+          keyboardAuthorized:
+              keyboardTelemetryAuthorized || inputKeyPresses > 0,
+          chinese: chinese,
+          includePrefix: true,
+        );
+        final statsH = _paintText(
+          canvas,
+          statsText,
+          Offset(marginX, cursorY),
+          width - marginX * 2,
+          TextStyle(
+            fontFamily: fontFamily,
+            color: black,
+            fontSize: 19,
+            fontWeight: FontWeight.w500,
+          ),
+          maxLines: 3,
+        );
+        cursorY += statsH + 10.0;
+      }
 
       final hasOmissions = allSelectedFrames.length < totalProjectFrames ||
           excludedTimestamps.isNotEmpty ||

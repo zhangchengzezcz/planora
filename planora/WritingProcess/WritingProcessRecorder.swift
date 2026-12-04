@@ -63,8 +63,13 @@ final class WritingProcessController {
     var availableDisplays: [WritingDisplayOption] = []
     var selectedDisplayID: CGDirectDisplayID?
     var hasScreenPermission: Bool = CGPreflightScreenCaptureAccess()
+    var hasInputPermission: Bool = CGPreflightListenEventAccess()
     var lastCaptureDate: Date?
     var sessionElapsedSeconds: Int = 0
+    var sessionKeyPresses: Int = 0
+    var sessionMouseClicks: Int = 0
+    var sessionMouseScrolls: Int = 0
+    var sessionMouseDistancePx: Int = 0
     var secondsUntilNextCapture: Int = 0
     var isCapturingFrame: Bool = false
     var isScreenLockedOrAsleep: Bool = false
@@ -74,6 +79,11 @@ final class WritingProcessController {
     @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var distributedObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var pendingSaveWork: Task<Void, Never>?
+    @ObservationIgnored private var globalInputMonitor: Any?
+    @ObservationIgnored private var localInputMonitor: Any?
+    @ObservationIgnored private var lastMousePoint: NSPoint?
+    @ObservationIgnored private var distanceRemainder: Double = 0
+    @ObservationIgnored private var scrollRemainderPt: Double = 0
 
     init(storage: WritingProcessStorage = WritingProcessStorage()) {
         self.storage = storage
@@ -84,6 +94,8 @@ final class WritingProcessController {
 
     deinit {
         tickTimer?.invalidate()
+        if let globalInputMonitor { NSEvent.removeMonitor(globalInputMonitor) }
+        if let localInputMonitor { NSEvent.removeMonitor(localInputMonitor) }
         let wsCenter = NSWorkspace.shared.notificationCenter
         for observer in workspaceObservers { wsCenter.removeObserver(observer) }
         let distCenter = DistributedNotificationCenter.default()
@@ -102,6 +114,7 @@ final class WritingProcessController {
 
     func refreshPermission() {
         hasScreenPermission = CGPreflightScreenCaptureAccess()
+        hasInputPermission = CGPreflightListenEventAccess()
     }
 
     @discardableResult
@@ -111,8 +124,24 @@ final class WritingProcessController {
         return hasScreenPermission
     }
 
+    @discardableResult
+    func requestInputPermission() -> Bool {
+        let granted = CGRequestListenEventAccess()
+        hasInputPermission = granted || CGPreflightListenEventAccess()
+        if recordingState.isRecording {
+            startInputMonitoring()
+        }
+        return hasInputPermission
+    }
+
     func openScreenRecordingSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openInputMonitoringSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -331,8 +360,10 @@ final class WritingProcessController {
         activeProjectID = projectID
         lastError = nil
         sessionElapsedSeconds = 0
+        resetSessionInputCounters()
         secondsUntilNextCapture = project.intervalSeconds
         recordingState = .recording(projectID: projectID)
+        startInputMonitoring()
         startTickTimer()
 
         await captureFrame(for: projectID)
@@ -340,21 +371,25 @@ final class WritingProcessController {
 
     func pauseRecording() {
         guard case .recording(let projectID) = recordingState else { return }
+        stopInputMonitoring()
         flushSessionElapsed(for: projectID)
         recordingState = .paused(projectID: projectID)
     }
 
     func resumeRecording() {
         guard case .paused(let projectID) = recordingState else { return }
+        refreshPermission()
         recordingState = .recording(projectID: projectID)
         if secondsUntilNextCapture <= 0 {
             let interval = projects.first(where: { $0.id == projectID })?.intervalSeconds ?? 60
             secondsUntilNextCapture = interval
         }
+        startInputMonitoring()
         startTickTimer()
     }
 
     func stopRecording() {
+        stopInputMonitoring()
         if let projectID = recordingState.projectID {
             flushSessionElapsed(for: projectID)
         }
@@ -362,6 +397,7 @@ final class WritingProcessController {
         tickTimer = nil
         recordingState = .idle
         sessionElapsedSeconds = 0
+        resetSessionInputCounters()
         secondsUntilNextCapture = 0
     }
 
@@ -416,13 +452,155 @@ final class WritingProcessController {
         }
     }
 
+    private func resetSessionInputCounters() {
+        sessionKeyPresses = 0
+        sessionMouseClicks = 0
+        sessionMouseScrolls = 0
+        sessionMouseDistancePx = 0
+        lastMousePoint = nil
+        distanceRemainder = 0
+        scrollRemainderPt = 0
+    }
+
+    private func startInputMonitoring() {
+        stopInputMonitoring()
+        hasInputPermission = CGPreflightListenEventAccess()
+        if let pid = recordingState.projectID,
+           let idx = projects.firstIndex(where: { $0.id == pid }),
+           hasInputPermission,
+           !projects[idx].keyboardTelemetryAuthorized {
+            projects[idx].keyboardTelemetryAuthorized = true
+        }
+        lastMousePoint = NSEvent.mouseLocation
+        distanceRemainder = 0
+        scrollRemainderPt = 0
+
+        var mask: NSEvent.EventTypeMask = [
+            .leftMouseDown, .rightMouseDown, .otherMouseDown,
+            .scrollWheel, .mouseMoved,
+            .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+        ]
+        if hasInputPermission {
+            mask.insert(.keyDown)
+        }
+
+        globalInputMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.handleInputEvent(event)
+        }
+        localInputMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.handleInputEvent(event)
+            return event
+        }
+    }
+
+    private func stopInputMonitoring() {
+        if let monitor = globalInputMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalInputMonitor = nil
+        }
+        if let monitor = localInputMonitor {
+            NSEvent.removeMonitor(monitor)
+            localInputMonitor = nil
+        }
+        lastMousePoint = nil
+        distanceRemainder = 0
+        scrollRemainderPt = 0
+    }
+
+    private func handleInputEvent(_ event: NSEvent) {
+        guard recordingState.isRecording, !isScreenLockedOrAsleep else { return }
+        switch event.type {
+        case .keyDown:
+            if !event.isARepeat {
+                sessionKeyPresses += 1
+            }
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            sessionMouseClicks += 1
+        case .scrollWheel:
+            guard event.momentumPhase.isEmpty else { return }
+            if event.hasPreciseScrollingDeltas {
+                if event.phase == .began {
+                    sessionMouseScrolls += 1
+                    scrollRemainderPt = 0
+                } else {
+                    scrollRemainderPt += abs(event.scrollingDeltaY) + abs(event.scrollingDeltaX)
+                    while scrollRemainderPt >= 45.0 {
+                        scrollRemainderPt -= 45.0
+                        sessionMouseScrolls += 1
+                    }
+                }
+            } else if abs(event.deltaY) + abs(event.deltaX) > 0 {
+                sessionMouseScrolls += 1
+            }
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            let pt = NSEvent.mouseLocation
+            if let prev = lastMousePoint {
+                let dx = pt.x - prev.x
+                let dy = pt.y - prev.y
+                let dist = hypot(dx, dy)
+                if dist > 0 && dist < 2000.0 {
+                    distanceRemainder += dist
+                    let whole = Int(distanceRemainder)
+                    if whole > 0 {
+                        distanceRemainder -= Double(whole)
+                        sessionMouseDistancePx += whole
+                    }
+                }
+            }
+            lastMousePoint = pt
+        default:
+            break
+        }
+    }
+
+    private func applySessionMetricsToProject(at index: Int) -> Bool {
+        let hasDelta = sessionElapsedSeconds > 0
+            || sessionKeyPresses > 0
+            || sessionMouseClicks > 0
+            || sessionMouseScrolls > 0
+            || sessionMouseDistancePx > 0
+        guard hasDelta else { return false }
+
+        if sessionElapsedSeconds > 0 {
+            projects[index].totalActiveSeconds += sessionElapsedSeconds
+            projects[index].inputTrackedSeconds += sessionElapsedSeconds
+            sessionElapsedSeconds = 0
+        }
+        if sessionKeyPresses > 0 {
+            projects[index].inputKeyPresses += sessionKeyPresses
+            projects[index].keyboardTelemetryAuthorized = true
+            sessionKeyPresses = 0
+        }
+        if sessionMouseClicks > 0 {
+            projects[index].inputMouseClicks += sessionMouseClicks
+            sessionMouseClicks = 0
+        }
+        if sessionMouseScrolls > 0 {
+            projects[index].inputMouseScrolls += sessionMouseScrolls
+            sessionMouseScrolls = 0
+        }
+        if sessionMouseDistancePx > 0 {
+            projects[index].inputMouseDistancePx += sessionMouseDistancePx
+            sessionMouseDistancePx = 0
+        }
+        if hasInputPermission {
+            projects[index].keyboardTelemetryAuthorized = true
+        }
+        return true
+    }
+
+    func flushActiveSessionMetrics() {
+        if let projectID = recordingState.projectID {
+            flushSessionElapsed(for: projectID)
+        }
+    }
+
     private func flushSessionElapsed(for projectID: UUID) {
-        guard sessionElapsedSeconds > 0,
-              let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
-        projects[index].totalActiveSeconds += sessionElapsedSeconds
-        projects[index].updatedAt = .now
-        sessionElapsedSeconds = 0
-        persist(projects[index])
+        guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        if applySessionMetricsToProject(at: index) {
+            projects[index].updatedAt = .now
+            persist(projects[index])
+        }
     }
 
     private func captureFrame(for projectID: UUID) async {
@@ -487,6 +665,9 @@ final class WritingProcessController {
                 displayName: matchingOption?.name
             )
             projects[index].frames.append(frame)
+            if recordingState.isRecording && recordingState.projectID == projectID {
+                _ = applySessionMetricsToProject(at: index)
+            }
             projects[index].updatedAt = now
             lastCaptureDate = now
             lastError = nil
@@ -549,29 +730,44 @@ final class WritingProcessController {
         let wsCenter = NSWorkspace.shared.notificationCenter
         workspaceObservers.append(
             wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.isScreenLockedOrAsleep = true }
+                Task { @MainActor [weak self] in
+                    self?.isScreenLockedOrAsleep = true
+                    self?.lastMousePoint = nil
+                }
             }
         )
         workspaceObservers.append(
             wsCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.isScreenLockedOrAsleep = true }
+                Task { @MainActor [weak self] in
+                    self?.isScreenLockedOrAsleep = true
+                    self?.lastMousePoint = nil
+                }
             }
         )
         workspaceObservers.append(
             wsCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.isScreenLockedOrAsleep = false }
+                Task { @MainActor [weak self] in
+                    self?.isScreenLockedOrAsleep = false
+                    self?.lastMousePoint = NSEvent.mouseLocation
+                }
             }
         )
 
         let distCenter = DistributedNotificationCenter.default()
         distributedObservers.append(
             distCenter.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.isScreenLockedOrAsleep = true }
+                Task { @MainActor [weak self] in
+                    self?.isScreenLockedOrAsleep = true
+                    self?.lastMousePoint = nil
+                }
             }
         )
         distributedObservers.append(
             distCenter.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.isScreenLockedOrAsleep = false }
+                Task { @MainActor [weak self] in
+                    self?.isScreenLockedOrAsleep = false
+                    self?.lastMousePoint = NSEvent.mouseLocation
+                }
             }
         )
     }

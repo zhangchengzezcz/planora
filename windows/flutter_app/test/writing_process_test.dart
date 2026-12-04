@@ -255,4 +255,55 @@ void main() {
     expect(reloaded.single.deletedTimestamps.single, base.add(const Duration(minutes: 1)));
     expect(reloaded.single.totalCapturedCount, 3);
   });
+
+  test('WritingProject preserves input telemetry and legacy compatibility', () {
+    final now = DateTime(2026, 12, 4, 18, 0);
+    final p = WritingProject(
+      id: 'proj-input',
+      title: 'Telemetry Check',
+      createdAt: now,
+      updatedAt: now,
+      totalActiveSeconds: 300,
+      inputKeyPresses: 1842,
+      inputMouseClicks: 316,
+      inputMouseScrolls: 84,
+      inputMouseDistancePx: 42600,
+      inputTrackedSeconds: 300,
+      keyboardTelemetryAuthorized: true,
+    );
+    expect(p.hasInputStats, isTrue);
+    final decoded = WritingProject.fromJson(p.toJson());
+    expect(decoded.inputKeyPresses, 1842);
+    expect(decoded.inputMouseClicks, 316);
+    expect(decoded.inputMouseScrolls, 84);
+    expect(decoded.inputMouseDistancePx, 42600);
+    expect(decoded.inputTrackedSeconds, 300);
+    expect(decoded.keyboardTelemetryAuthorized, isTrue);
+
+    final en = decoded.formattedInputStats(chinese: false);
+    expect(en.contains('Activity Stats (While Recording):'), isTrue);
+    expect(en.contains('Keystrokes 1,842 (~368/min)'), isTrue);
+    expect(en.contains('Clicks 316'), isTrue);
+    expect(en.contains('Scrolls 84'), isTrue);
+    expect(en.contains('Cursor travel 42.6k px'), isTrue);
+
+    final zh = decoded.formattedInputStats(chinese: true);
+    expect(zh.contains('工作期间操作统计：'), isTrue);
+    expect(zh.contains('键盘敲击 1,842 次（约 368 次/分钟）'), isTrue);
+    expect(zh.contains('鼠标点击 316 次'), isTrue);
+    expect(zh.contains('滚轮滚动 84 次'), isTrue);
+    expect(zh.contains('光标移动 42.6k px'), isTrue);
+
+    final legacy = WritingProject.fromJson({
+      'id': 'legacy-1',
+      'title': 'Legacy Project',
+      'createdAt': now.toUtc().toIso8601String(),
+      'updatedAt': now.toUtc().toIso8601String(),
+      'intervalSeconds': 60,
+      'totalActiveSeconds': 60,
+      'frames': [],
+    });
+    expect(legacy.hasInputStats, isFalse);
+    expect(legacy.inputKeyPresses, 0);
+  });
 }

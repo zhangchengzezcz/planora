@@ -382,6 +382,40 @@ bool FlutterWindow::OnCreate() {
         PostMessage(hwnd, kVideoEncodeDoneMessage, 0, 0);
       }).detach();
       return;
+    } else if (call.method_name() == "startInputTracking") {
+      result->Success(
+          flutter::EncodableValue(writing_process::StartInputTelemetry()));
+      return;
+    } else if (call.method_name() == "takeInputTrackingStats") {
+      auto d = writing_process::TakeInputTelemetryDelta();
+      flutter::EncodableMap reply;
+      reply[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
+      reply[flutter::EncodableValue("active")] = flutter::EncodableValue(d.active);
+      reply[flutter::EncodableValue("keyPresses")] =
+          flutter::EncodableValue(d.key_presses);
+      reply[flutter::EncodableValue("mouseClicks")] =
+          flutter::EncodableValue(d.mouse_clicks);
+      reply[flutter::EncodableValue("mouseScrolls")] =
+          flutter::EncodableValue(d.mouse_scrolls);
+      reply[flutter::EncodableValue("mouseDistancePx")] =
+          flutter::EncodableValue(d.mouse_distance_px);
+      result->Success(flutter::EncodableValue(std::move(reply)));
+      return;
+    } else if (call.method_name() == "stopInputTracking") {
+      auto d = writing_process::StopInputTelemetry();
+      flutter::EncodableMap reply;
+      reply[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
+      reply[flutter::EncodableValue("active")] = flutter::EncodableValue(false);
+      reply[flutter::EncodableValue("keyPresses")] =
+          flutter::EncodableValue(d.key_presses);
+      reply[flutter::EncodableValue("mouseClicks")] =
+          flutter::EncodableValue(d.mouse_clicks);
+      reply[flutter::EncodableValue("mouseScrolls")] =
+          flutter::EncodableValue(d.mouse_scrolls);
+      reply[flutter::EncodableValue("mouseDistancePx")] =
+          flutter::EncodableValue(d.mouse_distance_px);
+      result->Success(flutter::EncodableValue(std::move(reply)));
+      return;
     } else if (call.method_name() == "revealInExplorer") {
       const auto* raw_path = call.arguments()
                                  ? std::get_if<std::string>(call.arguments())
@@ -412,6 +446,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  writing_process::StopInputTelemetry();
   if (video_queue_) {
     std::lock_guard<std::mutex> lock(video_queue_->mutex);
     video_queue_->alive = false;

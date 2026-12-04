@@ -568,6 +568,7 @@ enum WritingProcessExporter {
                 project.title,
                 in: ctx,
                 rect: titleRect,
+                pageHeight: pageHeight,
                 font: titleFont,
                 color: pureBlack,
                 lineBreakMode: .byWordWrapping
@@ -579,11 +580,12 @@ enum WritingProcessExporter {
                 let taskText = isChinese ? "关联任务：\(taskTitle)" : "Linked task: \(taskTitle)"
                 let taskFont = NSFont.systemFont(ofSize: 10, weight: .regular)
                 let taskH = ceil(measureTextHeight(taskText, width: usableHeaderW, font: taskFont))
-                let taskRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: taskH + 2, pageHeight: pageHeight)
+                let taskRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: taskH + 4, pageHeight: pageHeight)
                 drawText(
                     taskText,
                     in: ctx,
                     rect: taskRect,
+                    pageHeight: pageHeight,
                     font: taskFont,
                     color: pureBlack,
                     lineBreakMode: .byWordWrapping
@@ -632,16 +634,34 @@ enum WritingProcessExporter {
             let metaText = metaParts.joined(separator: "    ")
             let metaFont = NSFont.systemFont(ofSize: 9.5, weight: .regular)
             let metaH = ceil(measureTextHeight(metaText, width: usableHeaderW, font: metaFont))
-            let metaRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: metaH + 2, pageHeight: pageHeight)
+            let metaRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: metaH + 4, pageHeight: pageHeight)
             drawText(
                 metaText,
                 in: ctx,
                 rect: metaRect,
+                pageHeight: pageHeight,
                 font: metaFont,
                 color: pureBlack,
                 lineBreakMode: .byWordWrapping
             )
             cursorY += metaH + 6
+
+            if project.hasInputStats {
+                let statsText = project.formattedInputStats(isChinese: isChinese, includePrefix: true)
+                let statsFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
+                let statsH = ceil(measureTextHeight(statsText, width: usableHeaderW, font: statsFont))
+                let statsRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: statsH + 4, pageHeight: pageHeight)
+                drawText(
+                    statsText,
+                    in: ctx,
+                    rect: statsRect,
+                    pageHeight: pageHeight,
+                    font: statsFont,
+                    color: pureBlack,
+                    lineBreakMode: .byWordWrapping
+                )
+                cursorY += statsH + 6
+            }
 
             let excludedTimestamps = project.excludedTimestamps
             let deletedTimestamps = project.deletedTimestamps.sorted()
@@ -667,11 +687,12 @@ enum WritingProcessExporter {
                     : "Selection Audit: Selected \(allFrames.count) / \(effectiveTotal)\(detailSuffix)"
                 let auditSummaryFont = NSFont.systemFont(ofSize: 10.5, weight: .bold)
                 let auditSummaryH = ceil(measureTextHeight(auditSummaryText, width: usableHeaderW, font: auditSummaryFont))
-                let auditSummaryRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: auditSummaryH + 2, pageHeight: pageHeight)
+                let auditSummaryRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: auditSummaryH + 4, pageHeight: pageHeight)
                 drawText(
                     auditSummaryText,
                     in: ctx,
                     rect: auditSummaryRect,
+                    pageHeight: pageHeight,
                     font: auditSummaryFont,
                     color: pureBlack,
                     lineBreakMode: .byWordWrapping
@@ -704,15 +725,15 @@ enum WritingProcessExporter {
                 if !excludedTimestamps.isEmpty {
                     let line = (isChinese ? "未选时间点：" : "Unselected times: ") + formatTimestampList(excludedTimestamps)
                     let h = ceil(measureTextHeight(line, width: usableHeaderW, font: stampFont))
-                    let rect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: h + 2, pageHeight: pageHeight)
-                    drawText(line, in: ctx, rect: rect, font: stampFont, color: pureBlack, lineBreakMode: .byWordWrapping)
+                    let rect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: h + 4, pageHeight: pageHeight)
+                    drawText(line, in: ctx, rect: rect, pageHeight: pageHeight, font: stampFont, color: pureBlack, lineBreakMode: .byWordWrapping)
                     cursorY += h + 2
                 }
                 if !deletedTimestamps.isEmpty {
                     let line = (isChinese ? "已删除时间点：" : "Deleted times: ") + formatTimestampList(deletedTimestamps)
                     let h = ceil(measureTextHeight(line, width: usableHeaderW, font: stampFont))
-                    let rect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: h + 2, pageHeight: pageHeight)
-                    drawText(line, in: ctx, rect: rect, font: stampFont, color: pureBlack, lineBreakMode: .byWordWrapping)
+                    let rect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: h + 4, pageHeight: pageHeight)
+                    drawText(line, in: ctx, rect: rect, pageHeight: pageHeight, font: stampFont, color: pureBlack, lineBreakMode: .byWordWrapping)
                     cursorY += h + 2
                 }
                 cursorY += 8
@@ -736,7 +757,7 @@ enum WritingProcessExporter {
             let cellTopY = gridTop + CGFloat(row) * (cellH + rowGap)
 
             let noteText = frame.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            let captionH: CGFloat = noteText.isEmpty ? 15 : 26
+            let captionH: CGFloat = noteText.isEmpty ? 16 : 30
             let maxImageH = max(30, cellH - captionH - 4)
 
             var drawX = cellTopX
@@ -772,6 +793,7 @@ enum WritingProcessExporter {
                 captionLine,
                 in: ctx,
                 rect: captionRect,
+                pageHeight: pageHeight,
                 font: .systemFont(ofSize: captionFontSize, weight: .regular),
                 color: pureBlack
             )
@@ -790,6 +812,7 @@ enum WritingProcessExporter {
             pageLabel,
             in: ctx,
             rect: footerRect,
+            pageHeight: pageHeight,
             font: .systemFont(ofSize: 9.5, weight: .regular),
             color: pureBlack,
             alignment: .center
@@ -829,6 +852,7 @@ enum WritingProcessExporter {
         _ string: String,
         in ctx: CGContext,
         rect: CGRect,
+        pageHeight: CGFloat,
         font: NSFont,
         color: NSColor,
         alignment: NSTextAlignment = .left,
@@ -842,16 +866,27 @@ enum WritingProcessExporter {
             .foregroundColor: color,
             .paragraphStyle: paragraph
         ]
+        // Flip text drawing space so wrapped multi-line blocks lay out top-to-bottom cleanly matching boundingRect.
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: pageHeight)
+        ctx.scaleBy(x: 1, y: -1)
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        let flippedRect = CGRect(
+            x: rect.minX,
+            y: pageHeight - rect.maxY,
+            width: rect.width,
+            height: rect.height
+        )
         let options: NSString.DrawingOptions = lineBreakMode == .byWordWrapping
             ? [.usesLineFragmentOrigin, .usesFontLeading]
             : [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
         NSAttributedString(string: string, attributes: attributes).draw(
-            with: rect,
+            with: flippedRect,
             options: options
         )
         NSGraphicsContext.restoreGraphicsState()
+        ctx.restoreGState()
     }
 
     nonisolated static func loadCGImage(at url: URL) -> CGImage? {

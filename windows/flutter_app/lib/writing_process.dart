@@ -141,6 +141,12 @@ class WritingProject {
   int totalActiveSeconds;
   final List<WritingFrame> frames;
   final List<DateTime> deletedTimestamps;
+  int inputKeyPresses;
+  int inputMouseClicks;
+  int inputMouseScrolls;
+  int inputMouseDistancePx;
+  int inputTrackedSeconds;
+  bool keyboardTelemetryAuthorized;
 
   WritingProject({
     required this.id,
@@ -153,9 +159,17 @@ class WritingProject {
     this.totalActiveSeconds = 0,
     List<WritingFrame>? frames,
     List<DateTime>? deletedTimestamps,
+    this.inputKeyPresses = 0,
+    this.inputMouseClicks = 0,
+    this.inputMouseScrolls = 0,
+    this.inputMouseDistancePx = 0,
+    this.inputTrackedSeconds = 0,
+    bool keyboardTelemetryAuthorized = false,
   }) : intervalSeconds = clampWritingInterval(intervalSeconds),
        frames = frames ?? <WritingFrame>[],
-       deletedTimestamps = deletedTimestamps ?? <DateTime>[];
+       deletedTimestamps = deletedTimestamps ?? <DateTime>[],
+       keyboardTelemetryAuthorized =
+           keyboardTelemetryAuthorized || inputKeyPresses > 0;
 
   List<WritingFrame> get sortedFrames {
     final copy = [...frames];
@@ -180,28 +194,79 @@ class WritingProject {
   int get totalBytes =>
       frames.fold(0, (sum, f) => sum + math.max(0, f.byteSize));
 
-  factory WritingProject.fromJson(Map<String, dynamic> json) => WritingProject(
-    id: json['id']?.toString() ?? uuid(),
-    title: json['title']?.toString() ?? 'Untitled Essay',
-    linkedTaskId: json['linkedTaskId']?.toString(),
-    linkedTaskTitle: json['linkedTaskTitle']?.toString(),
-    createdAt:
-        DateTime.tryParse(json['createdAt']?.toString() ?? '')?.toLocal() ??
-        DateTime.now(),
-    updatedAt:
-        DateTime.tryParse(json['updatedAt']?.toString() ?? '')?.toLocal() ??
-        DateTime.now(),
-    intervalSeconds: (json['intervalSeconds'] as num?)?.toInt() ?? 60,
-    totalActiveSeconds: (json['totalActiveSeconds'] as num?)?.toInt() ?? 0,
-    frames: (json['frames'] as List? ?? [])
-        .whereType<Map>()
-        .map((e) => WritingFrame.fromJson(Map<String, dynamic>.from(e)))
-        .toList(),
-    deletedTimestamps: (json['deletedTimestamps'] as List? ?? [])
-        .map((e) => DateTime.tryParse(e?.toString() ?? '')?.toLocal())
-        .whereType<DateTime>()
-        .toList(),
+  bool get hasInputStats =>
+      inputTrackedSeconds > 0 ||
+      inputKeyPresses > 0 ||
+      inputMouseClicks > 0 ||
+      inputMouseScrolls > 0 ||
+      inputMouseDistancePx > 0;
+
+  String formattedInputStats({
+    required bool chinese,
+    int extraKeyPresses = 0,
+    int extraMouseClicks = 0,
+    int extraMouseScrolls = 0,
+    int extraMouseDistancePx = 0,
+    int extraTrackedSeconds = 0,
+    bool includePrefix = true,
+  }) => formatWritingInputStatsSummary(
+    keyPresses: inputKeyPresses + math.max(0, extraKeyPresses),
+    mouseClicks: inputMouseClicks + math.max(0, extraMouseClicks),
+    mouseScrolls: inputMouseScrolls + math.max(0, extraMouseScrolls),
+    mouseDistancePx: inputMouseDistancePx + math.max(0, extraMouseDistancePx),
+    trackedSeconds: inputTrackedSeconds + math.max(0, extraTrackedSeconds),
+    keyboardAuthorized:
+        keyboardTelemetryAuthorized ||
+        inputKeyPresses > 0 ||
+        extraKeyPresses > 0,
+    chinese: chinese,
+    includePrefix: includePrefix,
   );
+
+  factory WritingProject.fromJson(Map<String, dynamic> json) {
+    final keys = math.max(0, (json['inputKeyPresses'] as num?)?.toInt() ?? 0);
+    return WritingProject(
+      id: json['id']?.toString() ?? uuid(),
+      title: json['title']?.toString() ?? 'Untitled Essay',
+      linkedTaskId: json['linkedTaskId']?.toString(),
+      linkedTaskTitle: json['linkedTaskTitle']?.toString(),
+      createdAt:
+          DateTime.tryParse(json['createdAt']?.toString() ?? '')?.toLocal() ??
+          DateTime.now(),
+      updatedAt:
+          DateTime.tryParse(json['updatedAt']?.toString() ?? '')?.toLocal() ??
+          DateTime.now(),
+      intervalSeconds: (json['intervalSeconds'] as num?)?.toInt() ?? 60,
+      totalActiveSeconds: (json['totalActiveSeconds'] as num?)?.toInt() ?? 0,
+      frames: (json['frames'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => WritingFrame.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      deletedTimestamps: (json['deletedTimestamps'] as List? ?? [])
+          .map((e) => DateTime.tryParse(e?.toString() ?? '')?.toLocal())
+          .whereType<DateTime>()
+          .toList(),
+      inputKeyPresses: keys,
+      inputMouseClicks: math.max(
+        0,
+        (json['inputMouseClicks'] as num?)?.toInt() ?? 0,
+      ),
+      inputMouseScrolls: math.max(
+        0,
+        (json['inputMouseScrolls'] as num?)?.toInt() ?? 0,
+      ),
+      inputMouseDistancePx: math.max(
+        0,
+        (json['inputMouseDistancePx'] as num?)?.toInt() ?? 0,
+      ),
+      inputTrackedSeconds: math.max(
+        0,
+        (json['inputTrackedSeconds'] as num?)?.toInt() ?? 0,
+      ),
+      keyboardTelemetryAuthorized:
+          json['keyboardTelemetryAuthorized'] == true || keys > 0,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -216,6 +281,13 @@ class WritingProject {
     if (deletedTimestamps.isNotEmpty)
       'deletedTimestamps':
           deletedTimestamps.map((d) => d.toUtc().toIso8601String()).toList(),
+    if (inputKeyPresses > 0) 'inputKeyPresses': inputKeyPresses,
+    if (inputMouseClicks > 0) 'inputMouseClicks': inputMouseClicks,
+    if (inputMouseScrolls > 0) 'inputMouseScrolls': inputMouseScrolls,
+    if (inputMouseDistancePx > 0) 'inputMouseDistancePx': inputMouseDistancePx,
+    if (inputTrackedSeconds > 0) 'inputTrackedSeconds': inputTrackedSeconds,
+    if (keyboardTelemetryAuthorized)
+      'keyboardTelemetryAuthorized': keyboardTelemetryAuthorized,
   };
 }
 
@@ -375,11 +447,16 @@ class WritingProcessController extends ChangeNotifier {
   bool isCapturing = false;
   String? selectedDisplayId;
   int sessionElapsedSeconds = 0;
+  int sessionKeyPresses = 0;
+  int sessionMouseClicks = 0;
+  int sessionMouseScrolls = 0;
+  int sessionMouseDistancePx = 0;
   int secondsUntilNextCapture = 0;
   DateTime? lastCaptureAt;
   String? lastError;
 
   Timer? _timer;
+  bool _pollingInput = false;
   bool _disposed = false;
 
   WritingProcessController(Directory workspaceFolder)
@@ -590,7 +667,9 @@ class WritingProcessController extends ChangeNotifier {
     isPaused = false;
     lastError = null;
     sessionElapsedSeconds = 0;
+    _resetSessionInput();
     secondsUntilNextCapture = p.intervalSeconds;
+    await _startInputTracking(p);
     _startTimer();
     _notify();
     await captureFrame(projectId);
@@ -598,6 +677,9 @@ class WritingProcessController extends ChangeNotifier {
 
   Future<void> pauseRecording() async {
     if (!isRecording) return;
+    _timer?.cancel();
+    _timer = null;
+    await _stopInputTrackingAndApply();
     await _flushElapsed();
     isRecording = false;
     isPaused = true;
@@ -612,6 +694,7 @@ class WritingProcessController extends ChangeNotifier {
     }
     isPaused = false;
     isRecording = true;
+    if (p != null) unawaited(_startInputTracking(p));
     _startTimer();
     _notify();
   }
@@ -619,13 +702,22 @@ class WritingProcessController extends ChangeNotifier {
   Future<void> stopRecording() async {
     _timer?.cancel();
     _timer = null;
+    await _stopInputTrackingAndApply();
     await _flushElapsed();
     isRecording = false;
     isPaused = false;
     recordingProjectId = null;
     sessionElapsedSeconds = 0;
+    _resetSessionInput();
     secondsUntilNextCapture = 0;
     _notify();
+  }
+
+  Future<void> flushActiveSessionMetrics() async {
+    if (isRecording) {
+      await _pollInputStats(force: true);
+    }
+    await _flushElapsed();
   }
 
   Future<void> captureNow(String projectId) async {
@@ -646,6 +738,7 @@ class WritingProcessController extends ChangeNotifier {
       if (_disposed || !isRecording || recordingProjectId == null) return;
       sessionElapsedSeconds++;
       secondsUntilNextCapture--;
+      unawaited(_pollInputStats());
       if (secondsUntilNextCapture <= 0) {
         final pid = recordingProjectId!;
         final p = _findProject(pid);
@@ -658,14 +751,110 @@ class WritingProcessController extends ChangeNotifier {
     });
   }
 
+  void _resetSessionInput() {
+    sessionKeyPresses = 0;
+    sessionMouseClicks = 0;
+    sessionMouseScrolls = 0;
+    sessionMouseDistancePx = 0;
+  }
+
+  void _applyInputDeltaMap(Map<Object?, Object?>? raw) {
+    if (raw == null) return;
+    sessionKeyPresses += math.max(0, (raw['keyPresses'] as num?)?.toInt() ?? 0);
+    sessionMouseClicks += math.max(
+      0,
+      (raw['mouseClicks'] as num?)?.toInt() ?? 0,
+    );
+    sessionMouseScrolls += math.max(
+      0,
+      (raw['mouseScrolls'] as num?)?.toInt() ?? 0,
+    );
+    sessionMouseDistancePx += math.max(
+      0,
+      (raw['mouseDistancePx'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<void> _startInputTracking(WritingProject p) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startInputTracking');
+      if (ok == true) {
+        p.keyboardTelemetryAuthorized = true;
+      }
+    } on MissingPluginException {
+      // Headless widget tests
+    } on PlatformException {
+      // Ignore native hook unavailability
+    }
+  }
+
+  Future<void> _pollInputStats({bool force = false}) async {
+    if (_disposed || (_pollingInput && !force) || !isRecording) return;
+    _pollingInput = true;
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'takeInputTrackingStats',
+      );
+      if (_disposed) return;
+      _applyInputDeltaMap(raw);
+      _notify();
+    } on MissingPluginException {
+      // Headless widget tests
+    } on PlatformException {
+      // Ignore transient poll errors
+    } finally {
+      _pollingInput = false;
+    }
+  }
+
+  Future<void> _stopInputTrackingAndApply() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'stopInputTracking',
+      );
+      _applyInputDeltaMap(raw);
+    } on MissingPluginException {
+      // Headless widget tests
+    } on PlatformException {
+      // Ignore native teardown error
+    }
+  }
+
   Future<void> _flushElapsed() async {
     final pid = recordingProjectId;
-    if (pid == null || sessionElapsedSeconds <= 0) return;
+    if (pid == null) return;
     final p = _findProject(pid);
     if (p == null) return;
-    p.totalActiveSeconds += sessionElapsedSeconds;
+    final hasDelta =
+        sessionElapsedSeconds > 0 ||
+        sessionKeyPresses > 0 ||
+        sessionMouseClicks > 0 ||
+        sessionMouseScrolls > 0 ||
+        sessionMouseDistancePx > 0;
+    if (!hasDelta) return;
+    if (sessionElapsedSeconds > 0) {
+      p.totalActiveSeconds += sessionElapsedSeconds;
+      p.inputTrackedSeconds += sessionElapsedSeconds;
+      sessionElapsedSeconds = 0;
+    }
+    if (sessionKeyPresses > 0) {
+      p.inputKeyPresses += sessionKeyPresses;
+      p.keyboardTelemetryAuthorized = true;
+      sessionKeyPresses = 0;
+    }
+    if (sessionMouseClicks > 0) {
+      p.inputMouseClicks += sessionMouseClicks;
+      sessionMouseClicks = 0;
+    }
+    if (sessionMouseScrolls > 0) {
+      p.inputMouseScrolls += sessionMouseScrolls;
+      sessionMouseScrolls = 0;
+    }
+    if (sessionMouseDistancePx > 0) {
+      p.inputMouseDistancePx += sessionMouseDistancePx;
+      sessionMouseDistancePx = 0;
+    }
     p.updatedAt = DateTime.now();
-    sessionElapsedSeconds = 0;
     await store.saveProject(p);
   }
 
@@ -710,6 +899,10 @@ class WritingProcessController extends ChangeNotifier {
           ),
         );
         p.updatedAt = now;
+        if (isRecording && recordingProjectId == projectId) {
+          await _pollInputStats(force: true);
+          await _flushElapsed();
+        }
         lastCaptureAt = now;
         lastError = null;
         await store.saveProject(p);
@@ -801,6 +994,12 @@ class WritingProcessController extends ChangeNotifier {
       selectedFrames: entries,
       excludedTimestamps: project.excludedTimestamps,
       deletedTimestamps: project.deletedTimestamps,
+      inputKeyPresses: project.inputKeyPresses,
+      inputMouseClicks: project.inputMouseClicks,
+      inputMouseScrolls: project.inputMouseScrolls,
+      inputMouseDistancePx: project.inputMouseDistancePx,
+      inputTrackedSeconds: project.inputTrackedSeconds,
+      keyboardTelemetryAuthorized: project.keyboardTelemetryAuthorized,
       options: options,
       outputPath: outputPath,
       channel: _channel,
@@ -831,6 +1030,11 @@ class WritingProcessController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    if (isRecording) {
+      unawaited(
+        _channel.invokeMethod<dynamic>('stopInputTracking').catchError((_) {}),
+      );
+    }
     super.dispose();
   }
 }
@@ -1208,6 +1412,34 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                             color: colors.onSurfaceVariant,
                           ),
                         ),
+                        if (project.hasInputStats || recThis || pausedThis) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            project.formattedInputStats(
+                              chinese:
+                                  Localizations.localeOf(context).languageCode ==
+                                  'zh',
+                              extraKeyPresses: recThis ? c.sessionKeyPresses : 0,
+                              extraMouseClicks: recThis ? c.sessionMouseClicks : 0,
+                              extraMouseScrolls: recThis
+                                  ? c.sessionMouseScrolls
+                                  : 0,
+                              extraMouseDistancePx: recThis
+                                  ? c.sessionMouseDistancePx
+                                  : 0,
+                              extraTrackedSeconds: recThis
+                                  ? c.sessionElapsedSeconds
+                                  : 0,
+                              includePrefix: false,
+                            ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1975,6 +2207,8 @@ class _WritingProcessViewState extends State<WritingProcessView> {
   }
 
   Future<void> _showStoryboardDialog(WritingProject project) async {
+    await c.flushActiveSessionMetrics();
+    if (!mounted) return;
     var format = WritingStoryboardFormat.pdf;
     var layout = WritingStoryboardLayout.grid2x3;
     var language = Localizations.localeOf(context).languageCode == 'zh'
@@ -2037,8 +2271,8 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                         children: [
                           Text(
                             t(
-                              '$selCount selected frames across $pages portrait A4 page(s).',
-                              '共 $selCount 张已选截图，将排成 $pages 页 A4 竖版页面。',
+                              '$selCount selected frames across $pages portrait A4 page(s), including keyboard & mouse activity stats when recorded.',
+                              '共 $selCount 张已选截图，将排成 $pages 页 A4 竖版页面（含工作期间键鼠操作统计、时间戳与备注）。',
                             ),
                             style: TextStyle(
                               fontSize: 12,
