@@ -112,37 +112,45 @@ class _Planora extends State<Planora> {
     Widget rootHome;
     if (_showingWelcome) {
       rootHome = Scaffold(
-        body: Column(
-          children: [
-            if (Platform.isWindows) const _WindowCaption(),
-            Expanded(
-              child: PlanoraWelcomeScreen(
-                isUpgrade: hasAcceptedBefore,
-                onContinue: () async {
-                  await db.savePrefs({
-                    'acceptedPrivacyRevision': kPrivacyRevision,
-                    'lastSeenWhatsNewVersion': kWindowsAppVersion,
-                  });
-                  if (mounted) setState(() => _showingWelcome = false);
-                },
-                onDecline: () => exit(0),
+        body: SafeArea(
+          top: Platform.isAndroid || Platform.isIOS,
+          bottom: Platform.isAndroid || Platform.isIOS,
+          child: Column(
+            children: [
+              if (Platform.isWindows) const _WindowCaption(),
+              Expanded(
+                child: PlanoraWelcomeScreen(
+                  isUpgrade: hasAcceptedBefore,
+                  onContinue: () async {
+                    await db.savePrefs({
+                      'acceptedPrivacyRevision': kPrivacyRevision,
+                      'lastSeenWhatsNewVersion': kWindowsAppVersion,
+                    });
+                    if (mounted) setState(() => _showingWelcome = false);
+                  },
+                  onDecline: () => exit(0),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     } else if (_showingOnboarding) {
       rootHome = Scaffold(
-        body: Column(
-          children: [
-            if (Platform.isWindows) const _WindowCaption(),
-            Expanded(
-              child: PlanoraOnboardingFlow(
-                db: db,
-                onFinished: () => setState(() => _showingOnboarding = false),
+        body: SafeArea(
+          top: Platform.isAndroid || Platform.isIOS,
+          bottom: Platform.isAndroid || Platform.isIOS,
+          child: Column(
+            children: [
+              if (Platform.isWindows) const _WindowCaption(),
+              Expanded(
+                child: PlanoraOnboardingFlow(
+                  db: db,
+                  onFinished: () => setState(() => _showingOnboarding = false),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     } else {
@@ -765,11 +773,267 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildMobileHeader(bool fullBleedAssistant) {
+    final isPrimary = detail == null &&
+        !(selectedCourse != null && screen == Screen.courses) &&
+        (screen == Screen.home ||
+            screen == Screen.tasks ||
+            screen == Screen.courses ||
+            screen == Screen.assistant);
+    return Container(
+      color: fullBleedAssistant && dark
+          ? const Color(0xff070709)
+          : colors.surface,
+      child: SafeArea(
+        bottom: false,
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: line, width: 0.6)),
+          ),
+          child: Row(
+            children: [
+              if (detail != null)
+                glyphButton(
+                  Glyph.left,
+                  t('Back', '返回'),
+                  () => change(() {
+                    if (returnScreenBeforeTask != null) {
+                      screen = returnScreenBeforeTask!;
+                      returnScreenBeforeTask = null;
+                    }
+                    detail = null;
+                  }),
+                )
+              else if (selectedCourse != null && screen == Screen.courses)
+                glyphButton(
+                  Glyph.left,
+                  t('Back', '返回'),
+                  () => change(() => selectedCourse = null),
+                )
+              else if (!isPrimary)
+                glyphButton(
+                  Glyph.left,
+                  t('Back', '返回'),
+                  () => navigate(Screen.home),
+                ),
+              Expanded(
+                child: text(
+                  detail != null
+                      ? t('Task Details', '任务详情')
+                      : (selectedCourse != null && screen == Screen.courses
+                            ? string(selectedCourse!, 'displayName', title(screen))
+                            : title(screen)),
+                  size: 17,
+                  weight: FontWeight.w700,
+                  maxLines: 1,
+                ),
+              ),
+              if (screen == Screen.tasks && selected != null) ...[
+                glyphButton(
+                  Glyph.edit,
+                  t('Edit Task', '编辑任务'),
+                  () => edit(selected),
+                  size: 16,
+                ),
+                glyphButton(
+                  Glyph.pin,
+                  selected!['isPinned'] == true
+                      ? t('Unpin Task', '取消置顶')
+                      : t('Pin Task', '置顶任务'),
+                  () => save({
+                    ...selected!,
+                    'isPinned': selected!['isPinned'] != true,
+                  }, returnToList: detail == null),
+                  size: 16,
+                ),
+              ],
+              if (screen == Screen.courses && detail == null)
+                glyphButton(
+                  Glyph.refresh,
+                  t('Sync ManageBac', '同步 ManageBac'),
+                  syncSchool,
+                  size: 16,
+                ),
+              _bellButton(),
+              glyphButton(
+                Glyph.settings,
+                t('Settings', '设置'),
+                () => unawaited(_openSettingsModal()),
+                size: 17,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileTabBar() {
+    final activeColor = planoraDeepGreen(context);
+    final inactiveColor = colors.onSurfaceVariant;
+    final barBg = dark ? const Color(0xff18191d) : const Color(0xfffafafb);
+
+    Widget tabItem(Glyph icon, String label, Screen target) {
+      final isSelected = screen == target && detail == null;
+      final fg = isSelected ? activeColor : inactiveColor;
+      return Expanded(
+        child: InkWell(
+          onTap: () {
+            if (target == Screen.courses) {
+              change(() {
+                screen = Screen.courses;
+                detail = null;
+                selectedCourse = null;
+              });
+            } else {
+              navigate(target);
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Mark(icon, size: 20, color: fg),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: barBg,
+        border: Border(top: BorderSide(color: line, width: 0.6)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 60,
+          child: Row(
+            children: [
+              tabItem(Glyph.home, t('Home', '首页'), Screen.home),
+              tabItem(Glyph.tasks, t('Tasks', '任务'), Screen.tasks),
+              Expanded(
+                child: Center(
+                  child: Tooltip(
+                    message: t('New Task', '新建任务'),
+                    child: Material(
+                      color: activeColor,
+                      shape: const CircleBorder(),
+                      elevation: 2,
+                      child: InkWell(
+                        onTap: () => edit(),
+                        customBorder: const CircleBorder(),
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: Mark(
+                              Glyph.plus,
+                              size: 20,
+                              color: dark ? Colors.black : Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              tabItem(Glyph.courses, t('Courses', '课程'), Screen.courses),
+              tabItem(Glyph.sparkles, 'AI', Screen.assistant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < 720;
+    final width = MediaQuery.sizeOf(context).width;
+    final mobileShell = Platform.isAndroid || Platform.isIOS || width < 600;
+    final narrow = width < 720;
     final noSidebar = hidden && !narrow;
     final fullBleedAssistant = screen == Screen.assistant && detail == null;
+    if (mobileShell) {
+      return Scaffold(
+        backgroundColor: fullBleedAssistant && dark
+            ? const Color(0xff070709)
+            : colors.surface,
+        body: Stack(
+          children: [
+            Column(
+              children: [
+                _buildMobileHeader(fullBleedAssistant),
+                Expanded(
+                  child: KeyedSubtree(
+                    key: ValueKey((screen, detail != null)),
+                    child: content(),
+                  ),
+                ),
+              ],
+            ),
+            if (deletedUndoTasks != null && deletedUndoTasks!.isNotEmpty)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 14,
+                child: LiquidPane(
+                  capture: capture,
+                  radius: 14,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: text(
+                          t(
+                            'Deleted ${deletedUndoTasks!.length} task(s)',
+                            '已删除 ${deletedUndoTasks!.length} 项任务',
+                          ),
+                          size: 13.5,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          final restoreList = [
+                            for (final item in deletedUndoTasks!)
+                              {...item, 'deletedDate': null},
+                          ];
+                          await db.updateTasks(restoreList);
+                          await refreshReminders();
+                          change(() => deletedUndoTasks = null);
+                        },
+                        child: Text(t('Undo', '撤销')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        bottomNavigationBar: _buildMobileTabBar(),
+      );
+    }
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
@@ -2772,14 +3036,16 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
 
     return plate(
       column([
-        Row(
+        Wrap(
+          spacing: 14,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             text(
               t('Calendar Preview', '日历预览'),
               size: 16,
               weight: FontWeight.w700,
             ),
-            const SizedBox(width: 14),
             LiquidSegmentedControl<bool>(
               value: month,
               values: const [false, true],
@@ -5581,14 +5847,22 @@ class _TaskEditor extends State<TaskEditor> {
       'event': t('Event', '活动'),
       'custom': t('Custom', '自定义'),
     };
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final compact = viewportWidth < 600;
+    final dialogWidth = (viewportWidth - (compact ? 80 : 120))
+        .clamp(240.0, 555.0)
+        .toDouble();
     return AlertDialog(
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 24)
+          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       title: Text(
         string(widget.row, 'title').isEmpty
             ? t('New Task', '新建任务')
             : t('Edit Task', '编辑任务'),
       ),
       content: SizedBox(
-        width: 555,
+        width: dialogWidth,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

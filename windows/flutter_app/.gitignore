@@ -4,5 +4,9 @@ build/
 .idea/
 *.iml
 windows/flutter/ephemeral/
+android/.gradle/
+android/local.properties
+android/key.properties
+android/*.jks
 # Widget Preview related
 .widget_preview/

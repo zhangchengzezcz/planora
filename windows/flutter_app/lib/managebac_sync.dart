@@ -80,6 +80,7 @@ class _ManageBacConnectionFlowDialogState
   bool _handlingPage = false;
   bool _needsAnotherPageCheck = false;
   bool _usedBatchTasks = false;
+  bool _envReady = false;
   bool _closed = false;
 
   final List<RecordData> _courses = [];
@@ -117,8 +118,26 @@ class _ManageBacConnectionFlowDialogState
   }
 
   Future<void> _initEnvironment() async {
-    if (!Platform.isWindows ||
-        await WebViewEnvironment.getAvailableVersion() == null) {
+    if (!Platform.isWindows && !Platform.isAndroid) {
+      if (mounted) {
+        setState(() {
+          _phase = ManageBacSyncPhase.failed;
+          _errorText = _tr(
+            context,
+            'ManageBac sync requires Windows WebView2 or Android WebView.',
+            'ManageBac 同步仅支持 Windows WebView2 或 Android WebView。',
+          );
+        });
+      }
+      return;
+    }
+    if (Platform.isAndroid) {
+      if (mounted && !_closed) {
+        setState(() => _envReady = true);
+      }
+      return;
+    }
+    if (await WebViewEnvironment.getAvailableVersion() == null) {
       if (mounted) {
         setState(() {
           _phase = ManageBacSyncPhase.failed;
@@ -141,7 +160,10 @@ class _ManageBacConnectionFlowDialogState
       await env.dispose();
       return;
     }
-    setState(() => _env = env);
+    setState(() {
+      _env = env;
+      _envReady = true;
+    });
   }
 
   Uri get _initialUri {
@@ -889,7 +911,7 @@ class _ManageBacConnectionFlowDialogState
                 builder: (context, constraints) => Stack(
                   clipBehavior: Clip.hardEdge,
                   children: [
-                    if (_env != null)
+                    if (_envReady)
                       Positioned(
                         left: _showsWebView
                             ? 0
@@ -1446,6 +1468,7 @@ class _ManageBacInstructionReaderDialogState
   InAppWebViewController? _controller;
   Timer? _timeout;
   bool _needsLogin = false;
+  bool _envReady = false;
   bool _closed = false;
   bool _finished = false;
   bool _extracting = false;
@@ -1466,8 +1489,26 @@ class _ManageBacInstructionReaderDialogState
   }
 
   Future<void> _init() async {
-    if (!Platform.isWindows ||
-        await WebViewEnvironment.getAvailableVersion() == null) {
+    if (!Platform.isWindows && !Platform.isAndroid) {
+      if (mounted) {
+        setState(() {
+          _error = _tr(
+            context,
+            'Reading ManageBac task instructions requires Windows WebView2 or Android WebView.',
+            '读取任务原文仅支持 Windows WebView2 或 Android WebView。',
+          );
+        });
+      }
+      return;
+    }
+    if (Platform.isAndroid) {
+      if (mounted && !_closed) {
+        _armTimeout();
+        setState(() => _envReady = true);
+      }
+      return;
+    }
+    if (await WebViewEnvironment.getAvailableVersion() == null) {
       if (mounted) {
         setState(() {
           _error = _tr(
@@ -1490,7 +1531,10 @@ class _ManageBacInstructionReaderDialogState
       return;
     }
     _armTimeout();
-    setState(() => _env = env);
+    setState(() {
+      _env = env;
+      _envReady = true;
+    });
   }
 
   void _armTimeout() {
@@ -1616,15 +1660,17 @@ class _ManageBacInstructionReaderDialogState
               ),
             ),
             Expanded(
-              child: Stack(
-                children: [
-                  if (_env != null)
-                    Positioned(
-                      left: _needsLogin ? 0 : -5000,
-                      top: 0,
-                      width: _needsLogin ? 920 : 1024,
-                      height: _needsLogin ? 580 : 768,
-                      child: InAppWebView(
+              child: LayoutBuilder(
+                builder: (context, constraints) => Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    if (_envReady)
+                      Positioned(
+                        left: _needsLogin ? 0 : -(constraints.maxWidth + 5000),
+                        top: 0,
+                        width: _needsLogin ? constraints.maxWidth : 1024,
+                        height: _needsLogin ? constraints.maxHeight : 768,
+                        child: InAppWebView(
                         webViewEnvironment: _env,
                         initialUrlRequest: URLRequest(
                           url: WebUri(widget.targetUrl.toString()),
@@ -1714,6 +1760,7 @@ class _ManageBacInstructionReaderDialogState
                       ),
                     ),
                 ],
+                ),
               ),
             ),
           ],

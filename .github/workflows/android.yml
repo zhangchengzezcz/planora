@@ -1,0 +1,110 @@
+name: Build & Release Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'GitHub Release tag name'
+        required: true
+        default: 'android-v2.5.4'
+      release_title:
+        description: 'GitHub Release title'
+        required: true
+        default: 'Planora Android 2.5.4'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies, analyze, and test
+        working-directory: windows/flutter_app
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test --no-pub
+
+      - name: Ensure Android Gradle wrapper from Flutter SDK
+        working-directory: windows/flutter_app
+        run: |
+          flutter create --platforms=android --org com.zhangchengze --project-name planora /tmp/flutter_android_template
+          cp /tmp/flutter_android_template/android/gradlew android/gradlew
+          cp /tmp/flutter_android_template/android/gradlew.bat android/gradlew.bat
+          mkdir -p android/gradle/wrapper
+          cp /tmp/flutter_android_template/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
+          chmod +x android/gradlew
+
+      - name: Generate Android release signing key
+        working-directory: windows/flutter_app/android
+        run: |
+          keytool -genkeypair -v \
+            -keystore planora-release.jks \
+            -alias planora \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass planora254 \
+            -keypass planora254 \
+            -dname "CN=Planora, OU=Planora, O=Planora, L=Shanghai, ST=SH, C=CN"
+          cat > key.properties <<'EOF'
+          storePassword=planora254
+          keyPassword=planora254
+          keyAlias=planora
+          storeFile=planora-release.jks
+          EOF
+
+      - name: Build universal Android APK
+        working-directory: windows/flutter_app
+        run: |
+          flutter build apk --release --no-pub
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
+          ls -lh build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
+
+      - name: Write Android release notes
+        run: |
+          cat > /tmp/android-notes.md <<'EOF'
+          # Planora Android 2.5.4
+
+          ## 中文
+          - **首次发布通用 Android 安装包（`Planora-2.5.4-Android.apk`）**：支持 arm64 / armv7 / x86_64 架构手机与平板。
+          - **与 iOS 完全一致的 5 标签底部导航界面**：包含「首页」、「任务」、居中高亮绿色 `+`「新建任务」、「课程」与「Planora AI」，并支持手机端 ManageBac WebView 登录同步与本地持久化存储。
+
+          ## English
+          - **Universal Android APK (`Planora-2.5.4-Android.apk`)**: Built for `arm64-v8a`, `armeabi-v7a`, and `x86_64` Android phones and tablets.
+          - **iOS-Identical 5-Tab Mobile UI**: Matches the iOS bottom tab bar (**Home**, **Tasks**, centered `+` **New**, **Courses**, **AI**) with native Android local workspace storage and ManageBac WebView sync.
+          EOF
+
+      - name: Publish Android GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name || 'android-v2.5.4' }}
+          TITLE: ${{ inputs.release_title || 'Planora Android 2.5.4' }}
+        run: |
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" windows/flutter_app/build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "$TITLE" \
+              --notes-file /tmp/android-notes.md \
+              --latest=false \
+              windows/flutter_app/build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
+          fi

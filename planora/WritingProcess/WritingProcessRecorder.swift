@@ -78,6 +78,7 @@ final class WritingProcessController {
     @ObservationIgnored private var tickTimer: Timer?
     @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var distributedObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var appObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var pendingSaveWork: Task<Void, Never>?
     @ObservationIgnored private var globalInputMonitor: Any?
     @ObservationIgnored private var localInputMonitor: Any?
@@ -100,6 +101,8 @@ final class WritingProcessController {
         for observer in workspaceObservers { wsCenter.removeObserver(observer) }
         let distCenter = DistributedNotificationCenter.default()
         for observer in distributedObservers { distCenter.removeObserver(observer) }
+        let appCenter = NotificationCenter.default
+        for observer in appObservers { appCenter.removeObserver(observer) }
     }
 
     var activeProject: WritingProject? {
@@ -767,6 +770,20 @@ final class WritingProcessController {
                 Task { @MainActor [weak self] in
                     self?.isScreenLockedOrAsleep = false
                     self?.lastMousePoint = NSEvent.mouseLocation
+                }
+            }
+        )
+
+        let appCenter = NotificationCenter.default
+        appObservers.append(
+            appCenter.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let hadInput = self.hasInputPermission
+                    self.refreshPermission()
+                    if !hadInput && self.hasInputPermission && self.recordingState.isRecording {
+                        self.startInputMonitoring()
+                    }
                 }
             }
         )

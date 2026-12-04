@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart';
 
 typedef RecordData = Map<String, dynamic>;
 const sections = ['tasks', 'courses', 'units', 'topics', 'assessments'];
@@ -78,20 +79,38 @@ class Workspace {
     for (final section in sections) section: <RecordData>[],
   };
   static Future<Workspace> open({Directory? directory}) async {
-    final base = Platform.isWindows
-        ? Platform.environment['LOCALAPPDATA'] ??
-              Platform.environment['USERPROFILE']
-        : Platform.environment['HOME'];
-    if (directory == null && base == null) {
-      throw StateError('The home directory could not be located.');
+    Directory folder;
+    if (directory != null) {
+      folder = directory;
+    } else if (Platform.isAndroid) {
+      String? androidFiles;
+      try {
+        androidFiles = await const MethodChannel(
+          'planora/android',
+        ).invokeMethod<String>('getFilesDir');
+      } on MissingPluginException {
+        androidFiles = null;
+      } on PlatformException {
+        androidFiles = null;
+      }
+      final root = (androidFiles != null && androidFiles.trim().isNotEmpty)
+          ? androidFiles
+          : Directory.systemTemp.path;
+      folder = Directory('$root/PlanoraData');
+    } else {
+      final base = Platform.isWindows
+          ? Platform.environment['LOCALAPPDATA'] ??
+                Platform.environment['USERPROFILE']
+          : Platform.environment['HOME'];
+      if (base == null) {
+        throw StateError('The home directory could not be located.');
+      }
+      folder = Directory(
+        Platform.isWindows
+            ? '$base/Planora/Data'
+            : '$base/Library/Application Support/PlanoraFlutter',
+      );
     }
-    final folder =
-        directory ??
-        Directory(
-          Platform.isWindows
-              ? '$base/Planora/Data'
-              : '$base/Library/Application Support/PlanoraFlutter',
-        );
     Future<RecordData> read(String file, RecordData fallback) async {
       final f = File('${folder.path}/$file');
       if (await f.exists()) {
