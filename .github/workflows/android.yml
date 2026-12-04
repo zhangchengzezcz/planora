@@ -49,7 +49,15 @@ jobs:
           cp /tmp/flutter_android_template/android/gradlew.bat android/gradlew.bat
           mkdir -p android/gradle/wrapper
           cp /tmp/flutter_android_template/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
+          cp /tmp/flutter_android_template/android/gradle/wrapper/gradle-wrapper.properties android/gradle/wrapper/gradle-wrapper.properties
+          cp /tmp/flutter_android_template/android/settings.gradle.kts android/settings.gradle.kts
+          cp /tmp/flutter_android_template/android/gradle.properties android/gradle.properties
+          sed -i 's/-Xmx8G/-Xmx4G/g; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=2G/g' android/gradle.properties
+          grep -qxF 'android.enableJetifier=true' android/gradle.properties || echo 'android.enableJetifier=true' >> android/gradle.properties
           chmod +x android/gradlew
+          cat android/gradle/wrapper/gradle-wrapper.properties
+          cat android/settings.gradle.kts
+          cat android/gradle.properties
 
       - name: Generate Android release signing key
         working-directory: windows/flutter_app/android
