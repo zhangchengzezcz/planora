@@ -9,6 +9,31 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.3</title>
+            <pubDate>Fri, 04 Dec 2026 18:42:51 +0800</pubDate>
+            <sparkle:version>66</sparkle:version>
+            <sparkle:shortVersionString>2.5.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.3
+
+## 中文
+- **写作过程新增键鼠工作活动采集与 Storyboard 统计（macOS & Windows）**：
+  - 在「写作过程」后台录屏期间自动记录**键盘敲击次数（含每分钟速率）、鼠标点击次数、滚轮滚动次数与光标移动距离**，支持在项目顶部实时查看并持久保存；全程**仅采集匿名数量与距离统计，绝不记录输入文字或按键内容**。
+  - macOS 端遵循系统隐私规范：鼠标统计自动开启，并支持一键请求或跳转「输入监控（Input Monitoring）」授权以采集全桌面应用内的键盘敲击次数（若未授权将在界面与导出的 Storyboard 中如实说明）；Windows 端通过轻量级低延迟本地统计线程实时采集。
+  - 导出的 **A4 竖版 Storyboard（PDF / PNG）** 自动在第一页**录屏截图网格之前**用纯白底纯黑字完整写出这些「工作期间操作统计」，方便学校核查真实写作投入过程。
+  - 修复 macOS Storyboard 导出中长段文字跨行排版时的坐标系绘制问题，确保统计行与审计说明严格按顺序不重叠显示。
+
+## English
+- **Keyboard & Mouse Activity Telemetry in Writing Process & Storyboards (macOS & Windows)**:
+  - Automatically records **keystrokes (with keys/min rate), mouse clicks, scroll actions, and cursor travel distance** while Writing Process recording is active, displaying live totals in the project header and persisting them cleanly across sessions. **Privacy-first: strictly collects anonymous aggregate counts and pointer deltas — never logs characters or typed content.**
+  - On macOS, mouse tracking runs automatically and adds optional one-click **Input Monitoring** authorization for global keystroke counting across Word and browsers; on Windows, a lightweight native hook thread tracks keyboard & mouse counts with near-zero overhead.
+  - Exported **Portrait A4 Storyboards (PDF / PNG)** automatically print these **Activity Stats (While Recording)** cleanly right before the captured screenshot grid on Page 1.
+  - Fixed multi-line text coordinate flipping during macOS Storyboard rendering so activity statistics and selection audit lines never overlap.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.3/Planora-2.5.3-macOS.zip" length="22425433" type="application/octet-stream" sparkle:edSignature="nNgeyfLRLgOOTNY8tFg7Zm8ZY5k6RWI8cPQpaMga8l7vX4lOp51fcjzRRmQvmv8gCqKV1l4sQ7wtttxfiHW6Cg=="/>
+        </item>
+        <item>
             <title>2.5.2</title>
             <pubDate>Thu, 03 Dec 2026 23:17:50 +0800</pubDate>
             <sparkle:version>65</sparkle:version>
@@ -48,22 +73,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Polished Windows UI and ManageBac message sync: removed Quick Panel overlay and top icon pill backgrounds, aligned Task Detail with macOS (Teacher Instructions on top, full-bleed rounded card hover, double-confirmed completion auto-returning to the previous view), and added SPA hydration & fallback parsing for ManageBac notifications.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.1/Planora-2.5.1-macOS.zip" length="22372605" type="application/octet-stream" sparkle:edSignature="ZuOTuF4M1TfgwaEgwFjOJCoKujqabFD4VdbNxFK+ahM0iGWZ7ftuUTaASSI+DUFUWiwVv7LUG7Z6sOEzpmKRAA=="/>
-        </item>
-        <item>
-            <title>2.5.0</title>
-            <pubDate>Thu, 03 Dec 2026 18:32:52 +0800</pubDate>
-            <sparkle:version>63</sparkle:version>
-            <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.0
-
-- 新增 **写作过程（Writing Process）** 录屏取证功能：支持定时采集**完整桌面画面**（默认每 1 分钟 1 张，全屏覆盖 Word、浏览器资料、PDF 文献等），支持多项目分次累积、自由勾选筛选截图与备注、导出**小体积高清 H.265 (HEVC) 过程视频**（带时间戳与序号水印）以及 **多页 A4 PDF / PNG Storyboard**，满足 IB EE 等学术写作真实性核查需求。
-- 修复 macOS 浅色模式下 `Planora AI` 工作区黑底叠加黑字的对比度异常问题，恢复浅色模式清晰可读界面，并保留菜单栏独立 Siri 悬浮面板的深色玻璃风格。
-- Added **Writing Process** recorder across macOS and Windows: automatic full-screen desktop snapshots (every 1 minute by default), persistent multi-session projects, frame selection & milestone notes, compact legible **H.265 (HEVC)** timelapse export with timestamp watermarks, and multi-page A4 **PDF / PNG Storyboards** for EE & essay verification.
-- Fixed the macOS Light Mode contrast bug in the Planora AI workspace while keeping dark obsidian glass on the menu-bar popover and Dark Mode.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.0/Planora-2.5.0-macOS.zip" length="22365343" type="application/octet-stream" sparkle:edSignature="VkkSJQJA9lx9uNpK33+5QjebORqjsSv+8T66o10kkAWnFVlyMMkWa01x+7+2ZTmTCgt4TeJncw3bLDl2IqY7AQ=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -156,6 +165,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 2SZAO8YRYTDHzCezxZ9pPVwU7K6/pjcfUJB7+8XHUl3xKcn4Hv+eTnQ3HTgsJJeJ5Pao9rOKq+tc0yZMct49Cg==
-length: 16193
+edSignature: lQi+T5lN2NVryhDIweDPgZF7Oqq2mIldvdD9oUVc11s4afAdJwlTgQlrHnTSvyclu5WIOdHRxE4Lq/HcZ+c4Ag==
+length: 17246
 -->
