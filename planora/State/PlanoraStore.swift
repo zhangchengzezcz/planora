@@ -21,6 +21,7 @@ final class PlanoraStore {
     var pendingDeletionUndo: DeletedTaskUndo?
 
     @ObservationIgnored private let storage: PlanoraStorage
+    @ObservationIgnored private var appearanceObserver: NSObjectProtocol?
 
     convenience init() {
         self.init(storage: .live, loadSavedProfile: true)
@@ -28,6 +29,19 @@ final class PlanoraStore {
 
     init(storage: PlanoraStorage, loadSavedProfile: Bool) {
         self.storage = storage
+        self.appearanceObserver = NotificationCenter.default.addObserver(
+            forName: .planoraAppearanceDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let reloaded = PlanoraAppearanceStorage.load()
+                if self.appearanceSettings != reloaded {
+                    self.appearanceSettings = reloaded
+                }
+            }
+        }
 
         guard loadSavedProfile, let profile = storage.loadProfile() else {
             return
@@ -113,11 +127,13 @@ final class PlanoraStore {
     func updateAppearance(_ update: (inout PlanoraAppearanceSettings) -> Void) {
         update(&appearanceSettings)
         PlanoraAppearanceStorage.save(appearanceSettings)
+        NotificationCenter.default.post(name: .planoraAppearanceDidChange, object: nil)
     }
 
     func resetAppearance() {
         appearanceSettings = .default
         PlanoraAppearanceStorage.save(appearanceSettings)
+        NotificationCenter.default.post(name: .planoraAppearanceDidChange, object: nil)
     }
 
     func updateTaskDisplay(_ update: (inout PlanoraTaskDisplaySettings) -> Void) {

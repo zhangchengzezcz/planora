@@ -151,9 +151,12 @@ struct PlanoraSiriGlassBackdrop: NSViewRepresentable {
 /// Pure glossy obsidian surface for the main-window AI workspace without bottom white wash.
 struct PlanoraSiriWorkspaceBackground: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.planoraAppearance) private var appearance
 
     var body: some View {
-        if colorScheme == .dark {
+        if appearance.rainyGlass.isActiveToday {
+            Color.clear.ignoresSafeArea()
+        } else if colorScheme == .dark {
             ZStack {
                 LinearGradient(
                     colors: [

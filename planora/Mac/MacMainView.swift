@@ -52,6 +52,7 @@ struct MacMainView: View {
     }
 
     var body: some View {
+        let rainyActive = store.appearanceSettings.rainyGlass.isActiveToday
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MacSidebar(
                 store: store,
@@ -59,6 +60,7 @@ struct MacMainView: View {
                 selectedTaskID: $selectedTaskID,
                 searchText: $searchText
             )
+                .scrollContentBackground(rainyActive ? .hidden : .automatic)
                 .toolbar(removing: .sidebarToggle)
                 .toolbar { navigationControls }
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
@@ -67,10 +69,17 @@ struct MacMainView: View {
                 .navigationTitle((selection ?? .home).title)
         }
         .navigationSplitViewStyle(.balanced)
+        .background {
+            if rainyActive {
+                PlanoraRainyGlassBackdrop(intensity: store.appearanceSettings.rainyGlass.effectiveIntensity)
+            }
+        }
         .containerBackground(
-            selection == .intelligence && colorScheme == .dark
-                ? AnyShapeStyle(Color(red: 0.018, green: 0.020, blue: 0.028))
-                : AnyShapeStyle(.windowBackground),
+            rainyActive
+                ? AnyShapeStyle(.clear)
+                : (selection == .intelligence && colorScheme == .dark
+                    ? AnyShapeStyle(Color(red: 0.018, green: 0.020, blue: 0.028))
+                    : AnyShapeStyle(.windowBackground)),
             for: .window
         )
         .environment(\.macUnifiedTaskToolbar, true)
@@ -607,7 +616,7 @@ private struct MacAccountMenu: View {
         .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor))
+                .fill(.regularMaterial)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -633,7 +642,7 @@ private struct MacHelpMenu: View {
         .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor))
+                .fill(.regularMaterial)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -783,7 +792,7 @@ private struct MacProfileView: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(28)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(store.appearanceSettings.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
         .confirmationDialog(
             String(localized: "Change Profile Photo"),
             isPresented: $isChoosingAvatarSource,

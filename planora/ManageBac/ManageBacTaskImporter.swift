@@ -242,6 +242,18 @@ enum ManageBacTaskImporter {
 
             try modelContext.save()
             succeeded = true
+            let samples = snapshot.tasks.map { record in
+                PlanoraLowGradeDetector.GradeSample(
+                    id: record.remoteIdentifier,
+                    subject: record.subject.isEmpty ? record.title : record.subject,
+                    gradeText: record.remoteGradeText,
+                    scoreEarned: record.remoteScoreEarned,
+                    scorePossible: record.remoteScorePossible
+                )
+            }
+            if let lowGradeDetection = PlanoraLowGradeDetector.evaluateUpdate(records: samples) {
+                PlanoraRainyGlassController.applyLowGradeTrigger(lowGradeDetection)
+            }
             return ManageBacImportSummary(
                 courseCount: coursesByRemoteID.count,
                 unitCount: unitsByRemoteID.count,

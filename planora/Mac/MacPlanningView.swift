@@ -7,6 +7,7 @@ enum MacPlanningMode { case today, week }
 struct MacPlanningView: View {
     let store: PlanoraStore
     let mode: MacPlanningMode
+    @Environment(\.planoraAppearance) private var appearance
     @Query(sort: \PlanoraTask.createdDate, order: .reverse) private var tasks: [PlanoraTask]
 
     private var activeTasks: [PlanoraTask] { tasks.filter { !$0.isCompleted && !$0.isArchived && !$0.isDeleted } }
@@ -20,6 +21,7 @@ struct MacPlanningView: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
         .overlay {
             if visibleTaskCount == 0 {
                 ContentUnavailableView(
@@ -28,7 +30,7 @@ struct MacPlanningView: View {
                 )
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(appearance.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
     }
 
     @ViewBuilder private var todaySections: some View {

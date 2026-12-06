@@ -11,14 +11,14 @@
 [Setup]
 AppId=Planora.Flutter.Windows
 AppName=Planora
-AppVersion=2.5.5
+AppVersion=2.5.6
 AppPublisher=Planora
 DefaultDirName={localappdata}\Programs\Planora Flutter
 DefaultGroupName=Planora
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir={#OutputFolder}
-OutputBaseFilename=Planora-2.5.5-Windows-{#PackageArch}-Setup
+OutputBaseFilename=Planora-2.5.6-Windows-{#PackageArch}-Setup
 SetupIconFile=..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\planora.exe
 Compression=lzma2

@@ -6,11 +6,11 @@ on:
       tag_name:
         description: 'GitHub Release tag name'
         required: true
-        default: 'android-v2.5.5'
+        default: 'android-v2.5.6'
       release_title:
         description: 'GitHub Release title'
         required: true
-        default: 'Planora Android 2.5.5'
+        default: 'Planora Android 2.5.6'
 
 permissions:
   contents: write
@@ -88,32 +88,32 @@ jobs:
           test -s "$ANDROID_STORE_FILE"
           cd "$GITHUB_WORKSPACE/planora_android"
           flutter build apk --release --no-pub
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.5-Android.apk
-          ls -lh build/app/outputs/flutter-apk/Planora-2.5.5-Android.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.6-Android.apk
+          ls -lh build/app/outputs/flutter-apk/Planora-2.5.6-Android.apk
 
       - name: Write Android release notes
         run: |
           cat > /tmp/android-notes.md <<'EOF'
-          # Planora Android 2.5.5
+          # Planora Android 2.5.6
 
           ## 中文
-          - **修复移动端 UI 堆叠与裁剪问题**：任务列表在手机宽度自动转为清晰卡片排布，优化欢迎页、设置行与多语言按钮布局，消除底部遮挡与横溢。
-          - **与 iOS 完全一致的 5 标签底部导航界面**：包含「首页」、「任务」、居中高亮 `+`「新建任务」、「课程」与「Planora AI」。
-          - **可开关的液态玻璃视觉材质**：支持实时模糊与镜面高光着色器，可在「外观设置」中随时开启或关闭。
+          - **雨雾玻璃低分特别外观**：ManageBac 同步检测到科目新增 ≤4 分时当日自动开启严重起雾玻璃与雨滴特效（1–2 分为大雨，3–4 分为随机雨量），无低分用户也可在「设置 -> 外观」手动开关并调节小雨/中雨/大雨。
+          - **Planora AI 对话理解重构与 2026 模型**：优化上下文连续理解，同步最新外部模型清单。
+          - **完整 5 标签底部导航与可开关液态玻璃**。
 
           ## English
-          - **Mobile UI Stacking & Clipping Fixes**: Task lists adapt cleanly to mobile card rows on narrow screens; refined Welcome screen safe-area spacing and Settings row bounds to prevent overlaps.
-          - **iOS-Identical 5-Tab Mobile UI**: Matches the iOS bottom tab bar (**Home**, **Tasks**, centered `+` **New**, **Courses**, **AI**).
-          - **Toggleable Liquid Glass Material**: Features translucent backdrop blur and specular rim lighting shaders, toggleable anytime in Appearance settings.
+          - **Rainy Fog Glass Special Appearance**: Automatically activates a foggy window and animated raindrops for the day when ManageBac detects a new score ≤ 4 (1–2 forces heavy rain), with manual On/Off and intensity controls in Appearance settings.
+          - **Rewritten Planora AI Chat Intent & 2026 Models**: Stronger conversational understanding and refreshed model presets.
+          - **iOS-Aligned 5-Tab Navigation & Toggleable Liquid Glass**。
           EOF
 
       - name: Publish Android GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag_name || 'android-v2.5.5' }}
-          TITLE: ${{ inputs.release_title || 'Planora Android 2.5.5' }}
+          TAG: ${{ inputs.tag_name || 'android-v2.5.6' }}
+          TITLE: ${{ inputs.release_title || 'Planora Android 2.5.6' }}
         run: |
-          APK="$GITHUB_WORKSPACE/planora_android/build/app/outputs/flutter-apk/Planora-2.5.5-Android.apk"
+          APK="$GITHUB_WORKSPACE/planora_android/build/app/outputs/flutter-apk/Planora-2.5.6-Android.apk"
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --repo "${{ github.repository }}" --clobber
           else

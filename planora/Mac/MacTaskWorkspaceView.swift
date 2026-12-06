@@ -7,6 +7,7 @@ struct MacTaskWorkspaceView: View {
     let searchText: String
     @Binding var selection: PlanoraTask.ID?
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.planoraAppearance) private var appearance
     @Query(sort: \PlanoraTask.createdDate, order: .reverse) private var tasks: [PlanoraTask]
     @State private var source: MacTaskSource = .all
     @State private var status: MacTaskStatus = .active
@@ -186,7 +187,8 @@ struct MacTaskWorkspaceView: View {
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
+        .background(appearance.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
         .preference(key: MacActiveTaskPreference.self,
                     value: tableSelection.count == 1 ? tableSelection.first : nil)
         .taskCompletionConfirmation(task: $taskPendingCompletion)

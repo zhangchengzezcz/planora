@@ -94,7 +94,7 @@ private struct PlanoraRootView: View {
     @ViewBuilder
     private var rootBackground: some View {
 #if os(macOS)
-        if store.phase == .dashboard {
+        if store.phase == .dashboard && !effectiveAppearance.rainyGlass.isActiveToday {
             Color(nsColor: .windowBackgroundColor)
         } else {
             PlanoraBackground()

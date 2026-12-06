@@ -9,6 +9,37 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.6</title>
+            <pubDate>Sun, 06 Dec 2026 17:38:05 +0800</pubDate>
+            <sparkle:version>69</sparkle:version>
+            <sparkle:shortVersionString>2.5.6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.6
+
+## 中文
+- **新增「雨雾玻璃」低分当日特别外观（全端同步，菜单栏助手保持不变）**：
+  - 当 ManageBac 同步检测到任一科目新增 **4 分及以下**成绩时，当日自动启用严重起雾的雨雾玻璃外观与实时雨滴特效（**1–2 分为大雨**，3–4 分为随机雨量），次日恢复常规外观。
+  - 无低分用户也可在「设置 -> 外观」中随时手动开关雨雾玻璃，并自由切换「自动 / 小雨 / 中雨 / 大雨」。
+  - 白天浅色模式采用经过深度雾化与光学模糊处理的真实森林剪影，夜间深色模式采用经过模糊柔化的真实都市霓虹夜景（零 AI 生成背景纹理），同时保持界面文字、卡片与图标清晰可读。
+- **Planora AI 对话理解重构与 2026 模型更新**：
+  - 重构自然语言指令理解与前后文连续对话体验，解锁 MiniCPM5 128K / 32K 长上下文，更新并补齐 2026 年主流外部模型列表。
+- **macOS 菜单栏与体验打磨**：
+  - 缩小 macOS 菜单栏助手顶部「退出 Planora」按钮尺寸，使界面更轻巧精致；菜单栏浮窗保持专属深色液态玻璃观感。
+
+## English
+- **New "Rainy Fog Glass" Special Appearance (All Clients, Menubar Assistant Untouched)**:
+  - When ManageBac sync detects a new score **≤ 4**, Planora activates a heavily fogged glass backdrop with falling raindrops for that calendar day (**1–2** forces Heavy Rain; 3–4 picks random rain intensity).
+  - Available anytime in **Settings -> Appearance** even without low grades, with manual On/Off and Light/Moderate/Heavy rain controls.
+  - Light mode pairs optically blurred real misty conifer photography with bright frost cards, while Dark mode pairs blurred urban neon night bokeh with cool slate glass—keeping all text and icons crisp and legible.
+- **Rewritten Planora AI Chat Intent & 2026 Model Presets**:
+  - Rebuilt multi-turn natural language understanding, unlocked MiniCPM5 128K/32K context limits, and updated external model presets.
+- **Menu Bar Polish**:
+  - Compacted the "Quit Planora" control in the macOS menu bar popover while preserving its dedicated obsidian glass appearance.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.6/Planora-2.5.6-macOS.zip" length="23574551" type="application/octet-stream" sparkle:edSignature="tmSI0Fep5q+P9PnYBZ7qD3pMGOTb+Q9++CyroDTdmhQgYhSPCnSe3058xnwmUVGoJuC3KENcWE/7LYk++W2CDw=="/>
+        </item>
+        <item>
             <title>2.5.5</title>
             <pubDate>Sun, 06 Dec 2026 12:29:04 +0800</pubDate>
             <sparkle:version>68</sparkle:version>
@@ -61,31 +92,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   - Added universal Android support (`Planora-2.5.4-Android.apk`) matching the iOS 5-tab mobile layout (Home, Tasks, centered `+` Create, Courses, AI) with native local storage and ManageBac WebView sync.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.4/Planora-2.5.4-macOS.zip" length="22475405" type="application/octet-stream" sparkle:edSignature="2d84Eb1vSU0OkaMmvwMCfAIx96Mgi4Ohs6pyRC0jCkK1cXZSSX7iK0ID5NxqfGyie7EiWfELJ7DVoykCBATlCw=="/>
-        </item>
-        <item>
-            <title>2.5.3</title>
-            <pubDate>Fri, 04 Dec 2026 18:42:51 +0800</pubDate>
-            <sparkle:version>66</sparkle:version>
-            <sparkle:shortVersionString>2.5.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.3
-
-## 中文
-- **写作过程新增键鼠工作活动采集与 Storyboard 统计（macOS & Windows）**：
-  - 在「写作过程」后台录屏期间自动记录**键盘敲击次数（含每分钟速率）、鼠标点击次数、滚轮滚动次数与光标移动距离**，支持在项目顶部实时查看并持久保存；全程**仅采集匿名数量与距离统计，绝不记录输入文字或按键内容**。
-  - macOS 端遵循系统隐私规范：鼠标统计自动开启，并支持一键请求或跳转「输入监控（Input Monitoring）」授权以采集全桌面应用内的键盘敲击次数（若未授权将在界面与导出的 Storyboard 中如实说明）；Windows 端通过轻量级低延迟本地统计线程实时采集。
-  - 导出的 **A4 竖版 Storyboard（PDF / PNG）** 自动在第一页**录屏截图网格之前**用纯白底纯黑字完整写出这些「工作期间操作统计」，方便学校核查真实写作投入过程。
-  - 修复 macOS Storyboard 导出中长段文字跨行排版时的坐标系绘制问题，确保统计行与审计说明严格按顺序不重叠显示。
-
-## English
-- **Keyboard & Mouse Activity Telemetry in Writing Process & Storyboards (macOS & Windows)**:
-  - Automatically records **keystrokes (with keys/min rate), mouse clicks, scroll actions, and cursor travel distance** while Writing Process recording is active, displaying live totals in the project header and persisting them cleanly across sessions. **Privacy-first: strictly collects anonymous aggregate counts and pointer deltas — never logs characters or typed content.**
-  - On macOS, mouse tracking runs automatically and adds optional one-click **Input Monitoring** authorization for global keystroke counting across Word and browsers; on Windows, a lightweight native hook thread tracks keyboard & mouse counts with near-zero overhead.
-  - Exported **Portrait A4 Storyboards (PDF / PNG)** automatically print these **Activity Stats (While Recording)** cleanly right before the captured screenshot grid on Page 1.
-  - Fixed multi-line text coordinate flipping during macOS Storyboard rendering so activity statistics and selection audit lines never overlap.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.3/Planora-2.5.3-macOS.zip" length="22425433" type="application/octet-stream" sparkle:edSignature="nNgeyfLRLgOOTNY8tFg7Zm8ZY5k6RWI8cPQpaMga8l7vX4lOp51fcjzRRmQvmv8gCqKV1l4sQ7wtttxfiHW6Cg=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -178,6 +184,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: e72mroPJR8BFc0oSvH/fSFVHnJq6PnXqIPOc0fXczal0NMBK6NzcQL6vPwjCSB7CJvdQgjT7PmgNqbjSLFkkAQ==
-length: 17398
+edSignature: azmPw10q1TXCgCA2YzqjrMP4nCeTrZdobDqnYdlLy+SmHaBVDkL+PZ1M8m3kxz8g+R3ZvC7kfPDTTmUuIjQ4Dw==
+length: 17392
 -->

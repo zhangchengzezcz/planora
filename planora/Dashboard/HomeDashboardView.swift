@@ -35,7 +35,7 @@ struct HomeDashboardView: View {
         }
         .background {
 #if os(macOS)
-            if colorScheme == .light {
+            if colorScheme == .light && !store.appearanceSettings.rainyGlass.isActiveToday {
                 Color(white: 0.96).ignoresSafeArea()
             } else {
                 PlanoraBackground()

@@ -4,6 +4,7 @@ import SwiftUI
 #if os(macOS)
 struct MacCoursesWorkspaceView: View {
     let store: PlanoraStore
+    @Environment(\.planoraAppearance) private var appearance
     @Query(sort: \PlanoraCourse.displayName) private var courses: [PlanoraCourse]
     @Query(sort: \PlanoraUnit.title) private var units: [PlanoraUnit]
     @Query(sort: \PlanoraTask.createdDate, order: .reverse) private var tasks: [PlanoraTask]
@@ -47,7 +48,8 @@ struct MacCoursesWorkspaceView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
+        .background(appearance.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -84,6 +86,7 @@ private enum MacCoursesWorkspaceSection: String, CaseIterable, Identifiable {
 }
 
 struct MacMessagesWorkspaceView: View {
+    @Environment(\.planoraAppearance) private var appearance
     @Query(sort: \PlanoraMessage.publishedDate, order: .reverse) private var messages: [PlanoraMessage]
 
     var body: some View {
@@ -94,7 +97,7 @@ struct MacMessagesWorkspaceView: View {
                 .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(appearance.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
     }
 }
 

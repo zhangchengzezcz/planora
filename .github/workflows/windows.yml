@@ -1,0 +1,86 @@
+name: Build & Release Windows Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'GitHub Release tag name'
+        required: true
+        default: 'windows-v2.5.6'
+      release_title:
+        description: 'GitHub Release title'
+        required: true
+        default: 'Planora Windows 2.5.6'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Analyze, test, build & package Windows installer
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $env:RUNNER_TEMP "planora-win-release"
+          & windows/flutter_app/packaging/build-windows.ps1 -OutputDirectory $outDir
+          $exe = Join-Path $outDir "Planora-2.5.6-Windows-x64-Setup.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Missing expected Windows installer at $exe"
+          }
+          Get-Item $exe | Format-List Name, Length
+
+      - name: Write Windows release notes
+        shell: pwsh
+        run: |
+          $notes = @(
+            "# Planora Windows 2.5.6",
+            "",
+            "## 中文",
+            "- **雨雾玻璃低分特别外观（全端同步）**：ManageBac 同步检测到科目新增 **4 分及以下**成绩时，当日自动开启严重起雾玻璃与实时雨滴特效（**1–2 分为大雨**，3–4 分为随机雨量），无低分用户也可在「设置 -> 外观」中手动开启与调节小雨 / 中雨 / 大雨；白天浅色模式为高度雾化模糊的真实森林轮廓，夜间深色模式为模糊的都市霓虹光斑夜景，界面文字与图标清晰可读。",
+            "- **Planora AI 对话理解重构与 2026 模型更新**：重构自然语言意图识别与上下文关联对话，解锁 MiniCPM5 128K 长上下文并同步最新外部模型清单。",
+            "- **EE 写作过程增强（含前台应用与使用时长采集）**：包含此前已在 Windows 端实现但尚未构建发布的**前台应用与使用时长统计**、可开关液态玻璃视觉材质以及桌面任务检查器优化。",
+            "",
+            "## English",
+            "- **Rainy Fog Glass Appearance**: Automatically activates a heavily fogged glass backdrop with animated raindrops for the day when ManageBac sync detects a new score <= 4 (1-2 forces Heavy Rain; 3-4 picks random intensity), with manual On/Off and intensity controls in **Settings -> Appearance**. Uses blurred real misty pine forest photography in Light mode and blurred urban neon night bokeh in Dark mode.",
+            "- **Rewritten Planora AI Intent & 2026 Model Presets**: Improved conversational context handling, unlocked MiniCPM5 128K context support, and updated external model presets.",
+            "- **EE Writing Process App Usage Capture & Liquid Glass**: Includes foreground active-app duration tracking during Writing Process sessions, toggleable Liquid Glass surfaces, and Windows 11 Mica refinements."
+          )
+          $notes -join "`n" | Set-Content -Path "$env:RUNNER_TEMP\windows-notes.md" -Encoding UTF8
+
+      - name: Publish Windows GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name || 'windows-v2.5.6' }}
+          TITLE: ${{ inputs.release_title || 'Planora Windows 2.5.6' }}
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP "planora-win-release\Planora-2.5.6-Windows-x64-Setup.exe"
+          $notes = Join-Path $env:RUNNER_TEMP "windows-notes.md"
+          $exists = $false
+          try {
+            gh release view $TAG --repo "${{ github.repository }}" | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch { $exists = $false }
+          if ($exists) {
+            gh release upload $TAG $exe --repo "${{ github.repository }}" --clobber
+          } else {
+            gh release create $TAG $exe --repo "${{ github.repository }}" --title $TITLE --notes-file $notes
+          }

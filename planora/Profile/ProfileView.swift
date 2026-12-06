@@ -586,6 +586,34 @@ private struct AppearanceSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                AppearanceControlSection(title: Locale.current.language.languageCode?.identifier == "en" ? "Rainy Fog Glass" : "雨雾玻璃外观") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Picker(
+                            Locale.current.language.languageCode?.identifier == "en" ? "Mode" : "模式",
+                            selection: binding(\.rainyGlass.mode)
+                        ) {
+                            ForEach(PlanoraRainyGlassMode.allCases) { mode in
+                                Text(mode.shortTitle).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Picker(
+                            Locale.current.language.languageCode?.identifier == "en" ? "Rain Intensity" : "雨量大小",
+                            selection: binding(\.rainyGlass.intensityPreference)
+                        ) {
+                            ForEach(PlanoraRainIntensityPreference.allCases) { pref in
+                                Text(pref.title).tag(pref)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Text(store.appearanceSettings.rainyGlass.statusDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Button {
                     store.resetAppearance()
                 } label: {

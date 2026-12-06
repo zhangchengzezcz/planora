@@ -87,6 +87,24 @@ struct MacSettingsView: View {
                         }
                     }
 
+                    Section(IntelligenceSettingsView.title("Rainy Fog Glass", "雨雾玻璃外观")) {
+                        PlanoraSegmentedPicker(
+                            selection: appearanceBinding(\.rainyGlass.mode),
+                            values: PlanoraRainyGlassMode.allCases,
+                            title: IntelligenceSettingsView.title("Mode", "模式"),
+                            label: { $0.shortTitle }
+                        )
+                        PlanoraSegmentedPicker(
+                            selection: appearanceBinding(\.rainyGlass.intensityPreference),
+                            values: PlanoraRainIntensityPreference.allCases,
+                            title: IntelligenceSettingsView.title("Rain Intensity", "雨量大小"),
+                            label: { $0.title }
+                        )
+                        Text(store.appearanceSettings.rainyGlass.statusDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
                     Section {
                         Button(String(localized: "Reset Appearance"), systemImage: "arrow.counterclockwise") {
                             store.resetAppearance()
@@ -194,6 +212,14 @@ struct MacSettingsView: View {
         }
         .padding(.top, 8)
         .frame(minWidth: 620, minHeight: 480)
+        .environment(\.planoraAppearance, store.appearanceSettings)
+        .preferredColorScheme(store.appearanceSettings.displayMode.colorScheme)
+        .scrollContentBackground(store.appearanceSettings.rainyGlass.isActiveToday ? .hidden : .automatic)
+        .background {
+            if store.appearanceSettings.rainyGlass.isActiveToday {
+                PlanoraRainyGlassBackdrop(intensity: store.appearanceSettings.rainyGlass.effectiveIntensity)
+            }
+        }
         .sheet(item: $agreementDocument) { PlanoraPrivacyAgreementView(document: $0) }
         .fileExporter(
             isPresented: $isShowingBackupExporter,

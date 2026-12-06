@@ -9,6 +9,7 @@ import 'assistant.dart';
 import 'glass.dart';
 import 'glyphs.dart';
 import 'local_ai.dart';
+import 'rainy_glass.dart';
 import 'windows_updater.dart';
 import 'workspace.dart';
 
@@ -1465,6 +1466,74 @@ class MacSettingsBody extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
+            Builder(
+              builder: (context) {
+                final rainy = RainyGlassState.fromPreferences(db.preferences);
+                final intensityLabel = switch (rainy.effectiveIntensity) {
+                  RainIntensity.light => t('Light Rain', '小雨'),
+                  RainIntensity.moderate => t('Moderate Rain', '中雨'),
+                  RainIntensity.heavy => t('Heavy Rain', '大雨'),
+                };
+                final rainyFooter = switch (rainy.mode) {
+                  RainyGlassMode.off => t(
+                    'Rainy fog glass is turned off.',
+                    '已手动关闭雨雾玻璃外观。',
+                  ),
+                  RainyGlassMode.alwaysOn => t(
+                    'Manually enabled · $intensityLabel.',
+                    '已手动启用 · 当前雨量：$intensityLabel。',
+                  ),
+                  RainyGlassMode.auto => rainy.isActiveToday
+                      ? t(
+                          'Active today from low grade (${rainy.autoTriggeredSubject} ${rainy.autoTriggeredScore}) · $intensityLabel.',
+                          '今日因新增低分自动开启（${rainy.autoTriggeredSubject} ${rainy.autoTriggeredScore}）· 雨量：$intensityLabel。',
+                        )
+                      : t(
+                          'Standby: activates for the day when a new grade <= 4 is synced (1-2 forces heavy rain). Available manually anytime.',
+                          '待命中：检测到科目新增 ≤4 分时将在当日开启（1-2 分为大雨），无低分用户也可随时手动启用。',
+                        ),
+                };
+                return MacFormSection(
+                  title: t('Rainy Fog Glass', '雨雾玻璃外观'),
+                  footer: rainyFooter,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Center(
+                        child: LiquidSegmentedControl<String>(
+                          value: rainy.mode.wire,
+                          values: const ['auto', 'alwaysOn', 'off'],
+                          label: (v) => switch (v) {
+                            'alwaysOn' => t('On', '开启'),
+                            'off' => t('Off', '关闭'),
+                            _ => t('Auto', '自动'),
+                          },
+                          onChanged: (v) => updatePrefs({'rainyGlassMode': v}),
+                        ),
+                      ),
+                    ),
+                    MacFormRow(
+                      label: t('Rain Intensity', '雨量大小'),
+                      trailing: MacInlinePicker<String>(
+                        value: rainy.intensityPreference.wire,
+                        items: [
+                          ('auto', t('Auto / Random', '自动/随机'), colors.primary),
+                          ('light', t('Light', '小雨'), const Color(0xff5b9bd5)),
+                          ('moderate', t('Moderate', '中雨'), const Color(0xff2f6fed)),
+                          ('heavy', t('Heavy', '大雨'), const Color(0xff1e40af)),
+                        ],
+                        onChanged: (v) =>
+                            updatePrefs({'rainyIntensityPref': v}),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 16),
             MacFormSection(
               children: [
                 MacFormRow(
@@ -1476,6 +1545,8 @@ class MacSettingsBody extends StatelessWidget {
                     'theme': 'system',
                     'accent': 'ocean',
                     'liquidGlass': true,
+                    'rainyGlassMode': 'auto',
+                    'rainyIntensityPref': 'auto',
                   }),
                 ),
               ],

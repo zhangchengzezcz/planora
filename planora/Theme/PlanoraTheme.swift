@@ -14,11 +14,40 @@ struct PlanoraAppearanceSettings: Codable, Equatable {
     var displayMode: PlanoraDisplayMode = .system
     var backgroundStyle: PlanoraBackgroundStyle = .aurora
     var accent: PlanoraAccent = .blue
+    var rainyGlass: PlanoraRainyGlassState = .init()
 
     static let `default` = PlanoraAppearanceSettings()
 
+    enum CodingKeys: String, CodingKey {
+        case displayMode
+        case backgroundStyle
+        case accent
+        case rainyGlass
+    }
+
+    init(
+        displayMode: PlanoraDisplayMode = .system,
+        backgroundStyle: PlanoraBackgroundStyle = .aurora,
+        accent: PlanoraAccent = .blue,
+        rainyGlass: PlanoraRainyGlassState = .init()
+    ) {
+        self.displayMode = displayMode
+        self.backgroundStyle = backgroundStyle
+        self.accent = accent
+        self.rainyGlass = rainyGlass
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        displayMode = try container.decodeIfPresent(PlanoraDisplayMode.self, forKey: .displayMode) ?? .system
+        backgroundStyle = try container.decodeIfPresent(PlanoraBackgroundStyle.self, forKey: .backgroundStyle) ?? .aurora
+        accent = try container.decodeIfPresent(PlanoraAccent.self, forKey: .accent) ?? .blue
+        rainyGlass = try container.decodeIfPresent(PlanoraRainyGlassState.self, forKey: .rainyGlass) ?? .init()
+    }
+
     @MainActor var summary: String {
-        "\(displayMode.title) · \(backgroundStyle.title)"
+        let base = "\(displayMode.title) · \(backgroundStyle.title)"
+        return rainyGlass.isActiveToday ? "\(base) · 雨雾玻璃" : base
     }
 }
 

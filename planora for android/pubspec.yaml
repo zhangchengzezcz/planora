@@ -1,7 +1,7 @@
 name: planora_android
 description: Planora universal Android application (iOS-aligned 5-tab UI + Liquid Glass)
 publish_to: none
-version: 2.5.5+68
+version: 2.5.6+69
 
 environment:
   sdk: '>=3.9.0 <4.0.0'
@@ -16,5 +16,9 @@ flutter:
   uses-material-design: false
   assets:
     - assets/planora.png
+    - assets/rainy_forest_day.jpg
+    - assets/rainy_city_night.jpg
+    - assets/rainy_glass_texture.jpg
   shaders:
     - shaders/liquid_glass.frag
+    - shaders/rainy_window.frag

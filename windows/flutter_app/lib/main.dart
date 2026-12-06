@@ -13,6 +13,7 @@ import 'glyphs.dart';
 import 'local_ai.dart';
 import 'mac_settings.dart';
 import 'managebac.dart';
+import 'rainy_glass.dart';
 import 'managebac_sync.dart';
 import 'onboarding.dart';
 import 'planora_widgets.dart';
@@ -255,9 +256,20 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
   String t(String en, String zh) => tr(context, en, zh);
   ColorScheme get colors => Theme.of(context).colorScheme;
   bool get dark => Theme.of(context).brightness == Brightness.dark;
-  Color get panel => dark ? const Color(0xff2b2b2b) : const Color(0xfffdfdfd);
-  Color get line => dark ? const Color(0xff424244) : const Color(0xffdedee1);
-  Color get sidebar => dark ? const Color(0xff242526) : const Color(0xffefeff1);
+  RainyGlassState get rainyState =>
+      RainyGlassState.fromPreferences(db.preferences);
+  bool get rainyActive => rainyState.isActiveToday;
+  Color get panel => rainyActive
+      ? (dark ? const Color(0xcc1a222d) : const Color(0xdbf7faf9))
+      : (dark ? const Color(0xff2b2b2b) : const Color(0xfffdfdfd));
+  Color get line => rainyActive
+      ? (dark
+            ? Colors.white.withValues(alpha: 0.14)
+            : Colors.black.withValues(alpha: 0.10))
+      : (dark ? const Color(0xff424244) : const Color(0xffdedee1));
+  Color get sidebar => rainyActive
+      ? (dark ? const Color(0xb0151c26) : const Color(0xc2eef4f2))
+      : (dark ? const Color(0xff242526) : const Color(0xffefeff1));
   DateTime get today => dayOnly(DateTime.now());
   DateTime monday(DateTime date) => shiftDay(date, 1 - date.weekday);
   List<RecordData> get pending => db.sorted(
@@ -706,7 +718,9 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       height: 46,
       padding: EdgeInsets.only(left: 16, right: Platform.isWindows ? 0 : 16),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: rainyActive
+            ? (dark ? const Color(0x88131a24) : const Color(0xacf2f6f5))
+            : colors.surface,
         border: Border(bottom: BorderSide(color: line, width: 0.7)),
       ),
       child: Row(
@@ -788,9 +802,11 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
             screen == Screen.courses ||
             screen == Screen.assistant);
     return Container(
-      color: fullBleedAssistant && dark
-          ? const Color(0xff070709)
-          : colors.surface,
+      color: rainyActive
+          ? (dark ? const Color(0x99121922) : const Color(0xb8f3f7f6))
+          : (fullBleedAssistant && dark
+              ? const Color(0xff070709)
+              : colors.surface),
       child: SafeArea(
         bottom: false,
         child: Container(
@@ -1005,11 +1021,19 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     final fullBleedAssistant = screen == Screen.assistant && detail == null;
     if (mobileShell) {
       return Scaffold(
-        backgroundColor: fullBleedAssistant && dark
-            ? const Color(0xff070709)
-            : colors.surface,
+        backgroundColor: rainyActive
+            ? Colors.transparent
+            : (fullBleedAssistant && dark
+                ? const Color(0xff070709)
+                : colors.surface),
         body: Stack(
           children: [
+            if (rainyActive)
+              Positioned.fill(
+                child: RainyFogBackdrop(
+                  intensity: rainyState.effectiveIntensity,
+                ),
+              ),
             Column(
               children: [
                 _buildMobileHeader(fullBleedAssistant),
@@ -1092,8 +1116,15 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       child: Focus(
         autofocus: true,
         child: Scaffold(
+          backgroundColor: rainyActive ? Colors.transparent : null,
           body: Stack(
             children: [
+              if (rainyActive)
+                Positioned.fill(
+                  child: RainyFogBackdrop(
+                    intensity: rainyState.effectiveIntensity,
+                  ),
+                ),
               Row(
                 children: [
                   if (!noSidebar)
@@ -1108,9 +1139,11 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                       children: [
                         Positioned.fill(
                           child: Material(
-                            color: fullBleedAssistant && dark
-                                ? const Color(0xff070709)
-                                : colors.surface,
+                            color: rainyActive
+                                ? Colors.transparent
+                                : (fullBleedAssistant && dark
+                                    ? const Color(0xff070709)
+                                    : colors.surface),
                             child: Column(
                               children: [
                                 if (!fullBleedAssistant)

@@ -6,6 +6,7 @@ import 'package:planora/assistant.dart';
 import 'package:planora/glass.dart';
 import 'package:planora/local_ai.dart';
 import 'package:planora/mac_settings.dart';
+import 'package:planora/rainy_glass.dart';
 import 'package:planora/workspace.dart';
 
 void main() {
@@ -310,4 +311,52 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('LowGradeDetector triggers heavy rain on 1-2 and day-expires auto mode', () {
+    final safe = LowGradeDetector.evaluateUpdate(
+      tasks: [
+        {'remoteIdentifier': 'a1', 'subject': 'Math', 'remoteGradeText': '6/7', 'remoteScoreEarned': 6, 'remoteScorePossible': 7},
+        {'remoteIdentifier': 'a2', 'subject': 'Chem', 'remoteGradeText': '88%'},
+      ],
+      previousSignatures: const {},
+    );
+    expect(safe.detection, isNull);
+
+    final low4 = LowGradeDetector.evaluateUpdate(
+      tasks: [
+        {'remoteIdentifier': 'a1', 'subject': 'Math', 'remoteGradeText': '6/7', 'remoteScoreEarned': 6, 'remoteScorePossible': 7},
+        {'remoteIdentifier': 'a3', 'subject': 'English', 'remoteGradeText': '4/7', 'remoteScoreEarned': 4, 'remoteScorePossible': 7},
+      ],
+      previousSignatures: safe.nextSignatures,
+      randomPicker: () => RainIntensity.light,
+    );
+    expect(low4.detection, isNotNull);
+    expect(low4.detection!.intensity, RainIntensity.light);
+    expect(low4.detection!.subject, 'English');
+
+    final repeated = LowGradeDetector.evaluateUpdate(
+      tasks: [
+        {'remoteIdentifier': 'a3', 'subject': 'English', 'remoteGradeText': '4/7', 'remoteScoreEarned': 4, 'remoteScorePossible': 7},
+      ],
+      previousSignatures: low4.nextSignatures,
+    );
+    expect(repeated.detection, isNull);
+
+    final severe2 = LowGradeDetector.evaluateUpdate(
+      tasks: [
+        {'remoteIdentifier': 'a4', 'subject': 'Physics', 'remoteGradeText': '2/7', 'remoteScoreEarned': 2, 'remoteScorePossible': 7},
+      ],
+      previousSignatures: repeated.nextSignatures,
+      randomPicker: () => RainIntensity.light,
+    );
+    expect(severe2.detection!.intensity, RainIntensity.heavy);
+
+    final state = RainyGlassState.fromPreferences({
+      'rainyGlassMode': 'auto',
+      'rainyAutoDate': RainyGlassState.dayKey(DateTime(2026, 12, 6)),
+      'rainyAutoIntensity': 'heavy',
+    });
+    expect(state.isActiveOn(DateTime(2026, 12, 6)), isTrue);
+    expect(state.isActiveOn(DateTime(2026, 12, 7)), isFalse);
+  });
 }

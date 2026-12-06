@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 
+import 'rainy_glass.dart';
+
 typedef RecordData = Map<String, dynamic>;
 const sections = ['tasks', 'courses', 'units', 'topics', 'assessments'];
 const schoolSections = ['messages', 'schedule', 'attendance'];
@@ -377,6 +379,28 @@ class Workspace {
       return updated;
     });
 
+    final prevSignatures =
+        (preferences['rainyGradeSignatures'] as Map?)?.map(
+          (k, v) => MapEntry(k.toString(), v),
+        ) ??
+        const <String, dynamic>{};
+    final lowGradeEval = LowGradeDetector.evaluateUpdate(
+      tasks: [
+        for (final raw in tasks)
+          {
+            ...raw,
+            if (string(raw, 'subject').isEmpty &&
+                string(raw, 'courseIdentifier').isNotEmpty)
+              'subject': courseTitleById[string(raw, 'courseIdentifier')] ?? '',
+          },
+      ],
+      previousSignatures: prevSignatures,
+    );
+    final todayKey = RainyGlassState.dayKey();
+    final existingAutoDate = preferences['rainyAutoDate']?.toString() ?? '';
+    final existingAutoInt = preferences['rainyAutoIntensity']?.toString() ?? '';
+    final detection = lowGradeEval.detection;
+
     final nowStamp =
         '${DateTime.now().month}/${DateTime.now().day} ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}';
     await savePrefs({
@@ -387,6 +411,16 @@ class Workspace {
       'manageBacCourseCount': courses.length,
       'manageBacTaskCount': tasks.length,
       'manageBacSkippedItems': skippedItems,
+      'rainyGradeSignatures': lowGradeEval.nextSignatures,
+      if (detection != null) ...{
+        'rainyAutoDate': todayKey,
+        'rainyAutoSubject': detection.subject,
+        'rainyAutoScore': detection.scoreDisplay,
+        if (detection.intensity == RainIntensity.heavy ||
+            existingAutoDate != todayKey ||
+            existingAutoInt.isEmpty)
+          'rainyAutoIntensity': detection.intensity.wire,
+      },
     });
 
     return (imported: importedCount, updated: updatedCount);
