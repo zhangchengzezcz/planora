@@ -43,7 +43,7 @@ jobs:
             if (Test-Path $unofficial) {
               Copy-Item $unofficial $zhFile -Force
             } else {
-              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $zhFile
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" -OutFile $zhFile
             }
           }
 
