@@ -3,7 +3,7 @@ import "./glisse-site.css";
 
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, Glass, SegmentedControl, Toolbar } from "glisse";
+import { Button, Glass, SegmentedControl } from "glisse";
 import { copy, featureOrder } from "./content.mjs";
 import { detectPlatformKey } from "./device.mjs";
 import { evidence } from "./evidence.mjs";
@@ -112,36 +112,11 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
     : `${assets}${language === "en" ? "/features/" + page + "/" : "/en/features/" + page + "/"}`;
   const featureUrl = (slug: string) => `${assets}${language === "en" ? "/en/features/" : "/features/"}${slug}/`;
 
-  const navGroup = [
-    { label: t.overview, href: homeUrl, pressed: isOverview },
-    { label: t.explore, href: `${homeUrl}#features` },
-    { label: t.aiNav, href: featureUrl("ai"), pressed: page === "ai" },
-    { label: t.download, href: `${homeUrl}#download` },
-  ];
-
-  const desktopToolbarItems: any[] = [
-    <Glass key="brand" variant="clear" style={{ borderRadius: 999, padding: "4px 12px" }}>
-      <a className="gl-brand" href={homeUrl}>
-        <img src={asset("icon.png")} width={22} height={22} alt="" />
-        <span>Planora</span>
-      </a>
-    </Glass>,
-    navGroup,
-    "spacer",
-    <div key="actions" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <Button
-        size="sm"
-        icon={dark ? themeIcons.light : themeIcons.dark}
-        aria-label={language === "zh" ? "切换浅色/深色外观" : "Toggle light or dark appearance"}
-        onClick={() => setDark((prev) => !prev)}
-      />
-      <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
-        {t.langLink}
-      </Button>
-      <Button size="sm" variant="filled" onClick={() => go(`${homeUrl}#download`)}>
-        {t.download}
-      </Button>
-    </div>,
+  const navLinks = [
+    { label: t.overview, href: homeUrl, active: isOverview },
+    { label: t.explore, href: `${homeUrl}#features`, active: false },
+    { label: t.aiNav, href: featureUrl("ai"), active: page === "ai" },
+    { label: t.download, href: `${homeUrl}#download`, active: false },
   ];
 
   const platformInfo: Record<
@@ -197,9 +172,9 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
   const renderOverview = () => (
     <>
       <section className="gl-hero gl-shell" aria-labelledby="hero-title">
-        <Glass variant="clear" className="gl-hero-pill">
+        <p className="gl-eyebrow gl-hero-kicker">
           2.5.5 · macOS · Windows · Android · iOS · iPadOS
-        </Glass>
+        </p>
         <h1 id="hero-title" dangerouslySetInnerHTML={{ __html: t.heroTitle }} />
         <p className="gl-lead">{t.heroSub}</p>
         <div className="gl-actions">
@@ -641,40 +616,44 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
   return (
     <div className="gl-page" data-glisse-refraction="off">
       <header className="gl-header-dock">
-        <div className="gl-top-bar gl-desktop-only">
-          <Toolbar aria-label={t.nav} items={desktopToolbarItems} />
-        </div>
-        <div className="gl-top-bar gl-mobile-header">
-          <Toolbar
-            aria-label={t.nav}
-            items={[
-              <Glass key="m-brand" variant="clear" style={{ borderRadius: 999, padding: "4px 12px" }}>
-                <a className="gl-brand" href={homeUrl}>
-                  <img src={asset("icon.png")} width={20} height={20} alt="" />
-                  <span>Planora</span>
-                </a>
-              </Glass>,
-              "spacer",
-              <div key="m-actions" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Button
-                  size="sm"
-                  icon={dark ? themeIcons.light : themeIcons.dark}
-                  aria-label={language === "zh" ? "切换外观" : "Toggle theme"}
-                  onClick={() => setDark((prev) => !prev)}
-                />
-                <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
-                  {t.langLink}
-                </Button>
-                <Button size="sm" variant="filled" onClick={() => go(`${homeUrl}#download`)}>
-                  {t.download}
-                </Button>
-              </div>,
-            ]}
-          />
-          <div className="gl-mobile-nav-strip">
-            <Toolbar aria-label={t.explore} items={[navGroup]} />
+        <nav className="gl-nav" aria-label={t.nav}>
+          <a className="gl-brand" href={homeUrl}>
+            <img src={asset("icon.png")} width={22} height={22} alt="" />
+            <span>Planora</span>
+          </a>
+          <div className="gl-nav-links">
+            {navLinks.map((item) => (
+              <a
+                key={item.label}
+                href={item.href}
+                aria-current={item.active ? "page" : undefined}
+              >
+                {item.label}
+              </a>
+            ))}
           </div>
-        </div>
+          <div className="gl-nav-end">
+            <button
+              type="button"
+              className="gl-nav-btn gl-nav-icon"
+              aria-label={language === "zh" ? "切换浅色/深色外观" : "Toggle light or dark appearance"}
+              onClick={() => setDark((prev) => !prev)}
+            >
+              {dark ? themeIcons.light : themeIcons.dark}
+            </button>
+            <button
+              type="button"
+              className="gl-nav-btn"
+              data-lang-switch={otherLang}
+              onClick={() => go(otherUrl, otherLang)}
+            >
+              {t.langLink}
+            </button>
+            <a className="gl-nav-cta" href={`${homeUrl}#download`}>
+              {t.download}
+            </a>
+          </div>
+        </nav>
       </header>
       <main id="main">{isOverview ? renderOverview() : renderDetail(page)}</main>
       <footer className="gl-shell gl-footer">

@@ -101,59 +101,127 @@ img {
   top: 0;
   z-index: 30;
   width: 100%;
-  padding: 10px 0;
-  background: rgba(247, 248, 247, 0.82);
+  background: rgba(247, 248, 247, 0.84);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 1px solid var(--rule);
 }
 
 :root[data-theme="dark"] .gl-header-dock {
-  background: rgba(14, 17, 16, 0.82);
+  background: rgba(14, 17, 16, 0.84);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .gl-header-dock {
-    background: rgba(14, 17, 16, 0.82);
+    background: rgba(14, 17, 16, 0.84);
   }
 }
 
-.gl-top-bar {
+.gl-nav {
   width: min(var(--measure), calc(100% - 2 * var(--gutter)));
   margin-inline: auto;
-}
-
-.gl-mobile-header {
-  display: none;
-}
-
-.gl-mobile-nav-strip {
-  margin-top: 8px;
-  display: flex;
-  justify-content: safe center;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: 2px;
-}
-
-.gl-mobile-nav-strip::-webkit-scrollbar {
-  display: none;
+  min-height: 54px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
 }
 
 .gl-brand {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   gap: 8px;
   font-weight: 720;
-  font-size: 0.98rem;
+  font-size: 1.02rem;
   letter-spacing: -0.02em;
   text-decoration: none;
-  padding-inline: 4px;
   white-space: nowrap;
 }
 
 .gl-brand img {
   border-radius: 6px;
+}
+
+.gl-nav-links {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.4vw, 30px);
+  white-space: nowrap;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.gl-nav-links a {
+  text-decoration: none;
+  padding-block: 4px;
+  transition: color 0.15s ease;
+}
+
+.gl-nav-links a:hover,
+.gl-nav-links a[aria-current="page"] {
+  color: var(--ink);
+}
+
+.gl-nav-links a[aria-current="page"] {
+  font-weight: 640;
+}
+
+.gl-nav-end {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.gl-nav-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 580;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.gl-nav-btn:hover {
+  color: var(--ink);
+  background: rgba(18, 24, 20, 0.06);
+}
+
+:root[data-theme="dark"] .gl-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.gl-nav-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.gl-nav-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  background: var(--lg-fill);
+  color: #fff;
+  font-size: 0.86rem;
+  font-weight: 620;
+  padding: 6px 14px;
+  border-radius: 999px;
+  transition: opacity 0.15s ease;
+}
+
+.gl-nav-cta:hover {
+  opacity: 0.9;
 }
 
 .gl-eyebrow {
@@ -170,17 +238,9 @@ img {
   padding-bottom: clamp(32px, 4.8vw, 56px);
 }
 
-.gl-hero-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 999px;
-  padding: 6px 15px;
-  font-size: 0.8rem;
-  font-weight: 660;
-  letter-spacing: 0.03em;
-  color: var(--accent);
-  margin-bottom: 14px;
+.gl-hero-kicker {
+  margin-bottom: 12px;
+  letter-spacing: 0.05em;
 }
 
 .gl-hero h1 {
@@ -766,13 +826,29 @@ img {
 
 @media (max-width: 680px) {
   [id] {
-    scroll-margin-top: 112px;
+    scroll-margin-top: 102px;
   }
-  .gl-desktop-only {
-    display: none !important;
+  .gl-nav {
+    grid-template-columns: 1fr auto;
+    gap: 6px 10px;
+    padding-block: 8px 6px;
   }
-  .gl-mobile-header {
-    display: block;
+  .gl-nav-links {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: safe center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    gap: 20px;
+    font-size: 0.88rem;
+  }
+  .gl-nav-links::-webkit-scrollbar {
+    display: none;
+  }
+  .gl-nav-end {
+    grid-row: 1;
+    grid-column: 2;
   }
   .gl-section-head,
   .gl-topic-grid,

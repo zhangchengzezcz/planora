@@ -72,7 +72,8 @@ test('Liquid glass CSS, Apple comparison bars, Glisse runtime hooks, top-only na
   assert.ok(app.includes('data-glisse-backdrop'));
   assert.ok(app.includes('data-glisse-refraction="off"'));
   assert.ok(app.includes('variant="clear"') && app.includes('variant="regular"'));
-  assert.ok(app.includes('SegmentedControl') && app.includes('Toolbar'));
+  assert.ok(app.includes('SegmentedControl') && app.includes('gl-nav'));
+  assert.ok(!app.includes('gl-hero-pill') && !app.includes('Toolbar'));
   assert.ok(!app.includes('TabBar') && !app.includes('gl-mobile-tabbar') && !app.includes('gl-backdrop-canvas'));
   assert.ok(!app.includes('mac-ee-setup.mp4'));
   assert.ok(app.includes('detectPlatformKey'));
