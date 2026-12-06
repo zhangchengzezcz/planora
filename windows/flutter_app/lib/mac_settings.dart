@@ -366,66 +366,93 @@ class MacInlinePicker<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
-    final resolved = items.any((e) => e.$1 == value) ? value : items.first.$1;
+    final resolvedItem = items.where((e) => e.$1 == value).firstOrNull ?? items.first;
 
-    return Container(
-      height: 29,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: dark
-            ? Colors.white.withValues(alpha: .08)
-            : Colors.black.withValues(alpha: .045),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(
+    return PopupMenuButton<T>(
+      initialValue: resolvedItem.$1,
+      tooltip: resolvedItem.$2,
+      color: dark ? const Color(0xff2b2c30) : Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
           color: dark
-              ? Colors.white.withValues(alpha: .11)
-              : Colors.black.withValues(alpha: .09),
-          width: 0.7,
+              ? Colors.white.withValues(alpha: .12)
+              : Colors.black.withValues(alpha: .10),
         ),
       ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: resolved,
-          isDense: true,
-          icon: Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: Mark(Glyph.down, size: 12, color: colors.onSurfaceVariant),
-          ),
-          style: TextStyle(fontSize: 13, color: colors.onSurface),
-          dropdownColor: dark ? const Color(0xff2b2c30) : Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
-          items: [
-            for (final item in items)
-              DropdownMenuItem<T>(
-                value: item.$1,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (item.$3 != null) ...[
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: item.$3,
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                    ],
-                    Flexible(
-                      child: Text(
-                        item.$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, color: colors.onSurface),
-                      ),
+      onSelected: onChanged,
+      itemBuilder: (_) => [
+        for (final item in items)
+          PopupMenuItem<T>(
+            value: item.$1,
+            height: 36,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (item.$3 != null) ...[
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: item.$3,
                     ),
-                  ],
+                  ),
+                  const SizedBox(width: 7),
+                ],
+                Flexible(
+                  child: Text(
+                    item.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: colors.onSurface),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: 29,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: dark
+              ? Colors.white.withValues(alpha: .08)
+              : Colors.black.withValues(alpha: .045),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(
+            color: dark
+                ? Colors.white.withValues(alpha: .11)
+                : Colors.black.withValues(alpha: .09),
+            width: 0.7,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (resolvedItem.$3 != null) ...[
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: resolvedItem.$3,
                 ),
               ),
+              const SizedBox(width: 7),
+            ],
+            Flexible(
+              child: Text(
+                resolvedItem.$2,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: colors.onSurface),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Mark(Glyph.down, size: 12, color: colors.onSurfaceVariant),
           ],
         ),
       ),
