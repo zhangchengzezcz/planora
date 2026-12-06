@@ -183,7 +183,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
     <>
       <section className="gl-hero gl-shell" aria-labelledby="hero-title">
         <p className="gl-eyebrow gl-hero-kicker">
-          2.5.6 · macOS · Windows · Android · iOS · iPadOS
+          2.5.7 · macOS · Windows · Android · iOS · iPadOS
         </p>
         <h1 id="hero-title" dangerouslySetInnerHTML={{ __html: t.heroTitle }} />
         <p className="gl-lead">{t.heroSub}</p>

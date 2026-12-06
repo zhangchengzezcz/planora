@@ -26,13 +26,13 @@ test('Apple-style overview homepage links cleanly to all 5 feature detail pages 
       assert.ok(html.includes('data-lang-switch="' + (lang === 'en' ? 'zh' : 'en') + '"'));
       // Overview keeps deep modal/detail walls off the landing page.
       assert.ok(!html.includes('id="topic-dialog"'));
-      // Overview displays all 5 platforms, 2.5.6 What's New updates, and Rainy Fog Glass showcase.
+      // Overview displays all 5 platforms, 2.5.7 What's New updates, and Rainy Fog Glass showcase.
       for (const platform of ['macOS', 'Windows', 'Android', 'iOS', 'iPadOS']) {
         assert.ok(html.includes(platform), `missing platform ${platform}`);
       }
       assert.ok(html.includes('id="whats-new"'));
       assert.ok(html.includes('whats-new-list'));
-      assert.ok(html.includes('2.5.6'));
+      assert.ok(html.includes('2.5.7'));
       assert.ok(html.includes('rainy-day.webp'));
     }
   }
