@@ -22,6 +22,7 @@ test('Apple-style overview homepage links cleanly to all 5 feature detail pages 
         assert.ok(html.includes('data-topic="' + id + '"'));
         assert.ok(html.includes('href="' + prefix + '/features/' + id + '/"'));
       }
+      assert.ok(html.includes('data-lang-switch="' + (lang === 'en' ? 'zh' : 'en') + '"'));
       // Overview keeps deep modal/detail walls off the landing page.
       assert.ok(!html.includes('id="topic-dialog"'));
       // Overview displays all 5 platforms and 2.5.5 What's New updates.

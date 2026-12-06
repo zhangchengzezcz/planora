@@ -620,11 +620,44 @@ export function PlanoraDemo() {
             ...defaultSettings,
             ...(JSON.parse(savedSettings) as Partial<DemoSettings>),
           });
-        setLocale(
-          demoLocales.includes(savedLocale as DemoLocale)
-            ? (savedLocale as DemoLocale)
-            : browserLocale(window.navigator.language),
+        const params = new URLSearchParams(window.location.search);
+        const queryLang = params.get("lang");
+        const queryLocale: DemoLocale | null =
+          queryLang === "en"
+            ? "en"
+            : queryLang === "ja"
+              ? "ja"
+              : queryLang === "zh" || queryLang === "zh-Hans"
+                ? "zh-Hans"
+                : null;
+        const cookieMatch = /(?:^|;\s*)planora_lang=(zh|en)(?:;|$)/.exec(
+          document.cookie,
         );
+        const siteLang =
+          cookieMatch?.[1] ?? window.localStorage.getItem("planora_lang");
+        const navTag = (
+          window.navigator.languages?.[0] ||
+          window.navigator.language ||
+          ""
+        ).toLowerCase();
+        const detectedLocale: DemoLocale =
+          navTag.startsWith("zh")
+            ? "zh-Hans"
+            : navTag.startsWith("ja")
+              ? "ja"
+              : navTag
+                ? "en"
+                : browserLocale(window.navigator.language);
+        const resolvedLocale: DemoLocale =
+          queryLocale ??
+          (demoLocales.includes(savedLocale as DemoLocale)
+            ? (savedLocale as DemoLocale)
+            : siteLang === "en"
+              ? "en"
+              : siteLang === "zh"
+                ? "zh-Hans"
+                : detectedLocale);
+        setLocale(resolvedLocale);
         if (savedCurriculum === "ib" || savedCurriculum === "igcse") {
           setCurriculum(savedCurriculum);
         }
@@ -690,7 +723,14 @@ export function PlanoraDemo() {
   }, [settings, hydrated]);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(STORAGE_LOCALE, locale);
+    if (hydrated) {
+      window.localStorage.setItem(STORAGE_LOCALE, locale);
+      if (locale === "zh-Hans" || locale === "en") {
+        const siteLang = locale === "en" ? "en" : "zh";
+        window.localStorage.setItem("planora_lang", siteLang);
+        document.cookie = `planora_lang=${siteLang}; path=/; max-age=31536000; SameSite=Lax`;
+      }
+    }
   }, [hydrated, locale]);
 
   useEffect(() => {

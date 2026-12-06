@@ -36,7 +36,7 @@ function headerBar(t, language, paths, activePage = 'overview') {
   return `<header class="mast glass-nav"><nav class="shell nav" aria-label="${t.nav}">
 <a class="wordmark" href="${homeUrl}"><img src="${asset('icon.png')}" width="25" height="25" alt="">Planora</a>
 <div class="sections"><a href="${homeUrl}">${t.overview}</a><a href="${homeUrl}#features">${t.explore}</a><a href="${aiUrl}">${t.aiNav}</a><a href="${homeUrl}#download">${t.download}</a></div>
-<div class="nav-end"><a class="glass-pill ghost" href="${otherUrl}" lang="${language === 'en' ? 'zh-Hans' : 'en'}">${t.langLink}</a><a class="glass-pill primary" href="${homeUrl}#download">${t.download}</a></div></nav></header>`;
+<div class="nav-end"><a class="glass-pill ghost" data-lang-switch="${language === 'en' ? 'zh' : 'en'}" href="${otherUrl}" lang="${language === 'en' ? 'zh-Hans' : 'en'}">${t.langLink}</a><a class="glass-pill primary" href="${homeUrl}#download">${t.download}</a></div></nav></header>`;
 }
 
 function whatsNewSection(t) {
@@ -151,8 +151,8 @@ ${downloadSection(t, releases, paths, asset)}`;
     altZh: site + '/',
     altEn: site + '/en/',
     ogImage: site + '/media/home-light.webp',
-    cssHref: paths.assets + '/site.css?v=20261206-1',
-    jsHref: paths.assets + '/site.js?v=20261206-1',
+    cssHref: paths.assets + '/site.css?v=20261206-2',
+    jsHref: paths.assets + '/site.js?v=20261206-2',
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, 'overview'),
     body,
@@ -227,8 +227,8 @@ ${downloadSection(t, releases, paths, asset)}`;
     altZh: site + '/features/' + slug + '/',
     altEn: site + '/en/features/' + slug + '/',
     ogImage: site + '/media/' + (f.poster || f.image || 'home-light.webp'),
-    cssHref: paths.assets + '/site.css?v=20261206-1',
-    jsHref: paths.assets + '/site.js?v=20261206-1',
+    cssHref: paths.assets + '/site.css?v=20261206-2',
+    jsHref: paths.assets + '/site.js?v=20261206-2',
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, slug),
     body,
