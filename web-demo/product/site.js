@@ -43,6 +43,18 @@
     }
   }
 
+  for (const chart of document.querySelectorAll('#capability, #training')) {
+    const rows = [...chart.querySelectorAll('.plot-caption > div')];
+    if (!rows.length) continue;
+    const parts = rows.map(row => row.querySelector('dd')?.textContent.trim().split('/').map(Number) ?? []);
+    const counts = chart.id === 'capability';
+    const ceiling = counts ? parts[0][1] : Math.max(0.8, ...parts.map(p => p[0]));
+    if (!(ceiling > 0) || !parts.every(p => p.length === (counts ? 2 : 1) &&
+        Number.isFinite(p[0]) && p[0] >= 0 && p[0] <= ceiling && (!counts || p[1] === ceiling))) continue;
+    rows.forEach((row, i) => row.style.setProperty('--extent', (100 * parts[i][0] / ceiling) + '%'));
+    chart.classList.add('bar-comparison');
+  }
+
   const plots = [...document.querySelectorAll('[data-plot]')];
   const buttons = [...document.querySelectorAll('[data-chart]')];
   const canAnimate = 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -56,16 +68,19 @@
   if (plots.length && buttons.length) {
     document.documentElement.classList.add('charts-ready');
     if (canAnimate) document.documentElement.classList.add('can-animate');
-    const select = (id) => {
+    const select = (id, animateSwitch = false) => {
       for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.chart === id));
       for (const plot of plots) {
         plot.hidden = plot.id !== id;
-        if (!plot.hidden && !plot.classList.contains('drawn')) observer?.observe(plot);
+        if (!plot.hidden && !plot.classList.contains('drawn')) {
+          if (animateSwitch && canAnimate) requestAnimationFrame(() => plot.classList.add('drawn'));
+          else observer?.observe(plot);
+        }
       }
     };
     for (const button of buttons) {
       button.setAttribute('aria-controls', button.dataset.chart);
-      button.addEventListener('click', () => select(button.dataset.chart));
+      button.addEventListener('click', () => select(button.dataset.chart, true));
     }
     select(buttons[0].dataset.chart);
   }

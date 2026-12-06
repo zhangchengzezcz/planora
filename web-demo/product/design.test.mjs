@@ -30,17 +30,20 @@ test('Apple-style overview homepage links cleanly to all 5 feature detail pages 
         assert.ok(html.includes(platform), `missing platform ${platform}`);
       }
       assert.ok(html.includes('id="whats-new"'));
+      assert.ok(html.includes('whats-new-list'));
       assert.ok(html.includes('2.5.5'));
     }
   }
 });
 
-test('Feature detail pages render rich sections, model evidence on ai, and video on writing-process', () => {
+test('Feature detail pages render rich sections, model evidence on ai, and video on writing-process without repeated download grids', () => {
   for (const lang of ['zh', 'en']) {
     const assets = '/planora/product';
     for (const slug of featureSlugs) {
       const page = renderFeaturePage(lang, slug, releases, { site: 'https://example.test' + assets, assets, demo: '/planora/' });
       assert.ok(page.includes('href="' + assets + (lang === 'en' ? '/en/' : '/') + '#features"'));
+      assert.ok(!page.includes('id="download"'), `feature page ${slug} should not repeat download section`);
+      assert.ok(!page.includes('class="platforms"'), `feature page ${slug} should not repeat platform cards`);
       if (slug === 'ai') {
         for (const value of evidence.validation.values) assert.ok(page.includes(value.toFixed(4)));
         assert.ok(page.includes('4/12') && page.includes('12/12'));
@@ -53,10 +56,16 @@ test('Feature detail pages render rich sections, model evidence on ai, and video
   }
 });
 
-test('Liquid glass CSS and reduced-motion rules are preserved', async () => {
+test('Liquid glass CSS, Apple comparison bars, and reduced-motion rules are preserved', async () => {
   const css = await readFile(new URL('./site.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('./site.js', import.meta.url), 'utf8');
   assert.match(css, /body\{margin:0;background:#fff/);
   assert.match(css, /backdrop-filter:saturate\(185%\) blur\(24px\)/);
+  assert.match(css, /#model \.bar-comparison \.plot\{display:none\}/);
+  assert.match(css, /#5997f9/);
+  assert.match(css, /@keyframes compare-fill/);
   assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
   assert.match(css, /@keyframes draw\{from\{clip-path:inset\(0 100% 0 0\)\}to\{clip-path:inset\(0 0 0 0\)\}\}/);
+  assert.ok(js.includes('bar-comparison'));
+  assert.ok(js.includes('--extent'));
 });

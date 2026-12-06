@@ -45,9 +45,9 @@ function whatsNewSection(t) {
     <div><p class="eyebrow">${t.whatsNewEyebrow}</p><h2 id="whats-new-title">${t.whatsNewTitle}</h2></div>
     <p>${t.whatsNewSub}</p>
   </div>
-  <div class="whats-new-grid">
-    ${t.whatsNewPlatforms.map(([name, summary]) => `<article class="glass-card whats-new-card"><span class="card-index">${name}</span><h3>${name}</h3><p>${summary}</p></article>`).join('')}
-  </div>
+  <dl class="glass-card whats-new-list">
+    ${t.whatsNewPlatforms.map(([name, summary]) => `<div class="whats-new-row"><dt>${name}</dt><dd>${summary}</dd></div>`).join('')}
+  </dl>
 </section>`;
 }
 
@@ -151,8 +151,8 @@ ${downloadSection(t, releases, paths, asset)}`;
     altZh: site + '/',
     altEn: site + '/en/',
     ogImage: site + '/media/home-light.webp',
-    cssHref: paths.assets + '/site.css?v=20261206-2',
-    jsHref: paths.assets + '/site.js?v=20261206-2',
+    cssHref: paths.assets + '/site.css?v=20261206-3',
+    jsHref: paths.assets + '/site.js?v=20261206-3',
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, 'overview'),
     body,
@@ -216,8 +216,7 @@ export function renderFeaturePage(language, slug, releases, paths) {
     <a class="learn-link" href="${nextUrl}">${t.nextFeature}: ${nextFeature.name} ${chev}</a>
   </div>
 </section>
-${modelChartsBlock}
-${downloadSection(t, releases, paths, asset)}`;
+${modelChartsBlock}`;
 
   return pageShell({
     t,
@@ -227,8 +226,8 @@ ${downloadSection(t, releases, paths, asset)}`;
     altZh: site + '/features/' + slug + '/',
     altEn: site + '/en/features/' + slug + '/',
     ogImage: site + '/media/' + (f.poster || f.image || 'home-light.webp'),
-    cssHref: paths.assets + '/site.css?v=20261206-2',
-    jsHref: paths.assets + '/site.js?v=20261206-2',
+    cssHref: paths.assets + '/site.css?v=20261206-3',
+    jsHref: paths.assets + '/site.js?v=20261206-3',
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, slug),
     body,
