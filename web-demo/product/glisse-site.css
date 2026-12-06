@@ -6,7 +6,7 @@
   --ink: #121814;
   --muted: rgba(18, 24, 20, 0.72);
   --accent: #1b654a;
-  --rule: rgba(18, 24, 20, 0.11);
+  --rule: rgba(18, 24, 20, 0.09);
   --track-bg: rgba(18, 24, 20, 0.08);
   --measure: 1160px;
   --gutter: clamp(16px, 4.6vw, 64px);
@@ -17,7 +17,7 @@
   --ink: #f3f7f4;
   --muted: rgba(243, 247, 244, 0.72);
   --accent: #5eead4;
-  --rule: rgba(255, 255, 255, 0.14);
+  --rule: rgba(255, 255, 255, 0.13);
   --track-bg: rgba(255, 255, 255, 0.12);
   --lg-fill: #2aa37a;
   --lg-on: #2aa37a;
@@ -29,7 +29,7 @@
     --ink: #f3f7f4;
     --muted: rgba(243, 247, 244, 0.72);
     --accent: #5eead4;
-    --rule: rgba(255, 255, 255, 0.14);
+    --rule: rgba(255, 255, 255, 0.13);
     --track-bg: rgba(255, 255, 255, 0.12);
     --lg-fill: #2aa37a;
     --lg-on: #2aa37a;
@@ -43,7 +43,27 @@
 body {
   margin: 0;
   color: var(--ink);
-  background: transparent;
+  background-color: #f7f8f7;
+  background-image:
+    radial-gradient(60% 42% at 15% 0%, rgba(214, 236, 226, 0.34), transparent 72%),
+    radial-gradient(52% 38% at 88% 8%, rgba(242, 220, 204, 0.30), transparent 72%);
+  background-attachment: fixed;
+}
+
+:root[data-theme="dark"] body {
+  background-color: #0e1110;
+  background-image:
+    radial-gradient(60% 42% at 15% 0%, rgba(31, 104, 78, 0.14), transparent 72%),
+    radial-gradient(52% 38% at 88% 8%, rgba(168, 122, 96, 0.08), transparent 72%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body {
+    background-color: #0e1110;
+    background-image:
+      radial-gradient(60% 42% at 15% 0%, rgba(31, 104, 78, 0.14), transparent 72%),
+      radial-gradient(52% 38% at 88% 8%, rgba(168, 122, 96, 0.08), transparent 72%);
+  }
 }
 
 h1, h2, h3, p, figure, dl, dd {
@@ -54,27 +74,17 @@ a {
   color: inherit;
 }
 
-img, video {
+img {
   max-width: 100%;
   height: auto;
   display: block;
 }
 
-.gl-backdrop-canvas {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 0;
-  pointer-events: none;
-}
-
 .gl-page {
   position: relative;
-  z-index: 1;
   color: var(--ink);
   min-height: 100vh;
-  padding-bottom: 44px;
+  padding-bottom: 48px;
 }
 
 .gl-shell {
@@ -84,10 +94,27 @@ img, video {
 
 .gl-top-bar {
   position: sticky;
-  top: 14px;
+  top: 12px;
   z-index: 30;
   width: min(var(--measure), calc(100% - 2 * var(--gutter)));
-  margin: 14px auto 0;
+  margin: 12px auto 0;
+}
+
+.gl-mobile-header {
+  display: none;
+}
+
+.gl-mobile-nav-strip {
+  margin-top: 8px;
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.gl-mobile-nav-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .gl-brand {
@@ -98,7 +125,7 @@ img, video {
   font-size: 0.98rem;
   letter-spacing: -0.02em;
   text-decoration: none;
-  padding-inline: 6px;
+  padding-inline: 4px;
   white-space: nowrap;
 }
 
@@ -116,8 +143,21 @@ img, video {
 
 .gl-hero {
   text-align: center;
-  padding-top: clamp(44px, 6vw, 84px);
-  padding-bottom: clamp(32px, 5vw, 60px);
+  padding-top: clamp(38px, 5.5vw, 76px);
+  padding-bottom: clamp(32px, 4.8vw, 56px);
+}
+
+.gl-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  padding: 6px 15px;
+  font-size: 0.8rem;
+  font-weight: 660;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+  margin-bottom: 14px;
 }
 
 .gl-hero h1 {
@@ -125,7 +165,6 @@ img, video {
   line-height: 1.06;
   letter-spacing: -0.05em;
   font-weight: 760;
-  margin-top: 0.34em;
   text-wrap: balance;
 }
 
@@ -148,23 +187,22 @@ img, video {
   justify-content: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 1.65rem;
+  margin-top: 1.6rem;
 }
 
 .gl-media-figure {
   width: min(100%, 1020px);
-  margin: clamp(28px, 4.6vw, 56px) auto 0;
+  margin: clamp(28px, 4.6vw, 54px) auto 0;
 }
 
 .gl-media-stage {
   position: relative;
   border-radius: clamp(18px, 2.2vw, 28px);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(10, 22, 16, 0.2);
+  box-shadow: 0 22px 58px rgba(10, 22, 16, 0.14);
 }
 
-.gl-media-stage img,
-.gl-media-stage video {
+.gl-media-stage img {
   width: 100%;
   display: block;
   object-fit: cover;
@@ -182,17 +220,17 @@ img, video {
   border-radius: 999px;
   padding: 7px 14px;
   font-size: 0.82rem;
-  font-weight: 650;
+  font-weight: 660;
   pointer-events: none;
 }
 
 .gl-section {
-  padding-block: clamp(44px, 6.2vw, 84px);
+  padding-block: clamp(42px, 5.8vw, 80px);
 }
 
 .gl-spotlight-intro {
   text-align: center;
-  padding-block: clamp(28px, 4vw, 56px);
+  padding-block: clamp(26px, 3.8vw, 52px);
 }
 
 .gl-spotlight-intro h2,
@@ -274,7 +312,7 @@ img, video {
 .gl-topic-card {
   border-radius: 26px;
   padding: clamp(18px, 2.4vw, 28px);
-  min-height: 230px;
+  min-height: 228px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -330,7 +368,6 @@ img, video {
   font-weight: 640;
 }
 
-/* Compact 2.5.5 What's New single glass list */
 .gl-whats-new-card {
   border-radius: 28px;
   padding: 6px clamp(18px, 3vw, 30px);
@@ -360,7 +397,6 @@ img, video {
   line-height: 1.56;
 }
 
-/* 5-Platform Download Section (Homepage only) */
 .gl-install-head {
   max-width: 640px;
   margin-bottom: 26px;
@@ -423,7 +459,6 @@ img, video {
   text-decoration: underline;
 }
 
-/* Feature Detail Pages */
 .gl-detail-hero {
   text-align: center;
   padding-top: clamp(28px, 4.4vw, 56px);
@@ -462,7 +497,6 @@ img, video {
   line-height: 1.62;
 }
 
-/* Apple Keynote-style AI horizontal comparison bars inside Glisse card */
 .gl-chart-card {
   max-width: 920px;
   margin-inline: auto;
@@ -593,11 +627,6 @@ img, video {
   font-size: 0.92rem;
 }
 
-.gl-mobile-tabbar,
-.gl-mobile-only {
-  display: none;
-}
-
 @media (min-width: 920px) {
   :lang(zh-Hans) .hero-break {
     display: none;
@@ -621,13 +650,10 @@ img, video {
 }
 
 @media (max-width: 680px) {
-  .gl-page {
-    padding-bottom: 108px;
-  }
   .gl-desktop-only {
     display: none !important;
   }
-  .gl-mobile-only {
+  .gl-mobile-header {
     display: block;
   }
   .gl-section-head,
@@ -644,20 +670,6 @@ img, video {
     grid-template-columns: 1fr;
     gap: 4px;
     padding-block: 12px;
-  }
-  .gl-mobile-tabbar {
-    display: flex;
-    justify-content: center;
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: 14px;
-    z-index: 40;
-    pointer-events: none;
-  }
-  .gl-mobile-tabbar > * {
-    pointer-events: auto;
-    max-width: 440px;
   }
 }
 

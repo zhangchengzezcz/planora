@@ -132,8 +132,7 @@ export const copy = {
         hook: '全屏定时采集、用户确认的应用使用时长统计与 A4 竖版审计报告。',
         title: '清晰记录，每一步真实写作过程。',
         intro: '专为 IB Extended Essay（EE）与课程论文打造的全屏录屏、过程筛选、H.265 延时视频与 A4 故事板导出工具。',
-        video: 'mac-ee-setup.mp4',
-        poster: 'mac-ee.webp',
+        image: 'mac-ee.webp',
         alt: 'macOS 版 EE 写作过程录屏与项目管理展示',
         sections: [
           ['确认授权的应用使用时长统计', '开启 EE 录屏前会主动弹窗请求确认：同意后在录屏期间记录前台活跃应用名称与停留时长（例如 Word、Safari 停留分钟数及占比），绝不读取窗口具体文本。'],
@@ -290,8 +289,7 @@ export const copy = {
         hook: 'Timed screen capture, opt-in foreground app usage & duration stats, and portrait A4 audit exports.',
         title: 'Keep a verifiable record of how your essay evolved.',
         intro: 'Built for IB Extended Essays and major papers—combining interval snapshots, frame curation, H.265 timelapse video, and portrait A4 Storyboard reports.',
-        video: 'mac-ee-setup.mp4',
-        poster: 'mac-ee.webp',
+        image: 'mac-ee.webp',
         alt: 'EE Writing Process setup and recording demo on Planora for Mac',
         sections: [
           ['Opt-In App Usage & Active Time Breakdown', 'When starting EE capture, Planora asks for explicit consent before tracking foreground app names and durations (e.g., Word vs. browser time & share)—never reading document contents.'],

@@ -1,9 +1,9 @@
 import "glisse/styles.css";
 import "./glisse-site.css";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, Glass, SegmentedControl, TabBar, Toolbar } from "glisse";
+import { Button, Glass, SegmentedControl, Toolbar } from "glisse";
 import { copy, featureOrder } from "./content.mjs";
 import { evidence } from "./evidence.mjs";
 
@@ -38,34 +38,13 @@ const iconPaths: Record<string, string> = {
   platforms: "M3 5h13v10H3zM7 19h5M18 9h3v10h-3z",
 };
 
-const navIcons = {
-  overview: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" />
-    </svg>
-  ),
-  ai: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 3c0 5-4 9-9 9 5 0 9 4 9 9 0-5 4-9 9-9-5 0-9-4-9-9Z" />
-    </svg>
-  ),
-  writing: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="14" rx="3" />
-      <path d="m10 9 5 3-5 3z" />
-    </svg>
-  ),
-  download: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />
-    </svg>
-  ),
-  themeDark: (
+const themeIcons = {
+  dark: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z" />
     </svg>
   ),
-  themeLight: (
+  light: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="4" />
       <path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
@@ -83,77 +62,6 @@ function persistLang(lang: Language) {
 function go(url: string, langSwitch?: Language) {
   if (langSwitch) persistLang(langSwitch);
   window.location.href = url;
-}
-
-function AmbientBackdrop({ dark }: { dark: boolean }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const draw = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(320, window.innerWidth);
-      const h = Math.max(480, window.innerHeight);
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      // Rich macOS Tahoe / iOS 26 multi-tone aurora base so Glisse glass visibly bends & splits light.
-      const base = ctx.createLinearGradient(0, 0, w, h);
-      if (dark) {
-        base.addColorStop(0, "#081412");
-        base.addColorStop(0.45, "#0d1f26");
-        base.addColorStop(1, "#121528");
-      } else {
-        base.addColorStop(0, "#edf6f1");
-        base.addColorStop(0.5, "#eef4fb");
-        base.addColorStop(1, "#f7f2fb");
-      }
-      ctx.fillStyle = base;
-      ctx.fillRect(0, 0, w, h);
-
-      const blobs = dark
-        ? [
-            { x: w * 0.16, y: h * 0.14, r: Math.max(w, h) * 0.44, c0: "rgba(32, 168, 122, 0.44)", c1: "rgba(32, 168, 122, 0)" },
-            { x: w * 0.84, y: h * 0.2, r: Math.max(w, h) * 0.42, c0: "rgba(56, 139, 253, 0.36)", c1: "rgba(56, 139, 253, 0)" },
-            { x: w * 0.46, y: h * 0.62, r: Math.max(w, h) * 0.48, c0: "rgba(138, 108, 245, 0.28)", c1: "rgba(138, 108, 245, 0)" },
-            { x: w * 0.82, y: h * 0.88, r: Math.max(w, h) * 0.38, c0: "rgba(45, 212, 191, 0.24)", c1: "rgba(45, 212, 191, 0)" },
-          ]
-        : [
-            { x: w * 0.14, y: h * 0.12, r: Math.max(w, h) * 0.46, c0: "rgba(128, 218, 180, 0.42)", c1: "rgba(128, 218, 180, 0)" },
-            { x: w * 0.86, y: h * 0.18, r: Math.max(w, h) * 0.44, c0: "rgba(130, 188, 255, 0.38)", c1: "rgba(130, 188, 255, 0)" },
-            { x: w * 0.48, y: h * 0.58, r: Math.max(w, h) * 0.5, c0: "rgba(210, 186, 255, 0.3)", c1: "rgba(210, 186, 255, 0)" },
-            { x: w * 0.84, y: h * 0.88, r: Math.max(w, h) * 0.4, c0: "rgba(162, 232, 200, 0.36)", c1: "rgba(162, 232, 200, 0)" },
-          ];
-
-      for (const b of blobs) {
-        const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
-        g.addColorStop(0, b.c0);
-        g.addColorStop(1, b.c1);
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
-      }
-
-      // Subtle architectural grid lines to accentuate lens edge refraction behind sticky Toolbars/TabBars.
-      ctx.strokeStyle = dark ? "rgba(255,255,255,0.035)" : "rgba(18, 46, 34, 0.035)";
-      ctx.lineWidth = 1;
-      for (let y = 72; y < h; y += 72) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w, y);
-        ctx.stroke();
-      }
-    };
-
-    draw();
-    window.addEventListener("resize", draw, { passive: true });
-    return () => window.removeEventListener("resize", draw);
-  }, [dark]);
-
-  return <canvas ref={canvasRef} data-glisse-backdrop="" className="gl-backdrop-canvas" aria-hidden="true" />;
 }
 
 function PlanoraProductApp({ data }: { data: BootstrapData }) {
@@ -187,58 +95,44 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
     : `${assets}${language === "en" ? "/features/" + page + "/" : "/en/features/" + page + "/"}`;
   const featureUrl = (slug: string) => `${assets}${language === "en" ? "/en/features/" : "/features/"}${slug}/`;
 
-  const toolbarItems: any[] = [
-    <Glass key="brand" style={{ borderRadius: 999, padding: "4px 12px" }}>
+  const navGroup = [
+    { label: t.overview, href: homeUrl, pressed: isOverview },
+    { label: t.explore, href: `${homeUrl}#features` },
+    { label: t.aiNav, href: featureUrl("ai"), pressed: page === "ai" },
+    { label: t.download, href: `${homeUrl}#download` },
+  ];
+
+  const desktopToolbarItems: any[] = [
+    <Glass key="brand" variant="clear" style={{ borderRadius: 999, padding: "4px 12px" }}>
       <a className="gl-brand" href={homeUrl}>
         <img src={asset("icon.png")} width={22} height={22} alt="" />
         <span>Planora</span>
       </a>
     </Glass>,
-    [
-      { label: t.overview, href: homeUrl, pressed: isOverview },
-      { label: t.explore, href: `${homeUrl}#features` },
-      { label: t.aiNav, href: featureUrl("ai"), pressed: page === "ai" },
-      { label: t.download, href: `${homeUrl}#download` },
-    ].map((item) => ({ ...item })),
+    navGroup,
     "spacer",
     <div key="actions" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
       <Button
         size="sm"
-        icon={dark ? navIcons.themeLight : navIcons.themeDark}
+        icon={dark ? themeIcons.light : themeIcons.dark}
         aria-label={language === "zh" ? "切换浅色/深色外观" : "Toggle light or dark appearance"}
         onClick={() => setDark((prev) => !prev)}
       />
-      <Button
-        size="sm"
-        data-lang-switch={otherLang}
-        onClick={() => go(otherUrl, otherLang)}
-      >
+      <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
         {t.langLink}
       </Button>
-      <Button
-        size="sm"
-        variant="filled"
-        onClick={() => go(`${homeUrl}#download`)}
-      >
+      <Button size="sm" variant="filled" onClick={() => go(`${homeUrl}#download`)}>
         {t.download}
       </Button>
     </div>,
   ];
 
-  const mobileTabValue =
-    page === "ai" ? "ai" : page === "writing-process" ? "writing" : "overview";
-
-  const tabBarItems = [
-    { value: "overview", label: t.overview, icon: navIcons.overview, href: homeUrl },
-    { value: "ai", label: "AI", icon: navIcons.ai, href: featureUrl("ai") },
-    { value: "writing", label: language === "zh" ? "写作" : "Writing", icon: navIcons.writing, href: featureUrl("writing-process") },
-    { value: "download", label: t.download, icon: navIcons.download, href: `${homeUrl}#download` },
-  ];
-
   const renderOverview = () => (
     <>
       <section className="gl-hero gl-shell" aria-labelledby="hero-title">
-        <p className="gl-eyebrow">{t.heroEyebrow}</p>
+        <Glass variant="clear" className="gl-hero-pill">
+          2.5.5 · macOS · Windows · Android · iOS · iPadOS
+        </Glass>
         <h1 id="hero-title" dangerouslySetInnerHTML={{ __html: t.heroTitle }} />
         <p className="gl-lead">{t.heroSub}</p>
         <div className="gl-actions">
@@ -250,7 +144,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
           </Button>
         </div>
         <figure className="gl-media-figure">
-          <div className="gl-media-stage">
+          <div className="gl-media-stage" data-glisse-refraction="on">
             <img
               data-glisse-backdrop=""
               src={asset("home-light.webp")}
@@ -282,7 +176,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
               <Button onClick={() => go(featureUrl("ai"))}>{t.aiSpotLink} ›</Button>
             </div>
             <div className="gl-showcase-visual">
-              <div className="gl-media-stage">
+              <div className="gl-media-stage" data-glisse-refraction="on">
                 <img
                   data-glisse-backdrop=""
                   src={asset("assistant-light.webp")}
@@ -310,7 +204,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
               </Button>
             </div>
             <div className="gl-showcase-visual">
-              <div className="gl-media-stage">
+              <div className="gl-media-stage" data-glisse-refraction="on">
                 <img
                   data-glisse-backdrop=""
                   src={asset("mac-ee.webp")}
@@ -497,30 +391,16 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
           <p className="gl-eyebrow">{f.eyebrow}</p>
           <h1 id="detail-title">{f.title}</h1>
           <p className="gl-lead">{f.intro}</p>
-          {(f.video || f.image) && (
+          {f.image && (
             <figure className="gl-media-figure">
-              <div className="gl-media-stage">
-                {f.video ? (
-                  <video
-                    data-glisse-backdrop=""
-                    controls
-                    playsInline
-                    preload="metadata"
-                    width={1280}
-                    height={859}
-                    poster={asset(f.poster)}
-                    src={asset(f.video)}
-                    aria-label={f.alt}
-                  />
-                ) : (
-                  <img
-                    data-glisse-backdrop=""
-                    src={asset(f.image)}
-                    width={1120}
-                    height={747}
-                    alt={f.alt}
-                  />
-                )}
+              <div className="gl-media-stage" data-glisse-refraction="on">
+                <img
+                  data-glisse-backdrop=""
+                  src={asset(f.image)}
+                  width={1120}
+                  height={747}
+                  alt={f.alt}
+                />
                 <Glass variant="clear" className="gl-clear-badge">
                   {f.name}
                 </Glass>
@@ -564,15 +444,17 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
             <Glass variant="regular" className="gl-chart-card">
               <div className="gl-chart-header">
                 <p className="gl-chip">{evidence.model}</p>
-                <SegmentedControl
-                  aria-label={t.tabLabel}
-                  value={chartTab}
-                  onValueChange={setChartTab}
-                  items={[
-                    { value: "capability", label: t.compare },
-                    { value: "training", label: t.training },
-                  ]}
-                />
+                <div data-glisse-refraction="on">
+                  <SegmentedControl
+                    aria-label={t.tabLabel}
+                    value={chartTab}
+                    onValueChange={setChartTab}
+                    items={[
+                      { value: "capability", label: t.compare },
+                      { value: "training", label: t.training },
+                    ]}
+                  />
+                </div>
               </div>
               <div className="gl-graph-intro">
                 <h3>{chartTab === "capability" ? t.compareHeading : t.trainingHeading}</h3>
@@ -618,68 +500,49 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
   };
 
   return (
-    <>
-      <AmbientBackdrop dark={dark} />
-      <div className="gl-page">
-        <div className="gl-top-bar gl-desktop-only">
-          <Toolbar aria-label={t.nav} items={toolbarItems} />
-        </div>
-        <div className="gl-top-bar gl-mobile-only">
-          <Toolbar
-            aria-label={t.nav}
-            items={[
-              <Glass key="m-brand" style={{ borderRadius: 999, padding: "4px 12px" }}>
-                <a className="gl-brand" href={homeUrl}>
-                  <img src={asset("icon.png")} width={20} height={20} alt="" />
-                  <span>Planora</span>
-                </a>
-              </Glass>,
-              "spacer",
-              <div key="m-actions" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Button
-                  size="sm"
-                  icon={dark ? navIcons.themeLight : navIcons.themeDark}
-                  aria-label={language === "zh" ? "切换外观" : "Toggle theme"}
-                  onClick={() => setDark((prev) => !prev)}
-                />
-                <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
-                  {t.langLink}
-                </Button>
-              </div>,
-            ]}
-          />
-        </div>
-        <main id="main">{isOverview ? renderOverview() : renderDetail(page)}</main>
-        <footer className="gl-shell gl-footer">
-          <strong>Planora</strong>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
-              {t.langLink}
-            </Button>
-            <Button
-              size="sm"
-              icon={dark ? navIcons.themeLight : navIcons.themeDark}
-              aria-label={language === "zh" ? "切换外观" : "Toggle theme"}
-              onClick={() => setDark((prev) => !prev)}
-            />
-            <a className="gl-inline-link" href="https://github.com/zhangchengzezcz/planora">
-              {t.source} ↗
-            </a>
-          </div>
-        </footer>
-        <div className="gl-mobile-tabbar">
-          <TabBar
-            aria-label={t.nav}
-            value={mobileTabValue}
-            onValueChange={(next) => {
-              const target = tabBarItems.find((i) => i.value === next);
-              if (target) go(target.href);
-            }}
-            items={tabBarItems}
-          />
+    <div className="gl-page" data-glisse-refraction="off">
+      <div className="gl-top-bar gl-desktop-only">
+        <Toolbar aria-label={t.nav} items={desktopToolbarItems} />
+      </div>
+      <div className="gl-top-bar gl-mobile-header">
+        <Toolbar
+          aria-label={t.nav}
+          items={[
+            <Glass key="m-brand" variant="clear" style={{ borderRadius: 999, padding: "4px 12px" }}>
+              <a className="gl-brand" href={homeUrl}>
+                <img src={asset("icon.png")} width={20} height={20} alt="" />
+                <span>Planora</span>
+              </a>
+            </Glass>,
+            "spacer",
+            <div key="m-actions" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Button
+                size="sm"
+                icon={dark ? themeIcons.light : themeIcons.dark}
+                aria-label={language === "zh" ? "切换外观" : "Toggle theme"}
+                onClick={() => setDark((prev) => !prev)}
+              />
+              <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
+                {t.langLink}
+              </Button>
+              <Button size="sm" variant="filled" onClick={() => go(`${homeUrl}#download`)}>
+                {t.download}
+              </Button>
+            </div>,
+          ]}
+        />
+        <div className="gl-mobile-nav-strip">
+          <Toolbar aria-label={t.explore} items={[navGroup]} />
         </div>
       </div>
-    </>
+      <main id="main">{isOverview ? renderOverview() : renderDetail(page)}</main>
+      <footer className="gl-shell gl-footer">
+        <strong>Planora</strong>
+        <a className="gl-inline-link" href="https://github.com/zhangchengzezcz/planora">
+          {t.source} ↗
+        </a>
+      </footer>
+    </div>
   );
 }
 

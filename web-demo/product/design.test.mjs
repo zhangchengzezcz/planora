@@ -36,7 +36,7 @@ test('Apple-style overview homepage links cleanly to all 5 feature detail pages 
   }
 });
 
-test('Feature detail pages render rich sections, model evidence on ai, and video on writing-process without repeated download grids', () => {
+test('Feature detail pages render rich sections, model evidence on ai, and clean mac-ee image on writing-process without repeated download grids or video', () => {
   for (const lang of ['zh', 'en']) {
     const assets = '/planora/product';
     for (const slug of featureSlugs) {
@@ -50,23 +50,31 @@ test('Feature detail pages render rich sections, model evidence on ai, and video
         assert.ok(page.includes('0.33'));
       }
       if (slug === 'writing-process') {
-        assert.ok(page.includes('mac-ee-setup.mp4'));
+        assert.ok(page.includes('mac-ee.webp'));
+        assert.ok(!page.includes('mac-ee-setup.mp4'));
+        assert.ok(!page.includes('<video'));
       }
     }
   }
 });
 
-test('Liquid glass CSS, Apple comparison bars, Glisse runtime hooks, and reduced-motion rules are preserved', async () => {
+test('Liquid glass CSS, Apple comparison bars, Glisse runtime hooks, top-only nav, and smooth refraction settings are preserved', async () => {
   const css = await readFile(new URL('./site.css', import.meta.url), 'utf8');
   const js = await readFile(new URL('./site.js', import.meta.url), 'utf8');
   const app = await readFile(new URL('./glisse-app.tsx', import.meta.url), 'utf8');
+  const glisseCss = await readFile(new URL('./glisse-site.css', import.meta.url), 'utf8');
   const html = render('zh', releases, { site: 'https://example.test', assets: '', demo: '/planora/' });
   assert.ok(html.includes('id="planora-bootstrap"'));
   assert.ok(html.includes('/glisse-app.js?'));
   assert.ok(html.includes('/glisse-app.css?'));
   assert.ok(app.includes('from "glisse"'));
   assert.ok(app.includes('data-glisse-backdrop'));
-  assert.ok(app.includes('SegmentedControl') && app.includes('Toolbar') && app.includes('TabBar'));
+  assert.ok(app.includes('data-glisse-refraction="off"'));
+  assert.ok(app.includes('variant="clear"') && app.includes('variant="regular"'));
+  assert.ok(app.includes('SegmentedControl') && app.includes('Toolbar'));
+  assert.ok(!app.includes('TabBar') && !app.includes('gl-mobile-tabbar') && !app.includes('gl-backdrop-canvas'));
+  assert.ok(!app.includes('mac-ee-setup.mp4'));
+  assert.ok(glisseCss.includes('#f7f8f7') && !glisseCss.includes('gl-mobile-tabbar'));
   assert.match(css, /body\{margin:0;background:#fff/);
   assert.match(css, /backdrop-filter:saturate\(185%\) blur\(24px\)/);
   assert.match(css, /#model \.bar-comparison \.plot\{display:none\}/);

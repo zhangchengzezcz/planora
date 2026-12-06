@@ -151,10 +151,10 @@ ${downloadSection(t, releases, paths, asset)}`;
     altZh: site + '/',
     altEn: site + '/en/',
     ogImage: site + '/media/home-light.webp',
-    cssHref: paths.assets + '/site.css?v=20261206-4',
-    jsHref: paths.assets + '/site.js?v=20261206-4',
-    glisseCssHref: paths.assets + '/glisse-app.css?v=20261206-4',
-    glisseJsHref: paths.assets + '/glisse-app.js?v=20261206-4',
+    cssHref: paths.assets + '/site.css?v=20261206-5',
+    jsHref: paths.assets + '/site.js?v=20261206-5',
+    glisseCssHref: paths.assets + '/glisse-app.css?v=20261206-5',
+    glisseJsHref: paths.assets + '/glisse-app.js?v=20261206-5',
     bootstrapJson: JSON.stringify({ language, page: 'overview', releases, assets: paths.assets, demo: paths.demo }).replace(/</g, '\\u003c'),
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, 'overview'),
@@ -178,9 +178,7 @@ export function renderFeaturePage(language, slug, releases, paths) {
   const arrow = '<span aria-hidden="true">↗</span>';
   const captions = (labels, values) => `<dl class="plot-caption">${labels.map((label, i) => `<div><dt>${label}</dt><dd>${values[i]}</dd></div>`).join('')}</dl>`;
 
-  const visualBlock = f.video
-    ? `<figure class="detail-figure"><div class="glass-frame"><video controls playsinline preload="metadata" width="1280" height="859" poster="${asset(f.poster)}" src="${asset(f.video)}" aria-label="${f.alt}"></video></div></figure>`
-    : f.image
+  const visualBlock = f.image
     ? `<figure class="detail-figure"><div class="glass-frame">${mediaImg(asset, f.image, f.alt, true)}</div></figure>`
     : '';
 
@@ -228,11 +226,11 @@ ${modelChartsBlock}`;
     canonical: site + localePath,
     altZh: site + '/features/' + slug + '/',
     altEn: site + '/en/features/' + slug + '/',
-    ogImage: site + '/media/' + (f.poster || f.image || 'home-light.webp'),
-    cssHref: paths.assets + '/site.css?v=20261206-4',
-    jsHref: paths.assets + '/site.js?v=20261206-4',
-    glisseCssHref: paths.assets + '/glisse-app.css?v=20261206-4',
-    glisseJsHref: paths.assets + '/glisse-app.js?v=20261206-4',
+    ogImage: site + '/media/' + (f.image || 'home-light.webp'),
+    cssHref: paths.assets + '/site.css?v=20261206-5',
+    jsHref: paths.assets + '/site.js?v=20261206-5',
+    glisseCssHref: paths.assets + '/glisse-app.css?v=20261206-5',
+    glisseJsHref: paths.assets + '/glisse-app.js?v=20261206-5',
     bootstrapJson: JSON.stringify({ language, page: slug, releases, assets: paths.assets, demo: paths.demo }).replace(/</g, '\\u003c'),
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, slug),
