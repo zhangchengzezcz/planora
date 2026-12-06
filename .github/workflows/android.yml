@@ -59,6 +59,11 @@ jobs:
           cat android/settings.gradle.kts
           cat android/gradle.properties
 
+      - name: Patch legacy pub plugins for AGP 9 ProGuard file name
+        run: |
+          find "${PUB_CACHE:-$HOME/.pub-cache}/hosted" -name 'build.gradle*' -type f -exec \
+            sed -i "s/getDefaultProguardFile('proguard-android.txt')/getDefaultProguardFile('proguard-android-optimize.txt')/g; s/getDefaultProguardFile(\"proguard-android.txt\")/getDefaultProguardFile(\"proguard-android-optimize.txt\")/g" {} +
+
       - name: Build universal Android APK
         working-directory: windows/flutter_app
         env:
