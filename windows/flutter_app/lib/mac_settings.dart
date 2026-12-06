@@ -221,25 +221,32 @@ class MacFormRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 42),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        child: Row(
-          children: [
-            if (icon != null) ...[
-              Mark(icon!, size: 16, color: iconColor ?? colors.primary),
-              const SizedBox(width: 9),
-            ],
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w400,
-                  color: colors.onSurface,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              if (icon != null) ...[
+                Mark(icon!, size: 16, color: iconColor ?? colors.primary),
+                const SizedBox(width: 9),
+              ],
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w400,
+                    color: colors.onSurface,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            trailing,
-          ],
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.max(80, constraints.maxWidth * 0.56),
+                ),
+                child: trailing,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -297,8 +304,9 @@ class _MacInlineTextFieldState extends State<MacInlineTextField> {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     return SizedBox(
-      width: widget.width,
+      width: screenWidth < 520 ? math.min(widget.width, screenWidth * 0.42) : widget.width,
       height: 29,
       child: TextField(
         controller: _controller,
@@ -407,9 +415,13 @@ class MacInlinePicker<T> extends StatelessWidget {
                       ),
                       const SizedBox(width: 7),
                     ],
-                    Text(
-                      item.$2,
-                      style: TextStyle(fontSize: 13, color: colors.onSurface),
+                    Flexible(
+                      child: Text(
+                        item.$2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: colors.onSurface),
+                      ),
                     ),
                   ],
                 ),
@@ -1055,9 +1067,10 @@ class _MacSettingsDialogState extends State<MacSettingsDialog> {
         ? Colors.white.withValues(alpha: .08)
         : Colors.black.withValues(alpha: .09);
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(16),
+      insetPadding: EdgeInsets.all(screenWidth < 520 ? 8 : 16),
       child: Container(
         width: width,
         height: height,
@@ -1118,7 +1131,7 @@ class _MacSettingsDialogState extends State<MacSettingsDialog> {
             Container(height: 0.8, color: divider),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(screenWidth < 520 ? 12 : 20),
                 child: MacSettingsBody(
                   host: widget.host,
                   tab: _tab,
@@ -1669,7 +1682,9 @@ class MacSettingsBody extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             MacFormSection(
-              title: t('Installed on This PC', '此 Windows 设备上的离线模型'),
+              title: (Platform.isAndroid || Platform.isIOS)
+                  ? t('Local Model Settings', '本机模型设置')
+                  : t('Installed on This PC', '此 Windows 设备上的离线模型'),
               children: [
                 Padding(
                   padding: const EdgeInsets.all(14),

@@ -6,11 +6,11 @@ on:
       tag_name:
         description: 'GitHub Release tag name'
         required: true
-        default: 'android-v2.5.4'
+        default: 'android-v2.5.5'
       release_title:
         description: 'GitHub Release title'
         required: true
-        default: 'Planora Android 2.5.4'
+        default: 'Planora Android 2.5.5'
 
 permissions:
   contents: write
@@ -88,21 +88,21 @@ jobs:
           test -s "$ANDROID_STORE_FILE"
           cd "$GITHUB_WORKSPACE/planora_android"
           flutter build apk --release --no-pub
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
-          ls -lh build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.5-Android.apk
+          ls -lh build/app/outputs/flutter-apk/Planora-2.5.5-Android.apk
 
       - name: Write Android release notes
         run: |
           cat > /tmp/android-notes.md <<'EOF'
-          # Planora Android 2.5.4
+          # Planora Android 2.5.5
 
           ## 中文
-          - **独立 Flutter Android 工程（`planora for android/`）打包发布**：通用 APK（`Planora-2.5.4-Android.apk`），支持 arm64 / armv7 / x86_64 设备。
-          - **与 iOS 完全一致的 5 标签底部导航界面**：包含「首页」、「任务」、居中高亮绿色 `+`「新建任务」、「课程」与「Planora AI」。
-          - **可开关的液态玻璃视觉材质**：支持实时模糊、镜面高光着色器与渐变底栏，可在「外观设置」中随时开启或关闭。
+          - **修复移动端 UI 堆叠与裁剪问题**：任务列表在手机宽度自动转为清晰卡片排布，优化欢迎页、设置行与多语言按钮布局，消除底部遮挡与横溢。
+          - **与 iOS 完全一致的 5 标签底部导航界面**：包含「首页」、「任务」、居中高亮 `+`「新建任务」、「课程」与「Planora AI」。
+          - **可开关的液态玻璃视觉材质**：支持实时模糊与镜面高光着色器，可在「外观设置」中随时开启或关闭。
 
           ## English
-          - **Universal Android APK (`Planora-2.5.4-Android.apk`)**: Built from `planora for android/` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
+          - **Mobile UI Stacking & Clipping Fixes**: Task lists adapt cleanly to mobile card rows on narrow screens; refined Welcome screen safe-area spacing and Settings row bounds to prevent overlaps.
           - **iOS-Identical 5-Tab Mobile UI**: Matches the iOS bottom tab bar (**Home**, **Tasks**, centered `+` **New**, **Courses**, **AI**).
           - **Toggleable Liquid Glass Material**: Features translucent backdrop blur and specular rim lighting shaders, toggleable anytime in Appearance settings.
           EOF
@@ -110,10 +110,10 @@ jobs:
       - name: Publish Android GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag_name || 'android-v2.5.4' }}
-          TITLE: ${{ inputs.release_title || 'Planora Android 2.5.4' }}
+          TAG: ${{ inputs.tag_name || 'android-v2.5.5' }}
+          TITLE: ${{ inputs.release_title || 'Planora Android 2.5.5' }}
         run: |
-          APK="$GITHUB_WORKSPACE/planora_android/build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk"
+          APK="$GITHUB_WORKSPACE/planora_android/build/app/outputs/flutter-apk/Planora-2.5.5-Android.apk"
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --repo "${{ github.repository }}" --clobber
           else

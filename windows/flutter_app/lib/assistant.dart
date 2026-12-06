@@ -3022,10 +3022,83 @@ class _Assistant extends State<Assistant> {
         .toList();
     final localReady = widget.data.localAi?.isReady == true;
 
-    return LayoutBuilder(
+      return LayoutBuilder(
       builder: (context, space) {
         final show = drawer && space.maxWidth >= 520;
         final sidebarBg = dark ? const Color(0xff0b0c0f) : const Color(0xfff4f5f7);
+        void openMobileSidebarSheet() {
+          unawaited(
+            showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              backgroundColor: sidebarBg,
+              builder: (sheetCtx) => SafeArea(
+                child: SizedBox(
+                  height: MediaQuery.sizeOf(sheetCtx).height * 0.65,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const Text(
+                              'Planora AI',
+                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              onPressed: () => Navigator.pop(sheetCtx),
+                              icon: const Mark(Glyph.close, size: 16),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        tool(Glyph.edit, t('New Chat', '新聊天'), () {
+                          Navigator.pop(sheetCtx);
+                          setState(() {
+                            planningMode = false;
+                            current = null;
+                            error = '';
+                          });
+                        }, selected: !planningMode && current == null),
+                        tool(Glyph.calendarClock, t('Smart Schedule', '智能规划'), () {
+                          Navigator.pop(sheetCtx);
+                          setState(() => planningMode = true);
+                        }, selected: planningMode),
+                        tool(Glyph.extract, t('Extract Tasks…', '提取任务…'), () {
+                          Navigator.pop(sheetCtx);
+                          extract();
+                        }),
+                        const SizedBox(height: 10),
+                        Expanded(
+                          child: ListView(
+                            children: [
+                              for (final thread in threads)
+                                tool(
+                                  Glyph.sparkles,
+                                  string(thread, 'title', t('Untitled Chat', '未命名对话')),
+                                  () {
+                                    Navigator.pop(sheetCtx);
+                                    setState(() {
+                                      planningMode = false;
+                                      current = thread;
+                                      error = '';
+                                    });
+                                  },
+                                  selected: identical(current, thread),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         return Row(
           children: [
             if (show)
@@ -3227,7 +3300,9 @@ class _Assistant extends State<Assistant> {
                           _circleButton(
                             glyph: Glyph.sidebar,
                             tooltip: t('Chat Sidebar', '聊天侧栏'),
-                            onTap: () => setState(() => drawer = !drawer),
+                            onTap: space.maxWidth >= 520
+                                ? () => setState(() => drawer = !drawer)
+                                : openMobileSidebarSheet,
                             dark: dark,
                           ),
                           const SizedBox(width: 12),
@@ -3392,19 +3467,19 @@ class _Assistant extends State<Assistant> {
           ],
         ),
         const SizedBox(height: 12),
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
           children: [
             FilledButton(
               onPressed: openTasks.isEmpty ? null : _generateSmartSchedule,
               child: Text(t('Generate Plan', '生成规划')),
             ),
-            if (generatedPlan.isNotEmpty && widget.onApplySchedule != null) ...[
-              const SizedBox(width: 10),
+            if (generatedPlan.isNotEmpty && widget.onApplySchedule != null)
               OutlinedButton(
                 onPressed: _applyGeneratedSchedule,
                 child: Text(t('Apply to Tasks', '应用到任务计划日')),
               ),
-            ],
           ],
         ),
         const SizedBox(height: 16),

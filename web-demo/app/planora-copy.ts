@@ -232,6 +232,26 @@ const english: Record<string, string> = {
   "阅读两篇文章并记录新词。":
     "Read two articles and record new vocabulary.",
   "完成摄影活动反思。": "Finish the photography activity reflection.",
+  "电脑版": "Desktop",
+  "手机版": "Mobile",
+  "前往官网": "Official Site",
+  "下载 2.5.5": "Downloads",
+  "课程": "Courses",
+  "时间表": "Timetable",
+  "出勤": "Attendance",
+  "消息": "Messages",
+  "Planora AI": "Planora AI",
+  "EE 写作过程": "EE Writing",
+  "液态玻璃": "Liquid Glass",
+  "玻璃通透与虚化材质（可关闭）": "Translucent blur & specular glass (toggleable)",
+  "老师原话要求": "Teacher Instructions (Literal)",
+  "ManageBac 成绩": "ManageBac Result",
+  "AI 规划表与任务草案": "AI Study Tables & Drafts",
+  "支持 Planora Mini v10 离线模型、单 API 切模型、表格输出与一键入表。":
+    "Supports Planora Mini v10, model switching, Markdown tables & one-click drafts.",
+  "EE 写作过程与故事板": "EE Writing Process & Storyboard",
+  "可授权开启前台应用与时长读取、定时定格截图并生成证明 PDF。":
+    "Opt-in foreground app usage & active time tracking with timeline storyboard export.",
 };
 
 const japanese: Record<string, string> = {
@@ -464,6 +484,26 @@ const japanese: Record<string, string> = {
     "3つのオブジェクトとプロンプトの関係を確認します。",
   "阅读两篇文章并记录新词。": "記事を2本読み、新しい語彙を記録します。",
   "完成摄影活动反思。": "写真活動の振り返りを完了します。",
+  "电脑版": "PC版",
+  "手机版": "スマホ版",
+  "前往官网": "公式サイト",
+  "下载 2.5.5": "ダウンロード",
+  "课程": "コース",
+  "时间表": "時間割",
+  "出勤": "出席",
+  "消息": "メッセージ",
+  "Planora AI": "Planora AI",
+  "EE 写作过程": "EE 執筆記録",
+  "液态玻璃": "リキッドガラス",
+  "玻璃通透与虚化材质（可关闭）": "透過・ブラー表現（オン／オフ可）",
+  "老师原话要求": "課題の原文指示",
+  "ManageBac 成绩": "ManageBac 成績",
+  "AI 规划表与任务草案": "AI 学習計画表・タスク案",
+  "支持 Planora Mini v10 离线模型、单 API 切模型、表格输出与一键入表。":
+    "Planora Mini v10 と Markdown 表の生成に対応。",
+  "EE 写作过程与故事板": "EE 執筆プロセス",
+  "可授权开启前台应用与时长读取、定时定格截图并生成证明 PDF。":
+    "許可制のアプリ使用時間トラッキングと PDF 書き出しに対応。",
 };
 
 export const demoLocales: DemoLocale[] = ["zh-Hans", "en", "ja"];

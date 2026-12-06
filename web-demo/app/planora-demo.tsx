@@ -6,6 +6,7 @@ import {
   BookMarked,
   BookOpen,
   CalendarDays,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -16,6 +17,7 @@ import {
   CircleAlert,
   CircleUserRound,
   Clock3,
+  Download,
   FileSearch,
   Flag,
   FlaskConical,
@@ -29,19 +31,22 @@ import {
   ListChecks,
   Menu,
   Mic,
+  Monitor,
   Moon,
   Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings,
   Settings2,
   Share2,
+  Smartphone,
   Sparkles,
   Sun,
   TestTube2,
-  Download,
   Upload,
+  UserCheck,
   UserRound,
   X,
 } from "lucide-react";
@@ -64,10 +69,26 @@ import {
   localeLabel,
   type DemoLocale,
 } from "./planora-copy";
+import { AiAssistantScreen, WritingProcessScreen, type DemoDraftTask } from "./features-demo";
 import { AttendanceSummary, WorkspaceScreen, useDemoWorkspace, workspaceText, type WorkspacePage } from "./workspace-demo";
 import { markDemoDates, refreshDemoDates } from "./demo-dates";
 
-type Tab = "home" | "tasks" | "search" | "profile";
+type Tab = "home" | "tasks" | "courses" | "ai";
+type PreviewMode = "desktop" | "mobile";
+type DesktopNav =
+  | "home"
+  | "today"
+  | "week"
+  | "tasks"
+  | "courses"
+  | "timetable"
+  | "attendance"
+  | "messages"
+  | "ai"
+  | "writing"
+  | "search"
+  | "profile"
+  | "settings";
 type TaskType =
   | "assignment"
   | "practical"
@@ -90,6 +111,9 @@ type SortOrder = "smart" | "deadline" | "priority" | "title";
 type Screen =
   | { kind: "tab" }
   | { kind: "workspace"; page: WorkspacePage; course?: string }
+  | { kind: "writing" }
+  | { kind: "search" }
+  | { kind: "profile" }
   | { kind: "task"; taskId: string }
   | { kind: "today" }
   | { kind: "week" }
@@ -112,6 +136,8 @@ interface PlanoraItem {
   progress: number;
   stage: string;
   notes: string;
+  remoteInstructions?: string;
+  gradeBadge?: string;
   completed: boolean;
   recurring: boolean;
 }
@@ -127,6 +153,7 @@ interface DemoSettings {
   showCompleted: boolean;
   showPercentage: boolean;
   showNotes: boolean;
+  liquidGlass: boolean;
 }
 
 const STORAGE_TASKS = "planora.demo.tasks.v2";
@@ -243,6 +270,7 @@ const defaultSettings: DemoSettings = {
   showCompleted: true,
   showPercentage: true,
   showNotes: true,
+  liquidGlass: true,
 };
 
 function localISO(date: Date) {
@@ -275,6 +303,9 @@ function seedTaskTemplates(curriculum: Curriculum): PlanoraItem[] {
         progress: 65,
         stage: "进行中",
         notes: "完成论点段落并核对引用格式。",
+        remoteInstructions:
+          "ManageBac Requirement: Submit a 1,200-word coursework draft with annotated MLA 9 references and thesis underline before Friday 20:00.",
+        gradeBadge: "6 / 7 (88%)",
         completed: false,
         recurring: false,
       },
@@ -290,6 +321,8 @@ function seedTaskTemplates(curriculum: Curriculum): PlanoraItem[] {
         progress: 35,
         stage: "进行中",
         notes: "完成二次函数与不等式练习。",
+        remoteInstructions:
+          "Show full discriminant working on paper and upload a clear PDF scan. Calculators permitted only for Section B.",
         completed: false,
         recurring: false,
       },
@@ -353,6 +386,9 @@ function seedTaskTemplates(curriculum: Curriculum): PlanoraItem[] {
       progress: 64,
       stage: "Data Collection",
       notes: "整理实验数据，补做异常值并开始绘制图表。",
+      remoteInstructions:
+        "ManageBac Requirement: Attach raw Vernier CSV data, propagate uncertainty (±0.05 s), and cite 3 peer-reviewed mechanics sources.",
+      gradeBadge: "7 (92%)",
       completed: false,
       recurring: false,
     },
@@ -368,6 +404,8 @@ function seedTaskTemplates(curriculum: Curriculum): PlanoraItem[] {
       progress: 35,
       stage: "进行中",
       notes: "完成第 7 章导数应用题。",
+      remoteInstructions:
+        "Solve Q1–Q8 by implicit differentiation and justify concavity intervals.",
       completed: false,
       recurring: false,
     },
@@ -502,6 +540,13 @@ export function PlanoraDemo() {
   const [settings, setSettings] = useState<DemoSettings>(defaultSettings);
   const [tab, setTab] = useState<Tab>("home");
   const [screen, setScreen] = useState<Screen>({ kind: "tab" });
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("desktop");
+  const [isNarrowViewport, setIsNarrowViewport] = useState(false);
+  const [desktopNav, setDesktopNav] = useState<DesktopNav>("home");
+  const [desktopCourse, setDesktopCourse] = useState<string | undefined>(undefined);
+  const [desktopSelectedTaskId, setDesktopSelectedTaskId] = useState<string | null>(null);
+  const [desktopSettingsSection, setDesktopSettingsSection] = useState<"home" | "appearance" | "display">("appearance");
+  const [desktopCreateOpen, setDesktopCreateOpen] = useState(false);
   const [locale, setLocale] = useState<DemoLocale>("zh-Hans");
   const [curriculum, setCurriculum] = useState<Curriculum>("igcse");
   const [introComplete, setIntroComplete] = useState(false);
@@ -511,7 +556,28 @@ export function PlanoraDemo() {
   const workspace = useDemoWorkspace();
   const [syncTasksBefore, setSyncTasksBefore] = useState<PlanoraItem[] | null>(null);
   const [name, setName] = useState("Mitty");
-  function openWorkspace(page: WorkspacePage, course?: string) { setScreen({ kind: "workspace", page, course }); }
+  function openWorkspace(page: WorkspacePage, course?: string) {
+    setScreen({ kind: "workspace", page, course });
+  }
+  function addDraftTask(draft: DemoDraftTask) {
+    const item: PlanoraItem = {
+      id: `ai-${Date.now()}`,
+      title: draft.title,
+      subject: draft.subject,
+      type: "assignment",
+      priority: "high",
+      deadline: offsetISO(draft.deadlineOffset),
+      plannedDate: offsetISO(0),
+      progressKind: "percentage",
+      progress: 0,
+      stage: "进行中",
+      notes: draft.notes,
+      completed: false,
+      recurring: false,
+    };
+    setTasks((current) => [item, ...current]);
+    setDesktopSelectedTaskId(item.id);
+  }
 
   useEffect(() => {
     if (!hydrated) return;
@@ -562,6 +628,7 @@ export function PlanoraDemo() {
         if (savedCurriculum === "ib" || savedCurriculum === "igcse") {
           setCurriculum(savedCurriculum);
         }
+        setPreviewMode(window.innerWidth > 860 ? "desktop" : "mobile");
         setIntroComplete(window.localStorage.getItem(STORAGE_INTRO) === "1");
       } catch {
         window.localStorage.removeItem(STORAGE_TASKS);
@@ -580,24 +647,28 @@ export function PlanoraDemo() {
 
   useEffect(() => {
     function updateDeviceScale() {
-      const narrowLayout = window.innerWidth <= 820;
+      const narrowLayout = window.innerWidth <= 860;
+      setIsNarrowViewport(narrowLayout);
       const availableWidth = narrowLayout
         ? Math.max(280, window.innerWidth - 28)
         : 440;
       const availableHeight = narrowLayout
         ? Number.POSITIVE_INFINITY
-        : Math.max(560, window.innerHeight - 28);
+        : Math.max(520, window.innerHeight - 110);
       const nextScale = Math.min(
         1,
         availableWidth / deviceWidth,
         availableHeight / deviceHeight,
       );
-      setDeviceScale(Math.max(0.62, nextScale));
+      setDeviceScale(Math.max(0.58, nextScale));
     }
 
-    updateDeviceScale();
+    const frame = window.requestAnimationFrame(updateDeviceScale);
     window.addEventListener("resize", updateDeviceScale, { passive: true });
-    return () => window.removeEventListener("resize", updateDeviceScale);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", updateDeviceScale);
+    };
   }, []);
 
   useEffect(() => {
@@ -635,7 +706,7 @@ export function PlanoraDemo() {
 
   function chooseTab(next: Tab) {
     setTab(next);
-    setScreen({ kind: "tab" });
+    setScreen(next === "courses" ? { kind: "workspace", page: "courses" } : { kind: "tab" });
   }
 
   function resetDemo() {
@@ -644,6 +715,8 @@ export function PlanoraDemo() {
     setSettings(defaultSettings);
     setTab("home");
     setScreen({ kind: "tab" });
+    setDesktopNav("home");
+    setDesktopSelectedTaskId(nextTasks[0]?.id ?? null);
     workspace.reset();
     setSyncTasksBefore(null);
   }
@@ -656,6 +729,7 @@ export function PlanoraDemo() {
   function replayIntro() {
     setTab("home");
     setScreen({ kind: "tab" });
+    setDesktopNav("home");
     setIntroComplete(false);
     window.localStorage.removeItem(STORAGE_INTRO);
   }
@@ -664,231 +738,609 @@ export function PlanoraDemo() {
     screen.kind === "task"
       ? tasks.find((task) => task.id === screen.taskId)
       : undefined;
+  const desktopTask =
+    tasks.find((task) => task.id === desktopSelectedTaskId) ?? tasks[0];
   const effectiveDark =
     settings.displayMode === "system"
       ? systemDark
       : settings.displayMode === "dark";
+  const effectiveMode: PreviewMode = isNarrowViewport ? "mobile" : previewMode;
   const deviceStageStyle = {
     "--device-scale": deviceScale,
     "--device-stage-width": `${deviceWidth * deviceScale}px`,
     "--device-stage-height": `${deviceHeight * deviceScale}px`,
   } as CSSProperties;
 
+  const desktopNavItems: Array<{ id: DesktopNav; label: string; icon: LucideIcon }> = [
+    { id: "home", label: copy(locale, "首页"), icon: Home },
+    { id: "today", label: copy(locale, "今天"), icon: Sun },
+    { id: "week", label: copy(locale, "本周"), icon: CalendarDays },
+    { id: "tasks", label: copy(locale, "任务"), icon: ListChecks },
+    { id: "courses", label: copy(locale, "课程"), icon: BookOpen },
+    { id: "timetable", label: copy(locale, "时间表"), icon: Clock3 },
+    { id: "attendance", label: copy(locale, "出勤"), icon: UserCheck },
+    { id: "messages", label: copy(locale, "消息"), icon: Bell },
+    { id: "ai", label: copy(locale, "Planora AI"), icon: Sparkles },
+    { id: "writing", label: copy(locale, "EE 写作过程"), icon: Camera },
+  ];
+
   return (
     <LocaleContext.Provider value={locale}>
       <main
         lang={locale}
-        className={`showcase theme-${settings.theme} background-${settings.background} accent-${settings.accent} ${
+        className={`showcase mode-${effectiveMode} ${settings.liquidGlass ? "glass-on" : "glass-off"} theme-${settings.theme} background-${settings.background} accent-${settings.accent} ${
           effectiveDark ? "is-dark" : ""
         }`}
       >
-        {introComplete && (
-          <LanguageMenu
-            locale={locale}
-            onChange={setLocale}
-            className="site-language-menu"
-          />
-        )}
-
-        <aside className="showcase-context">
-          <div className="showcase-brand">
-            <LogoMark />
-            <div>
-              <strong>Planora</strong>
-              <span>{copy(locale, "交互式演示")}</span>
+        {!isNarrowViewport && (
+          <header className="showcase-topbar">
+            <div className="topbar-brand">
+              <LogoMark small />
+              <div>
+                <strong>Planora 2.5.5</strong>
+                <span>{copy(locale, "交互式演示")}</span>
+              </div>
             </div>
-          </div>
-          <div className="showcase-copy">
-            <p className="eyebrow">
-              {copy(locale, "IB · IGCSE 学习规划")}
-            </p>
-            <h1>Planora</h1>
-            <p>
-              {copy(
-                locale,
-                "这是基于真实 SwiftUI 项目制作的浏览器演示。任务与外观设置只保存在当前浏览器。",
-              )}
-            </p>
-            <a className="showcase-product-link" href="https://zhangchengzezcz.github.io/planora/product/">
-              {locale === "zh-Hans" ? "下载桌面版" : "Download for desktop"} ↗
-            </a>
-          </div>
-          <div className="showcase-status">
-            <span>
-              <span className="status-dot" />
-              {copy(locale, "交互数据已启用")}
-            </span>
-            <div className="showcase-actions">
-              <button type="button" onClick={replayIntro}>
-                <Sparkles size={16} />
+
+            <div className="preview-mode-switch" role="group" aria-label="Preview Edition">
+              <button
+                type="button"
+                className={previewMode === "desktop" ? "selected" : ""}
+                onClick={() => setPreviewMode("desktop")}
+              >
+                <Monitor size={15} />
+                {copy(locale, "电脑版")}
+              </button>
+              <button
+                type="button"
+                className={previewMode === "mobile" ? "selected" : ""}
+                onClick={() => setPreviewMode("mobile")}
+              >
+                <Smartphone size={15} />
+                {copy(locale, "手机版")}
+              </button>
+            </div>
+
+            <div className="topbar-actions">
+              <button type="button" className="topbar-btn" onClick={replayIntro}>
+                <Sparkles size={15} />
                 {copy(locale, "重播介绍")}
               </button>
-              <button type="button" onClick={resetDemo}>
-                <RotateCcw size={16} />
+              <button type="button" className="topbar-btn" onClick={resetDemo}>
+                <RotateCcw size={15} />
                 {copy(locale, "重置演示")}
               </button>
+              <LanguageMenu locale={locale} onChange={setLocale} />
+              <a
+                className="topbar-official-link"
+                href="https://zhangchengzezcz.github.io/planora/product/"
+              >
+                {copy(locale, "前往官网")} ↗
+              </a>
             </div>
-          </div>
-        </aside>
+          </header>
+        )}
 
-        <section
-          className="device-stage"
-          aria-label="Planora App interactive demo"
-          style={deviceStageStyle}
-        >
-          <div className="device">
-            <div className="device-speaker" aria-hidden="true" />
-            <div className="device-screen">
-              <StatusBar dark={effectiveDark} />
-              <div className="app-content">
-                {!hydrated ? null : !introComplete ? (
-                  <Onboarding
-                    locale={locale}
-                    onLocaleChange={setLocale}
-                    onComplete={finishIntro}
-                  />
-                ) : (
-                  <>
-                    {screen.kind === "tab" && tab === "home" && (
+        {effectiveMode === "desktop" ? (
+          <section className="desktop-window" aria-label="Planora Desktop interactive demo">
+            <div className="desktop-titlebar">
+              <div className="traffic-lights" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
+              <strong>
+                Planora · {desktopNavItems.find((i) => i.id === desktopNav)?.label ?? copy(locale, "设置")}
+              </strong>
+              <div className="desktop-title-actions">
+                <button
+                  type="button"
+                  className="glass-action"
+                  onClick={() => {
+                    const nextCur = curriculum === "ib" ? "igcse" : "ib";
+                    setCurriculum(nextCur);
+                    const nextList = seedTasks(nextCur);
+                    setTasks(nextList);
+                    setDesktopSelectedTaskId(nextList[0]?.id ?? null);
+                  }}
+                >
+                  {curriculum.toUpperCase()} · {copy(locale, "课程体系")}
+                </button>
+                <button
+                  type="button"
+                  className="glass-action"
+                  onClick={() => setDesktopNav("courses")}
+                >
+                  <RefreshCw size={14} />
+                  ManageBac
+                </button>
+                <button
+                  type="button"
+                  className="glass-action accent-pill"
+                  onClick={() => setDesktopCreateOpen(true)}
+                >
+                  <Plus size={14} />
+                  {copy(locale, "新建任务")}
+                </button>
+              </div>
+            </div>
+
+            {!hydrated ? null : !introComplete ? (
+              <div className="desktop-onboarding-wrap">
+                <Onboarding
+                  locale={locale}
+                  onLocaleChange={setLocale}
+                  onComplete={finishIntro}
+                />
+              </div>
+            ) : (
+              <div className="desktop-shell-body">
+                <aside className="desktop-sidebar">
+                  <div className="desktop-nav-list">
+                    {desktopNavItems.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={desktopNav === item.id ? "active" : ""}
+                          onClick={() => {
+                            setDesktopNav(item.id);
+                            setDesktopCourse(undefined);
+                          }}
+                        >
+                          <Icon size={16} />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="desktop-sidebar-footer">
+                    <button
+                      type="button"
+                      className={desktopNav === "search" ? "active" : ""}
+                      onClick={() => setDesktopNav("search")}
+                    >
+                      <Search size={16} />
+                      <span>{copy(locale, "搜索")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={desktopNav === "profile" ? "active" : ""}
+                      onClick={() => setDesktopNav("profile")}
+                    >
+                      <UserRound size={16} />
+                      <span>{name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={desktopNav === "settings" ? "active" : ""}
+                      onClick={() => setDesktopNav("settings")}
+                    >
+                      <Settings size={16} />
+                      <span>{copy(locale, "设置")}</span>
+                    </button>
+                  </div>
+                </aside>
+
+                <div className="desktop-content-pane">
+                  {desktopCreateOpen ? (
+                    <CreateScreen
+                      curriculum={curriculum}
+                      onClose={() => setDesktopCreateOpen(false)}
+                      onSave={(task) => {
+                        setTasks((current) => [task, ...current]);
+                        setDesktopSelectedTaskId(task.id);
+                        setDesktopCreateOpen(false);
+                        setDesktopNav("tasks");
+                      }}
+                    />
+                  ) : desktopNav === "home" ? (
+                    <div className="desktop-home-layout">
                       <HomeScreen
                         name={name}
-                        footer={<AttendanceSummary controller={workspace} locale={locale} onOpen={() => openWorkspace("attendance")}/>}
-                        onOpenMessages={() => openWorkspace("messages")}
+                        footer={
+                          <AttendanceSummary
+                            controller={workspace}
+                            locale={locale}
+                            onOpen={() => setDesktopNav("attendance")}
+                          />
+                        }
+                        onOpenMessages={() => setDesktopNav("messages")}
+                        onOpenAi={() => setDesktopNav("ai")}
+                        onOpenWriting={() => setDesktopNav("writing")}
+                        onOpenSearch={() => setDesktopNav("search")}
+                        onOpenProfile={() => setDesktopNav("profile")}
                         tasks={tasks}
                         curriculum={curriculum}
                         onCurriculumChange={(nextCurriculum) => {
                           setCurriculum(nextCurriculum);
-                          setTasks(seedTasks(nextCurriculum));
+                          const nextList = seedTasks(nextCurriculum);
+                          setTasks(nextList);
+                          setDesktopSelectedTaskId(nextList[0]?.id ?? null);
                         }}
-                        onOpenTask={(taskId) =>
-                          setScreen({ kind: "task", taskId })
-                        }
-                        onOpenToday={() => setScreen({ kind: "today" })}
-                        onOpenWeek={() => setScreen({ kind: "week" })}
-                        onCreate={() => setScreen({ kind: "create" })}
-                      />
-                    )}
-                    {screen.kind === "tab" && tab === "tasks" && (
-                      <TasksScreen
-                        tasks={tasks}
-                        settings={settings}
-                        onOpenTask={(taskId) =>
-                          setScreen({ kind: "task", taskId })
-                        }
-                      />
-                    )}
-                    {screen.kind === "tab" && tab === "search" && (
-                      <SearchScreen
-                        tasks={tasks}
-                        onOpenTask={(taskId) =>
-                          setScreen({ kind: "task", taskId })
-                        }
-                      />
-                    )}
-                    {screen.kind === "tab" && tab === "profile" && (
-                      <ProfileScreen
-                        name={name}
-                        onNameChange={setName}
-                        onOpenWorkspace={openWorkspace}
-                        onExport={() => {
-                          const url = URL.createObjectURL(new Blob([JSON.stringify({ format: "planora-web-demo-v1", tasks }, null, 2)], { type: "application/json" }));
-                          const link = document.createElement("a"); link.href = url; link.download = "planora-demo-tasks.json"; link.click(); URL.revokeObjectURL(url);
+                        onOpenTask={(taskId) => {
+                          setDesktopSelectedTaskId(taskId);
+                          setDesktopNav("tasks");
                         }}
-                        onImport={(items) => setTasks(items)}
-                        tasks={tasks}
-                        curriculum={curriculum}
-                        onOpenSettings={(section) =>
-                          setScreen({ kind: "settings", section })
-                        }
+                        onOpenToday={() => setDesktopNav("today")}
+                        onOpenWeek={() => setDesktopNav("week")}
+                        onCreate={() => setDesktopCreateOpen(true)}
                       />
-                    )}
-                    {screen.kind === "task" && activeTask && (
-                      <TaskDetailScreen
-                        onOpenCourse={() => openWorkspace("course", activeTask.subject)}
-                        task={activeTask}
-                        onBack={() => setScreen({ kind: "tab" })}
-                        onChange={updateTask}
-                        onDelete={() => {
-                          setTasks((current) =>
-                            current.filter((task) => task.id !== activeTask.id),
-                          );
-                          setScreen({ kind: "tab" });
-                        }}
-                      />
-                    )}
-                    {screen.kind === "workspace" && <WorkspaceScreen key={`${screen.page}-${screen.course ?? ""}`} page={screen.page} course={screen.course} locale={locale} controller={workspace}
-                      onNavigate={openWorkspace} onBack={() => setScreen({ kind: "tab" })}
-                      onSyncTasks={() => { setSyncTasksBefore(tasks); setTasks(current => {
-                        const incoming = seedTasks(curriculum);
-                        const ids = new Set(current.map(task => task.id));
-                        return [...current, ...incoming.filter(task => !ids.has(task.id))];
-                      }); }}
-                      onUndoTasks={() => { if (syncTasksBefore) setTasks(syncTasksBefore); setSyncTasksBefore(null); }}
-                      onClearTasks={() => { setTasks([]); setSyncTasksBefore(null); }}/ >}
-                    {screen.kind === "today" && (
-                      <TodayScreen
-                        tasks={tasks}
-                        onBack={() => setScreen({ kind: "tab" })}
-                        onOpenTask={(taskId) =>
-                          setScreen({ kind: "task", taskId })
-                        }
-                      />
-                    )}
-                    {screen.kind === "week" && (
-                      <WeekScreen
-                        tasks={tasks}
-                        onBack={() => setScreen({ kind: "tab" })}
-                        onOpenTask={(taskId) =>
-                          setScreen({ kind: "task", taskId })
-                        }
-                      />
-                    )}
-                    {screen.kind === "settings" && (
-                      <SettingsScreen
-                        section={screen.section}
-                        settings={settings}
-                        locale={locale}
-                        onChange={setSettings}
-                        onNavigate={(section) =>
-                          setScreen({ kind: "settings", section })
-                        }
-                        onBack={() =>
-                          screen.section === "home"
-                            ? setScreen({ kind: "tab" })
-                            : setScreen({
-                                kind: "settings",
-                                section: "home",
-                              })
-                        }
-                      />
-                    )}
-                    {screen.kind === "create" && (
-                      <CreateScreen
-                        curriculum={curriculum}
-                        onClose={() => setScreen({ kind: "tab" })}
-                        onSave={(task) => {
-                          setTasks((current) => [task, ...current]);
-                          setTab("home");
-                          setScreen({ kind: "tab" });
-                        }}
-                      />
-                    )}
-                  </>
-                )}
+                    </div>
+                  ) : desktopNav === "tasks" ? (
+                    <div className="desktop-tasks-split">
+                      <div className="desktop-tasks-master">
+                        <TasksScreen
+                          tasks={tasks}
+                          settings={settings}
+                          onOpenTask={(taskId) => setDesktopSelectedTaskId(taskId)}
+                        />
+                      </div>
+                      <div className="desktop-tasks-detail">
+                        {desktopTask ? (
+                          <TaskDetailScreen
+                            onOpenCourse={() => {
+                              setDesktopCourse(desktopTask.subject);
+                              setDesktopNav("courses");
+                            }}
+                            task={desktopTask}
+                            onBack={() => setDesktopNav("home")}
+                            onChange={updateTask}
+                            onDelete={() => {
+                              setTasks((current) =>
+                                current.filter((task) => task.id !== desktopTask.id),
+                              );
+                              setDesktopSelectedTaskId(null);
+                            }}
+                          />
+                        ) : (
+                          <div className="simple-empty">
+                            <ListChecks />
+                            <strong>{copy(locale, "还没有任务")}</strong>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : desktopNav === "ai" ? (
+                    <AiAssistantScreen
+                      locale={locale}
+                      taskCount={tasks.length}
+                      onAddDraftTask={addDraftTask}
+                    />
+                  ) : desktopNav === "writing" ? (
+                    <WritingProcessScreen locale={locale} />
+                  ) : desktopNav === "today" ? (
+                    <TodayScreen
+                      tasks={tasks}
+                      onBack={() => setDesktopNav("home")}
+                      onOpenTask={(taskId) => {
+                        setDesktopSelectedTaskId(taskId);
+                        setDesktopNav("tasks");
+                      }}
+                    />
+                  ) : desktopNav === "week" ? (
+                    <WeekScreen
+                      tasks={tasks}
+                      onBack={() => setDesktopNav("home")}
+                      onOpenTask={(taskId) => {
+                        setDesktopSelectedTaskId(taskId);
+                        setDesktopNav("tasks");
+                      }}
+                    />
+                  ) : desktopNav === "search" ? (
+                    <SearchScreen
+                      tasks={tasks}
+                      onOpenTask={(taskId) => {
+                        setDesktopSelectedTaskId(taskId);
+                        setDesktopNav("tasks");
+                      }}
+                    />
+                  ) : desktopNav === "profile" ? (
+                    <ProfileScreen
+                      name={name}
+                      onNameChange={setName}
+                      onOpenWorkspace={(page, course) => {
+                        setDesktopCourse(course);
+                        setDesktopNav(page === "course" ? "courses" : (page as DesktopNav));
+                      }}
+                      onOpenAi={() => setDesktopNav("ai")}
+                      onOpenWriting={() => setDesktopNav("writing")}
+                      onOpenSearch={() => setDesktopNav("search")}
+                      onExport={() => {
+                        const url = URL.createObjectURL(
+                          new Blob([JSON.stringify({ format: "planora-web-demo-v1", tasks }, null, 2)], { type: "application/json" }),
+                        );
+                        const link = document.createElement("a");
+                        link.href = url;
+                        link.download = "planora-demo-tasks.json";
+                        link.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      onImport={(items) => setTasks(items)}
+                      tasks={tasks}
+                      curriculum={curriculum}
+                      onOpenSettings={(section) => {
+                        setDesktopSettingsSection(section);
+                        setDesktopNav("settings");
+                      }}
+                    />
+                  ) : desktopNav === "settings" ? (
+                    <SettingsScreen
+                      section={desktopSettingsSection}
+                      settings={settings}
+                      locale={locale}
+                      onChange={setSettings}
+                      onNavigate={setDesktopSettingsSection}
+                      onBack={() =>
+                        desktopSettingsSection === "home"
+                          ? setDesktopNav("home")
+                          : setDesktopSettingsSection("home")
+                      }
+                    />
+                  ) : (
+                    <WorkspaceScreen
+                      key={`desk-${desktopNav}-${desktopCourse ?? ""}`}
+                      page={desktopCourse ? "course" : (desktopNav as WorkspacePage)}
+                      course={desktopCourse}
+                      locale={locale}
+                      controller={workspace}
+                      onNavigate={(page, course) => {
+                        setDesktopCourse(course);
+                        setDesktopNav(page === "course" ? "courses" : (page as DesktopNav));
+                      }}
+                      onBack={() => {
+                        setDesktopCourse(undefined);
+                        setDesktopNav("home");
+                      }}
+                      onSyncTasks={() => {
+                        setSyncTasksBefore(tasks);
+                        setTasks((current) => {
+                          const incoming = seedTasks(curriculum);
+                          const ids = new Set(current.map((task) => task.id));
+                          return [...current, ...incoming.filter((task) => !ids.has(task.id))];
+                        });
+                      }}
+                      onUndoTasks={() => {
+                        if (syncTasksBefore) setTasks(syncTasksBefore);
+                        setSyncTasksBefore(null);
+                      }}
+                      onClearTasks={() => {
+                        setTasks([]);
+                        setSyncTasksBefore(null);
+                      }}
+                    />
+                  )}
+                </div>
               </div>
-
-              {hydrated &&
-                introComplete &&
-                screen.kind !== "create" && (
-                  <TabBar
-                    active={tab}
-                    onSelect={chooseTab}
-                    onCreate={() => setScreen({ kind: "create" })}
-                  />
+            )}
+          </section>
+        ) : (
+          <section
+            className="device-stage"
+            aria-label="Planora Mobile App interactive demo"
+            style={deviceStageStyle}
+          >
+            <div className="device">
+              <div className="device-speaker" aria-hidden="true" />
+              <div className="device-screen">
+                {isNarrowViewport ? (
+                  <div className="mobile-utility-strip">
+                    <span className="mobile-strip-brand">Planora 2.5.5</span>
+                    <div className="mobile-strip-actions">
+                      <button type="button" onClick={replayIntro} aria-label={copy(locale, "重播介绍")}>
+                        <Sparkles size={14} />
+                      </button>
+                      <button type="button" onClick={resetDemo} aria-label={copy(locale, "重置演示")}>
+                        <RotateCcw size={14} />
+                      </button>
+                      <LanguageMenu locale={locale} onChange={setLocale} className="inline-lang-menu" />
+                      <a href="https://zhangchengzezcz.github.io/planora/product/">
+                        {copy(locale, "前往官网")} ↗
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <StatusBar dark={effectiveDark} />
                 )}
+
+                <div className="app-content">
+                  {!hydrated ? null : !introComplete ? (
+                    <Onboarding
+                      locale={locale}
+                      onLocaleChange={setLocale}
+                      onComplete={finishIntro}
+                    />
+                  ) : (
+                    <>
+                      {screen.kind === "tab" && tab === "home" && (
+                        <HomeScreen
+                          name={name}
+                          footer={<AttendanceSummary controller={workspace} locale={locale} onOpen={() => openWorkspace("attendance")} />}
+                          onOpenMessages={() => openWorkspace("messages")}
+                          onOpenAi={() => chooseTab("ai")}
+                          onOpenWriting={() => setScreen({ kind: "writing" })}
+                          onOpenSearch={() => setScreen({ kind: "search" })}
+                          onOpenProfile={() => setScreen({ kind: "profile" })}
+                          tasks={tasks}
+                          curriculum={curriculum}
+                          onCurriculumChange={(nextCurriculum) => {
+                            setCurriculum(nextCurriculum);
+                            setTasks(seedTasks(nextCurriculum));
+                          }}
+                          onOpenTask={(taskId) =>
+                            setScreen({ kind: "task", taskId })
+                          }
+                          onOpenToday={() => setScreen({ kind: "today" })}
+                          onOpenWeek={() => setScreen({ kind: "week" })}
+                          onCreate={() => setScreen({ kind: "create" })}
+                        />
+                      )}
+                      {screen.kind === "tab" && tab === "tasks" && (
+                        <TasksScreen
+                          tasks={tasks}
+                          settings={settings}
+                          onOpenTask={(taskId) =>
+                            setScreen({ kind: "task", taskId })
+                          }
+                        />
+                      )}
+                      {screen.kind === "tab" && tab === "ai" && (
+                        <AiAssistantScreen
+                          locale={locale}
+                          taskCount={tasks.length}
+                          onAddDraftTask={(draft) => {
+                            addDraftTask(draft);
+                            chooseTab("tasks");
+                          }}
+                        />
+                      )}
+                      {screen.kind === "writing" && (
+                        <div className="screen scroll-screen detail-page">
+                          <DetailNavigationBar
+                            title={copy(locale, "EE 写作过程")}
+                            onBack={() => setScreen({ kind: "tab" })}
+                          />
+                          <WritingProcessScreen locale={locale} />
+                        </div>
+                      )}
+                      {screen.kind === "search" && (
+                        <SearchScreen
+                          tasks={tasks}
+                          onOpenTask={(taskId) =>
+                            setScreen({ kind: "task", taskId })
+                          }
+                        />
+                      )}
+                      {screen.kind === "profile" && (
+                        <ProfileScreen
+                          name={name}
+                          onNameChange={setName}
+                          onOpenWorkspace={openWorkspace}
+                          onOpenAi={() => chooseTab("ai")}
+                          onOpenWriting={() => setScreen({ kind: "writing" })}
+                          onOpenSearch={() => setScreen({ kind: "search" })}
+                          onExport={() => {
+                            const url = URL.createObjectURL(new Blob([JSON.stringify({ format: "planora-web-demo-v1", tasks }, null, 2)], { type: "application/json" }));
+                            const link = document.createElement("a"); link.href = url; link.download = "planora-demo-tasks.json"; link.click(); URL.revokeObjectURL(url);
+                          }}
+                          onImport={(items) => setTasks(items)}
+                          tasks={tasks}
+                          curriculum={curriculum}
+                          onOpenSettings={(section) =>
+                            setScreen({ kind: "settings", section })
+                          }
+                        />
+                      )}
+                      {screen.kind === "task" && activeTask && (
+                        <TaskDetailScreen
+                          onOpenCourse={() => openWorkspace("course", activeTask.subject)}
+                          task={activeTask}
+                          onBack={() => setScreen({ kind: "tab" })}
+                          onChange={updateTask}
+                          onDelete={() => {
+                            setTasks((current) =>
+                              current.filter((task) => task.id !== activeTask.id),
+                            );
+                            setScreen({ kind: "tab" });
+                          }}
+                        />
+                      )}
+                      {screen.kind === "workspace" && (
+                        <WorkspaceScreen
+                          key={`${screen.page}-${screen.course ?? ""}`}
+                          page={screen.page}
+                          course={screen.course}
+                          locale={locale}
+                          controller={workspace}
+                          onNavigate={openWorkspace}
+                          onBack={() => {
+                            setTab("home");
+                            setScreen({ kind: "tab" });
+                          }}
+                          onSyncTasks={() => {
+                            setSyncTasksBefore(tasks);
+                            setTasks((current) => {
+                              const incoming = seedTasks(curriculum);
+                              const ids = new Set(current.map((task) => task.id));
+                              return [...current, ...incoming.filter((task) => !ids.has(task.id))];
+                            });
+                          }}
+                          onUndoTasks={() => {
+                            if (syncTasksBefore) setTasks(syncTasksBefore);
+                            setSyncTasksBefore(null);
+                          }}
+                          onClearTasks={() => {
+                            setTasks([]);
+                            setSyncTasksBefore(null);
+                          }}
+                        />
+                      )}
+                      {screen.kind === "today" && (
+                        <TodayScreen
+                          tasks={tasks}
+                          onBack={() => setScreen({ kind: "tab" })}
+                          onOpenTask={(taskId) =>
+                            setScreen({ kind: "task", taskId })
+                          }
+                        />
+                      )}
+                      {screen.kind === "week" && (
+                        <WeekScreen
+                          tasks={tasks}
+                          onBack={() => setScreen({ kind: "tab" })}
+                          onOpenTask={(taskId) =>
+                            setScreen({ kind: "task", taskId })
+                          }
+                        />
+                      )}
+                      {screen.kind === "settings" && (
+                        <SettingsScreen
+                          section={screen.section}
+                          settings={settings}
+                          locale={locale}
+                          onChange={setSettings}
+                          onNavigate={(section) =>
+                            setScreen({ kind: "settings", section })
+                          }
+                          onBack={() =>
+                            screen.section === "home"
+                              ? setScreen({ kind: "profile" })
+                              : setScreen({
+                                  kind: "settings",
+                                  section: "home",
+                                })
+                          }
+                        />
+                      )}
+                      {screen.kind === "create" && (
+                        <CreateScreen
+                          curriculum={curriculum}
+                          onClose={() => setScreen({ kind: "tab" })}
+                          onSave={(task) => {
+                            setTasks((current) => [task, ...current]);
+                            setTab("home");
+                            setScreen({ kind: "tab" });
+                          }}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {hydrated &&
+                  introComplete &&
+                  screen.kind !== "create" && (
+                    <TabBar
+                      active={tab}
+                      onSelect={chooseTab}
+                      onCreate={() => setScreen({ kind: "create" })}
+                    />
+                  )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
       </main>
     </LocaleContext.Provider>
   );
@@ -974,20 +1426,20 @@ function Onboarding({
 }) {
   const [phase, setPhase] = useState<"welcome" | "features">("welcome");
   const wording = locale === "zh-Hans" ? {
-    subtitle: "把学习，清晰地放在一起。", intro: "任务、课程与学习进度。清晰安排下一步。",
-    tasks: "把重点放在眼前", tasksDetail: "截止日期、每天的计划与任务进度，一起掌握。",
-    courses: "看清每一门课程", coursesDetail: "课程、成绩与最新时间表，随时查看。",
-    attendance: "了解这一周的状态", attendanceDetail: "最近七天出勤与课程消息，不错过重要更新。",
+    subtitle: "把学习，清晰地放在一起。", intro: "ManageBac 课程、Planora AI 与 EE 写作过程。电脑与手机端一致体验。",
+    tasks: "任务与 ManageBac 全量同步", tasksDetail: "读取科目单元、老师原文要求、七天出勤与成绩趋势。",
+    courses: "Planora AI 与 Mini v10", coursesDetail: "支持结构化 Markdown 表格、多模型切换与一键生成任务草案。",
+    attendance: "EE 写作过程与故事板", attendanceDetail: "可授权记录前台学术应用使用时长，定时截图并导出证明 PDF。",
   } : locale === "ja" ? {
-    subtitle: "学びを、ひとつの場所に。", intro: "タスク、コース、学習の進捗。次の一歩をわかりやすく。",
-    tasks: "大切なことを、目の前に", tasksDetail: "期限、日々の予定、タスクの進捗をまとめて確認。",
-    courses: "コースごとの学びを確認", coursesDetail: "コース、成績、最新の時間割をいつでも確認。",
-    attendance: "今週の状況を把握", attendanceDetail: "最近7日間の出席とコースのメッセージをひとつに。",
+    subtitle: "学びを、ひとつの場所に。", intro: "ManageBac 同期・Planora AI・EE 執筆記録を一つのワークスペースに。",
+    tasks: "タスクと ManageBac 完全同期", tasksDetail: "コース・先生の指示・7日間の出席と成績をまとめて表示。",
+    courses: "Planora AI & Mini v10", coursesDetail: "Markdown 表の生成、モデル切替、ワンクリックのタスク案に対応。",
+    attendance: "EE 執筆記録とアプリ使用時間", attendanceDetail: "許可制で作業アプリ時間を計測し、PDF ストーリーボードを出力。",
   } : {
-    subtitle: "Your learning, brought together.", intro: "Tasks, courses and progress. One clear place to plan your next step.",
-    tasks: "Make room for what matters", tasksDetail: "Deadlines, daily plans and task progress, together.",
-    courses: "See your learning clearly", coursesDetail: "Courses, grades and your latest timetable.",
-    attendance: "Stay connected to your week", attendanceDetail: "Recent attendance and course messages in one place.",
+    subtitle: "Your learning, brought together.", intro: "ManageBac sync, Planora AI & EE Writing Process in one workspace.",
+    tasks: "Tasks & Complete ManageBac Sync", tasksDetail: "Sync courses, literal teacher instructions, 7-day attendance, and grades.",
+    courses: "Planora AI & Mini v10", coursesDetail: "Markdown study tables, multi-model switching & one-tap task drafts.",
+    attendance: "EE Writing & App Usage Storyboard", attendanceDetail: "Opt-in foreground app usage & active time tracking with timeline PDF export.",
   };
 
   useEffect(() => {
@@ -1167,7 +1619,7 @@ function PageHeading({
 }
 
 function HomeScreen({
-  name, footer, onOpenMessages,
+  name, footer, onOpenMessages, onOpenAi, onOpenWriting, onOpenSearch, onOpenProfile,
   tasks,
   curriculum,
   onCurriculumChange,
@@ -1179,6 +1631,10 @@ function HomeScreen({
   name: string;
   footer: React.ReactNode;
   onOpenMessages: () => void;
+  onOpenAi: () => void;
+  onOpenWriting: () => void;
+  onOpenSearch: () => void;
+  onOpenProfile: () => void;
   tasks: PlanoraItem[];
   curriculum: Curriculum;
   onCurriculumChange: (curriculum: Curriculum) => void;
@@ -1318,7 +1774,41 @@ function HomeScreen({
           )}
         </div>
       </div>
-      <div className="home-workspace-actions"><button className="glass-action" onClick={onOpenMessages}><Bell size={18}/>{workspaceText(locale, "消息")}</button></div>
+      <div className="home-workspace-actions">
+        <button className="glass-action" type="button" onClick={onOpenWriting}>
+          <Camera size={16} />
+          {copy(locale, "EE 写作过程")}
+        </button>
+        <button className="glass-action" type="button" onClick={onOpenMessages}>
+          <Bell size={16} />
+          {workspaceText(locale, "消息")}
+        </button>
+        <button className="glass-action" type="button" onClick={onOpenSearch} aria-label={copy(locale, "搜索")}>
+          <Search size={16} />
+        </button>
+        <button className="glass-action" type="button" onClick={onOpenProfile} aria-label={copy(locale, "个人资料")}>
+          <UserRound size={16} />
+        </button>
+      </div>
+
+      <div className="feature-spotlight-strip">
+        <button className="spotlight-card" type="button" onClick={onOpenAi}>
+          <Sparkles size={17} />
+          <div>
+            <strong>{copy(locale, "AI 规划表与任务草案")}</strong>
+            <small>{copy(locale, "支持 Planora Mini v10 离线模型、单 API 切模型、表格输出与一键入表。")}</small>
+          </div>
+          <ChevronRight size={15} />
+        </button>
+        <button className="spotlight-card" type="button" onClick={onOpenWriting}>
+          <Camera size={17} />
+          <div>
+            <strong>{copy(locale, "EE 写作过程与故事板")}</strong>
+            <small>{copy(locale, "可授权开启前台应用与时长读取、定时定格截图并生成证明 PDF。")}</small>
+          </div>
+          <ChevronRight size={15} />
+        </button>
+      </div>
 
       <div className="planning-strip">
         <PlanningButton
@@ -1966,7 +2456,7 @@ function FilterSelect({
 }
 
 function ProfileScreen({
-  name, onNameChange, onOpenWorkspace, onExport, onImport,
+  name, onNameChange, onOpenWorkspace, onOpenAi, onOpenWriting, onOpenSearch, onExport, onImport,
   tasks,
   curriculum,
   onOpenSettings,
@@ -1974,6 +2464,9 @@ function ProfileScreen({
   name: string;
   onNameChange: (name: string) => void;
   onOpenWorkspace: (page: WorkspacePage, course?: string) => void;
+  onOpenAi: () => void;
+  onOpenWriting: () => void;
+  onOpenSearch: () => void;
   onExport: () => void;
   onImport: (tasks: PlanoraItem[]) => void;
   tasks: PlanoraItem[];
@@ -2037,6 +2530,9 @@ function ProfileScreen({
       {editingName && <label className="workspace-search"><UserRound size={18}/><input aria-label={t("姓名")} maxLength={40} value={name} onChange={e => onNameChange(e.target.value)}/><button className="glass-action" onClick={() => setEditingName(false)}>{t("完成")}</button></label>}
       <SectionTitle title={workspaceText(locale, "课程与时间表")}/>
       <section className="settings-list">
+        <SettingsRow icon={Sparkles} title={copy(locale, "Planora AI")} value="Mini v10" onClick={onOpenAi}/>
+        <SettingsRow icon={Camera} title={copy(locale, "EE 写作过程")} value="PDF Storyboard" onClick={onOpenWriting}/>
+        <SettingsRow icon={Search} title={copy(locale, "搜索")} value="" onClick={onOpenSearch}/>
         <SettingsRow icon={BookOpen} title={workspaceText(locale, "课程")} value="" onClick={() => onOpenWorkspace("courses")}/>
         <SettingsRow icon={CalendarDays} title={workspaceText(locale, "时间表")} value="" onClick={() => onOpenWorkspace("timetable")}/>
         <SettingsRow icon={CheckCircle2} title={workspaceText(locale, "出勤")} value="" onClick={() => onOpenWorkspace("attendance")}/>
@@ -2270,6 +2766,14 @@ function SettingsScreen({
               {displayModeTitle(mode, locale)}
             </button>
           ))}
+        </section>
+        <SectionTitle title={copy(locale, "液态玻璃")} />
+        <section className="toggle-list">
+          <ToggleRow
+            title={copy(locale, "玻璃通透与虚化材质（可关闭）")}
+            checked={settings.liquidGlass}
+            onChange={(liquidGlass) => onChange({ ...settings, liquidGlass })}
+          />
         </section>
         <SectionTitle title={t("背景")} />
         <div className="background-grid">
@@ -2641,6 +3145,24 @@ function TaskDetailScreen({
           <section className="notes-panel">
             {task.notes ? t(task.notes) : t("暂无备注")}
           </section>
+
+          {task.gradeBadge && (
+            <>
+              <SectionTitle title={copy(locale, "ManageBac 成绩")} />
+              <section className="notes-panel grade-highlight">
+                <strong>{task.gradeBadge}</strong>
+              </section>
+            </>
+          )}
+
+          {task.remoteInstructions && (
+            <>
+              <SectionTitle title={copy(locale, "老师原话要求")} />
+              <section className="notes-panel literal-instructions">
+                {task.remoteInstructions}
+              </section>
+            </>
+          )}
 
           <button
             className="primary-button full"
@@ -3092,33 +3614,23 @@ function TabBar({
   onSelect: (tab: Tab) => void;
   onCreate: () => void;
 }) {
-  const { t } = useDemoCopy();
-  const tabs: { id: Tab; title: string; icon: LucideIcon }[] = [
-    { id: "home", title: t("首页"), icon: Home },
-    { id: "tasks", title: t("任务"), icon: ListChecks },
-    { id: "profile", title: t("我的"), icon: UserRound },
-    { id: "search", title: t("搜索"), icon: Search },
-  ];
+  const { locale, t } = useDemoCopy();
   return (
-    <div className="tab-bar">
-      <nav className="tab-cluster" aria-label={t("主导航")}>
-        {tabs.map((item) => (
-          <TabButton
-            key={item.id}
-            item={item}
-            active={active}
-            onSelect={onSelect}
-          />
-        ))}
+    <div className="tab-bar mobile-tabbar-5">
+      <nav className="tab-cluster-5" aria-label={t("主导航")}>
+        <TabButton item={{ id: "home", title: t("首页"), icon: Home }} active={active} onSelect={onSelect} />
+        <TabButton item={{ id: "tasks", title: t("任务"), icon: ListChecks }} active={active} onSelect={onSelect} />
+        <button
+          className="create-tab"
+          type="button"
+          onClick={onCreate}
+          aria-label={t("新建任务")}
+        >
+          <Plus />
+        </button>
+        <TabButton item={{ id: "courses", title: copy(locale, "课程"), icon: BookOpen }} active={active} onSelect={onSelect} />
+        <TabButton item={{ id: "ai", title: "AI", icon: Sparkles }} active={active} onSelect={onSelect} />
       </nav>
-      <button
-        className="create-tab"
-        type="button"
-        onClick={onCreate}
-        aria-label={t("新建任务")}
-      >
-        <Plus />
-      </button>
     </div>
   );
 }

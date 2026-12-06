@@ -778,6 +778,9 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
   }
 
   Widget _buildMobileHeader(bool fullBleedAssistant) {
+    final compactTasks = Platform.isAndroid ||
+        Platform.isIOS ||
+        MediaQuery.sizeOf(context).width < 700;
     final isPrimary = detail == null &&
         !(selectedCourse != null && screen == Screen.courses) &&
         (screen == Screen.home ||
@@ -834,7 +837,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                   maxLines: 1,
                 ),
               ),
-              if (screen == Screen.tasks && selected != null) ...[
+              if (!compactTasks && screen == Screen.tasks && selected != null) ...[
                 glyphButton(
                   Glyph.edit,
                   t('Edit Task', '编辑任务'),
@@ -3201,8 +3204,16 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
               ),
           ],
         );
+    final compactTasks = Platform.isAndroid ||
+        Platform.isIOS ||
+        MediaQuery.sizeOf(context).width < 700;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: EdgeInsets.fromLTRB(
+        compactTasks ? 12 : 16,
+        compactTasks ? 10 : 12,
+        compactTasks ? 12 : 16,
+        12,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -3211,12 +3222,15 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              LiquidSegmentedControl<int>(
-                value: filter,
-                values: const [0, 1, 2, 3, 4],
-                label: (i) => filterTitles[i],
-                onChanged: (i) => change(() => filter = i),
-                capture: capture,
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: LiquidSegmentedControl<int>(
+                  value: filter,
+                  values: const [0, 1, 2, 3, 4],
+                  label: (i) => filterTitles[i],
+                  onChanged: (i) => change(() => filter = i),
+                  capture: capture,
+                ),
               ),
               const SizedBox(width: 4),
               for (var i = 0; i < sourceTitles.length; i++)
@@ -3310,16 +3324,18 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
             ],
           ),
           const SizedBox(height: 7),
-          Divider(height: 1, color: line),
-          SizedBox(
-            height: 31,
-            child: cells(
-              headers,
-              head: true,
-              leading: selectingTasks ? const SizedBox(width: 40) : null,
+          if (!compactTasks) ...[
+            Divider(height: 1, color: line),
+            SizedBox(
+              height: 31,
+              child: cells(
+                headers,
+                head: true,
+                leading: selectingTasks ? const SizedBox(width: 40) : null,
+              ),
             ),
-          ),
-          Divider(height: 1, color: line),
+            Divider(height: 1, color: line),
+          ],
           if (rows.isEmpty)
             Expanded(
               child: Center(
@@ -3333,6 +3349,53 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                     ),
                   ),
                 ], gap: 12),
+              ),
+            )
+          else if (compactTasks)
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.only(top: 6, bottom: 16),
+                itemCount: rows.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  final rowId = string(row, 'id');
+                  final isChecked = selectedTaskIds.contains(rowId);
+                  void toggleSelection() => change(() {
+                    if (isChecked) {
+                      selectedTaskIds.remove(rowId);
+                    } else {
+                      selectedTaskIds.add(rowId);
+                    }
+                  });
+                  return plate(
+                    Row(
+                      children: [
+                        if (selectingTasks)
+                          Checkbox(
+                            value: isChecked,
+                            onChanged: (_) => toggleSelection(),
+                          ),
+                        Expanded(
+                          child: selectingTasks
+                              ? GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: toggleSelection,
+                                  child: IgnorePointer(
+                                    child: taskTile(row, rich: true),
+                                  ),
+                                )
+                              : taskTile(row, rich: true),
+                        ),
+                      ],
+                    ),
+                    radius: 18,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: selectingTasks ? 6 : 4,
+                      vertical: compactDensity ? 4 : 6,
+                    ),
+                  );
+                },
               ),
             )
           else
@@ -3416,7 +3479,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                 color: colors.onSurfaceVariant,
               ),
               const Spacer(),
-              if (selected != null && !selectingTasks)
+              if (!compactTasks && selected != null && !selectingTasks)
                 TextButton(
                   onPressed: () => showTask(selected!),
                   child: Text(t('Open Details', '打开详情')),
@@ -5149,8 +5212,8 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                 context: context,
                 builder: (dialog) => AlertDialog(
                   title: Text(title),
-                  content: SizedBox(
-                    width: 480,
+                  content: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
                     child: SingleChildScrollView(
                       child: column([
                         if (sender.isNotEmpty)

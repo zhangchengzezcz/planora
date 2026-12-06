@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:planora/main.dart';
+import 'package:planora/onboarding.dart';
 import 'package:planora/workspace.dart';
 
 void main() {
@@ -53,4 +54,82 @@ void main() {
       );
     }
   }
+
+  testWidgets('Narrow 360x780 phone renders Tasks cards and Welcome/Settings without overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final backup = {
+      'version': 1,
+      'tasks': [
+        {
+          'id': 't-mob-1',
+          'title': 'IB Physics Extended Essay Draft & Microgrid Simulation',
+          'subject': 'Physics HL',
+          'priority': 2,
+          'deadline': DateTime.now().add(const Duration(days: 2)).toIso8601String(),
+          'plannedDate': DateTime.now().toIso8601String(),
+          'percentageProgress': 0.65,
+          'isCompleted': false,
+          'source': 'managebac',
+          'remoteResult': '7 (94%)',
+        },
+      ],
+      'courses': [
+        {
+          'id': 'c-1',
+          'displayName': 'Physics HL',
+          'canonicalSubject': 'Physics HL',
+          'teacherNames': ['Dr. Chen'],
+        },
+      ],
+      'units': [],
+      'assessments': [],
+      'schedule': [],
+      'attendance': [],
+      'messages': [],
+    };
+    final db = Workspace(Directory.systemTemp, backup, {
+      'language': 'en',
+      'theme': 'light',
+      'liquidGlass': true,
+      'name': 'Mitty',
+    });
+
+    await tester.pumpWidget(Planora(db));
+    await tester.pumpAndSettle();
+
+    // Tasks card layout replaces crushed desktop multi-column table
+    await tester.tap(find.text('Tasks').last);
+    await tester.pumpAndSettle();
+    expect(find.text('IB Physics Extended Essay Draft & Microgrid Simulation'), findsOneWidget);
+
+    // Settings modal renders cleanly on 360px phone
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Appearance'), findsOneWidget);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Liquid Glass'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    // Welcome screen fits cleanly on 360x780 without clipping/overflow
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlanoraWelcomeScreen(
+          isUpgrade: false,
+          onContinue: () {},
+          onDecline: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Continue'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -115,6 +115,8 @@ class _PlanoraWelcomeScreenState extends State<PlanoraWelcomeScreen> {
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final canProceed = widget.isUpgrade || _hasAgreed;
+    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final compact = isMobile || MediaQuery.sizeOf(context).width < 600;
 
     Widget feature(Glyph icon, String title, String detail) => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -157,156 +159,188 @@ class _PlanoraWelcomeScreenState extends State<PlanoraWelcomeScreen> {
 
     return Scaffold(
       backgroundColor: dark ? const Color(0xff191a1d) : const Color(0xfff5f6f8),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Planora $kWindowsAppVersion',
-                  style: TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  t("What's New", '新功能'),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 28),
-                feature(
-                  Glyph.palette,
-                  t(
-                    'Native Windows 11 Mica, Clean Flat UI & 1:1 Mac Parity',
-                    'Windows 11 原生 Mica 背景与纯净描边界面',
-                  ),
-                  t(
-                    'Replaced artificial glass overlays with crisp hairline-bordered surfaces, native Mica translucency, full-screen Planora AI workspace, and Mac-aligned Settings & Courses.',
-                    '采用系统原生 Mica 质感与纯净轻描边控件，全面对齐 Mac 版课程、AI 全屏对话、独立账号浮层与分组设置中心。',
-                  ),
-                ),
-                const SizedBox(height: 24),
-                feature(
-                  Glyph.courses,
-                  t(
-                    'Universal ManageBac Sign-In & Complete Sync',
-                    'ManageBac 官方统一登录与全量同步',
-                  ),
-                  t(
-                    'Signs in directly through official ManageBac sign-in without typing school URLs manually; runs silently in the background and reads all courses, units, tasks, instructions, messages, and timetable.',
-                    '直接跳转 ManageBac 官方登录页，无需手输学校网址；日常更新后台静默读取，完整同步课程、单元、所有分科任务、老师原文、通知消息与课表。',
-                  ),
-                ),
-                const SizedBox(height: 24),
-                feature(
-                  Glyph.sparkles,
-                  t(
-                    'Local 3-Vendor GPU AI, Model Switcher & Tables',
-                    'Windows 三卡本机 AI 加速、单 API 切模型与表格渲染',
-                  ),
-                  t(
-                    'Supports NVIDIA CUDA, AMD Vulkan/ROCm, and Intel Vulkan/SYCL local GGUF acceleration alongside single-API model switching, auto web search, Markdown tables, and independent Windows updates.',
-                    '支持 NVIDIA/AMD/Intel 显卡加速运行 Windows 专用模型，同时支持单 API 切模型与思考档位、自主联网检索、Markdown 表格以及独立 Windows 更新通道。',
-                  ),
-                ),
-                const SizedBox(height: 30),
-                Text(
-                  t(
-                    'Learning content stays on this PC. Local GPU AI never sends data to the cloud; external providers only receive requests when you choose them.',
-                    '学习内容保存在本机 Windows 设备。本地离线模型不会上传任何数据；仅当你主动启用外部 API 时，才会将相应请求直接发给该服务商。',
-                  ),
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.45,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 18,
-                  runSpacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: () => _showDocument(privacy: false),
-                      child: Text('${t("Planora User Agreement", "Planora 用户协议")} >'),
-                    ),
-                    TextButton(
-                      onPressed: () => _showDocument(privacy: true),
-                      child: Text('${t("Planora Privacy Policy", "Planora 隐私政策")} >'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (widget.isUpgrade)
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              compact ? 20 : 32,
+              compact ? 20 : 40,
+              compact ? 20 : 32,
+              compact ? 32 : 48,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    t(
-                      'Choosing Agree and Continue confirms that you accept both documents.',
-                      '点击「同意并继续」即表示你接受上述两份文件。',
-                    ),
+                    'Planora $kWindowsAppVersion',
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: compact ? 28 : 34,
+                      fontWeight: FontWeight.w700,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    t("What's New", '新功能'),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
                       color: colors.onSurfaceVariant,
                     ),
-                  )
-                else
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: _hasAgreed,
-                    onChanged: (v) => setState(() => _hasAgreed = v ?? false),
-                    title: Text(
-                      t(
-                        'I agree to the User Agreement and Privacy Policy',
-                        '我同意《用户协议》和《隐私政策》',
-                      ),
-                      style: const TextStyle(fontSize: 13.5),
+                  ),
+                  SizedBox(height: compact ? 20 : 28),
+                  feature(
+                    Glyph.palette,
+                    isMobile
+                        ? t(
+                            'Toggleable Liquid Glass & iOS-Aligned Layout',
+                            '可开关液态玻璃与 iOS 对齐五标签界面',
+                          )
+                        : t(
+                            'Toggleable Liquid Glass & 1:1 Mac Parity',
+                            'Windows 液态玻璃与 1:1 Mac 对齐界面',
+                          ),
+                    isMobile
+                        ? t(
+                            'Switch between refractive translucent Liquid Glass and crisp flat surfaces in Settings, paired with a native 5-tab bottom bar (Home, Tasks, +, Courses, AI).',
+                            '可在外观设置自由开关液态玻璃或切换纯净平面风格，底部采用与 iOS 一致的「首页 · 任务 · + · 课程 · AI」五标签结构。',
+                          )
+                        : t(
+                            'Switch between refractive translucent Liquid Glass and crisp flat surfaces in Settings, paired with full-screen Planora AI and Mac-aligned Settings & Courses.',
+                            '支持在外观设置随时开启或关闭液态玻璃材质，搭配全屏 Planora AI 对话、独立账号浮层与分组设置中心。',
+                          ),
+                  ),
+                  const SizedBox(height: 20),
+                  feature(
+                    Glyph.courses,
+                    t(
+                      'Universal ManageBac Sign-In & Complete Sync',
+                      'ManageBac 官方统一登录与全量同步',
+                    ),
+                    t(
+                      'Signs in directly through official ManageBac sign-in without typing school URLs manually; runs silently in the background and reads all courses, units, tasks, instructions, messages, and timetable.',
+                      '直接跳转 ManageBac 官方登录页，无需手输学校网址；日常更新后台静默读取，完整同步课程、单元、所有分科任务、老师原文、通知消息与课表。',
                     ),
                   ),
-                const SizedBox(height: 20),
-                Center(
-                  child: Column(
+                  const SizedBox(height: 20),
+                  feature(
+                    Glyph.sparkles,
+                    isMobile
+                        ? t(
+                            'Planora AI, Model Switcher & Markdown Tables',
+                            'Planora AI 多模型切换与表格渲染',
+                          )
+                        : t(
+                            'Local 3-Vendor GPU AI, Model Switcher & Tables',
+                            'Windows 三卡本机 AI 加速、单 API 切模型与表格渲染',
+                          ),
+                    isMobile
+                        ? t(
+                            'Connect DeepSeek, OpenAI, Qwen, Kimi, or custom APIs with single-API model switching, auto web search, smart task context, and crisp Markdown tables.',
+                            '支持 DeepSeek、OpenAI、通义千问、Kimi 与自定义兼容端点，支持思考档位切换、自主联网搜索与 Markdown 表格渲染。',
+                          )
+                        : t(
+                            'Supports NVIDIA CUDA, AMD Vulkan/ROCm, and Intel Vulkan/SYCL local GGUF acceleration alongside single-API model switching, auto web search, Markdown tables, and independent Windows updates.',
+                            '支持 NVIDIA/AMD/Intel 显卡加速运行 Windows 专用模型，同时支持单 API 切模型与思考档位、自主联网检索、Markdown 表格以及独立 Windows 更新通道。',
+                          ),
+                  ),
+                  SizedBox(height: compact ? 22 : 30),
+                  Text(
+                    isMobile
+                        ? t(
+                            'Learning content stays on this device. External AI providers only receive requests when you choose and send them.',
+                            '学习内容仅保存在本机设备；仅当你主动发送对话时，才会将当前请求发往你选择的外部 AI 服务商。',
+                          )
+                        : t(
+                            'Learning content stays on this PC. Local GPU AI never sends data to the cloud; external providers only receive requests when you choose them.',
+                            '学习内容保存在本机 Windows 设备。本地离线模型不会上传任何数据；仅当你主动启用外部 API 时，才会将相应请求直接发给该服务商。',
+                          ),
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
                     children: [
-                      SizedBox(
-                        width: 290,
-                        height: 42,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            shape: const StadiumBorder(),
-                          ),
-                          onPressed: canProceed ? widget.onContinue : null,
-                          child: Text(
-                            widget.isUpgrade
-                                ? t('Agree and Continue', '同意并继续')
-                                : t('Continue', '继续'),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
                       TextButton(
-                        onPressed:
-                            widget.onDecline ??
-                            () {
-                              exit(0);
-                            },
-                        child: Text(t('Decline and Quit', '拒绝并退出')),
+                        onPressed: () => _showDocument(privacy: false),
+                        child: Text('${t("Planora User Agreement", "Planora 用户协议")} >'),
+                      ),
+                      TextButton(
+                        onPressed: () => _showDocument(privacy: true),
+                        child: Text('${t("Planora Privacy Policy", "Planora 隐私政策")} >'),
                       ),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  if (widget.isUpgrade)
+                    Text(
+                      t(
+                        'Choosing Agree and Continue confirms that you accept both documents.',
+                        '点击「同意并继续」即表示你接受上述两份文件。',
+                      ),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: _hasAgreed,
+                      onChanged: (v) => setState(() => _hasAgreed = v ?? false),
+                      title: Text(
+                        t(
+                          'I agree to the User Agreement and Privacy Policy',
+                          '我同意《用户协议》和《隐私政策》',
+                        ),
+                        style: const TextStyle(fontSize: 13.5),
+                      ),
+                    ),
+                  const SizedBox(height: 18),
+                  Center(
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          width: compact ? double.infinity : 290,
+                          height: 44,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: canProceed ? widget.onContinue : null,
+                            child: Text(
+                              widget.isUpgrade
+                                  ? t('Agree and Continue', '同意并继续')
+                                  : t('Continue', '继续'),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed:
+                              widget.onDecline ??
+                              () {
+                                exit(0);
+                              },
+                          child: Text(t('Decline and Quit', '拒绝并退出')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -322,32 +356,42 @@ class PlanoraAgreementDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     String t(String en, String zh) => _tr(context, en, zh);
+    final isMobile = Platform.isAndroid || Platform.isIOS;
     return AlertDialog(
       title: Text(
         privacy
             ? t('Planora Privacy Policy', 'Planora 隐私政策')
             : t('Planora User Agreement', 'Planora 用户协议'),
       ),
-      content: SizedBox(
-        width: 540,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 540),
         child: SingleChildScrollView(
           child: Text(
             privacy
-                ? t(
-                    '1. Local Data: Tasks, notes, courses, attendance, profile information, notices, and settings stay on your Windows PC.\n\n'
-                        '2. Planora AI: Local GGUF inference runs offline on your GPU/CPU. When you choose an external API, requests go directly to that provider and keys are protected via Windows DPAPI.\n\n'
-                        '3. ManageBac & Web Search: Sign-in connects directly to official ManageBac inside local WebView2 storage; web search sends only sanitized search keywords when enabled.',
-                    '1. 本机存储：任务、笔记、课程、出勤、个人资料、通知与设置均保存在你的 Windows 设备，不上传至任何第三方分析服务器。\n\n'
-                        '2. Planora AI：本地 GGUF 模型全程离线运行；仅当你选择外部模型 API 时才将当前请求发往所选服务商，密钥受 Windows DPAPI 加密保护。\n\n'
-                        '3. ManageBac 与联网搜索：官方登录直接通过本机 WebView2 与学校站点通信；联网搜索默认关闭，开启后仅发送脱敏检索词。',
-                  )
+                ? (isMobile
+                    ? t(
+                        '1. Local Data: Tasks, notes, courses, attendance, profile information, notices, and settings stay on your device.\n\n'
+                            '2. Planora AI: When you send a prompt using an external API, only that conversation request and any attached context are sent directly to your configured provider.\n\n'
+                            '3. ManageBac & Web Search: Sign-in connects directly to official ManageBac inside local WebView storage; web search sends only sanitized search keywords when enabled.',
+                        '1. 本机存储：任务、笔记、课程、出勤、个人资料、通知与设置均保存在你的设备本地，不上传至任何第三方分析服务器。\n\n'
+                            '2. Planora AI：仅当你主动选择外部模型 API 并发送对话时，当前请求及随附上下文才会直接发送至所选服务商。\n\n'
+                            '3. ManageBac 与联网搜索：官方登录直接通过本机内置浏览器与学校站点通信；联网搜索默认关闭，开启后仅发送脱敏检索词。',
+                      )
+                    : t(
+                        '1. Local Data: Tasks, notes, courses, attendance, profile information, notices, and settings stay on your Windows PC.\n\n'
+                            '2. Planora AI: Local GGUF inference runs offline on your GPU/CPU. When you choose an external API, requests go directly to that provider and keys are protected via Windows DPAPI.\n\n'
+                            '3. ManageBac & Web Search: Sign-in connects directly to official ManageBac inside local WebView2 storage; web search sends only sanitized search keywords when enabled.',
+                        '1. 本机存储：任务、笔记、课程、出勤、个人资料、通知与设置均保存在你的 Windows 设备，不上传至任何第三方分析服务器。\n\n'
+                            '2. Planora AI：本地 GGUF 模型全程离线运行；仅当你选择外部模型 API 时才将当前请求发往所选服务商，密钥受 Windows DPAPI 加密保护。\n\n'
+                            '3. ManageBac 与联网搜索：官方登录直接通过本机 WebView2 与学校站点通信；联网搜索默认关闭，开启后仅发送脱敏检索词。',
+                      ))
                 : t(
                     '1. Using Planora: Planora helps organize courses, assignments, and schedules. Keep backups of important tasks and always verify deadlines against your official ManageBac page.\n\n'
                         '2. AI Suggestions: Task extraction and priority suggestions are advisory; review schedules before applying them.\n\n'
-                        '3. Updates: Optional software and local model updates are managed in Settings -> Software Update.',
+                        '3. Updates: Optional software updates are managed in Settings -> Software Update.',
                     '1. 使用 Planora：用于规划个人学习与作业。重要任务建议保留 JSON 备份，截止日期与要求请以学校 ManageBac 官方页面为准。\n\n'
                         '2. 核对 AI 建议：任务提取、日程安排与优先级建议仅供参考，应用前请复核。\n\n'
-                        '3. 更新与选择：软件与本机模型更新均可在「设置 -> 软件更新」中自由管理。',
+                        '3. 更新与选择：软件与更新设置均可在「设置 -> 软件更新」中自由管理。',
                   ),
             style: const TextStyle(height: 1.5),
           ),
@@ -520,49 +564,53 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
         ? Colors.white.withValues(alpha: .10)
         : Colors.black.withValues(alpha: .09);
 
+    final compact = MediaQuery.sizeOf(context).width < 600;
+
     return Scaffold(
       backgroundColor: bg,
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-            child: Row(
-              children: [
-                Text(
-                  '${_step + 1} / 4',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: colors.onSurfaceVariant,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(compact ? 18 : 24, 12, compact ? 18 : 24, 0),
+              child: Row(
+                children: [
+                  Text(
+                    '${_step + 1} / 4',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () => unawaited(_skipOnboarding()),
-                  child: Text(t('Skip Setup', '跳过初始化')),
-                ),
-              ],
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => unawaited(_skipOnboarding()),
+                    child: Text(t('Skip Setup', '跳过初始化')),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 660),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 32,
-                    vertical: 20,
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 660),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 18 : 32,
+                      vertical: compact ? 12 : 20,
+                    ),
+                    child: switch (_step) {
+                      0 => _buildFeatures(t, colors),
+                      1 => _buildName(t, colors, cardBg, border),
+                      2 => _buildCurriculum(t, colors, cardBg, border),
+                      _ => _buildSubjects(t, colors, cardBg, border),
+                    },
                   ),
-                  child: switch (_step) {
-                    0 => _buildFeatures(t, colors),
-                    1 => _buildName(t, colors, cardBg, border),
-                    2 => _buildCurriculum(t, colors, cardBg, border),
-                    _ => _buildSubjects(t, colors, cardBg, border),
-                  },
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -586,49 +634,53 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
       ],
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Image.asset('assets/planora.png', width: 72, height: 72),
-        const SizedBox(height: 16),
-        const Text('Planora', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        Text(
-          t(
-            'Your IB & IGCSE tasks, ManageBac courses, and offline study assistant in one place.',
-            '集中管理 IB / IGCSE 作业任务、ManageBac 课程与本地智能规划助手。',
-          ),
-          style: TextStyle(fontSize: 15, color: colors.onSurfaceVariant),
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset('assets/planora.png', width: 72, height: 72),
+            const SizedBox(height: 16),
+            const Text('Planora', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Text(
+              t(
+                'Your IB & IGCSE tasks, ManageBac courses, and study assistant in one place.',
+                '集中管理 IB / IGCSE 作业任务、ManageBac 课程与智能学习规划助手。',
+              ),
+              style: TextStyle(fontSize: 15, color: colors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+            row(
+              Glyph.tasks,
+              t('Smart Task Planning', '智能任务规划'),
+              t('Track progress, priority, subtasks, and recurring deadlines cleanly.', '清晰追踪任务进度、紧迫度优先级、子步骤与重复日程。'),
+            ),
+            const SizedBox(height: 18),
+            row(
+              Glyph.courses,
+              t('Courses & ManageBac Sync', '课程与 ManageBac 同步'),
+              t('One-click sign-in reads courses, units, tasks, messages, and timetable.', '一键登录即同步课程单元、全科任务、老师原文、通知与课表。'),
+            ),
+            const SizedBox(height: 18),
+            row(
+              Glyph.attendance,
+              t('Weekly Attendance & Progress', '出勤与学习进度'),
+              t('Keep visual overview of attendance records and subject completion.', '直观查看每周课堂出勤统计与各科目学习进度。'),
+            ),
+            const SizedBox(height: 28),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: FilledButton(
+                onPressed: () => setState(() => _step = 1),
+                child: Text(t('Get Started →', '开始使用 →')),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 28),
-        row(
-          Glyph.tasks,
-          t('Smart Task Planning', '智能任务规划'),
-          t('Track progress, priority, subtasks, and recurring deadlines cleanly.', '清晰追踪任务进度、紧迫度优先级、子步骤与重复日程。'),
-        ),
-        const SizedBox(height: 20),
-        row(
-          Glyph.courses,
-          t('Courses & ManageBac Sync', '课程与 ManageBac 同步'),
-          t('One-click sign-in reads courses, units, tasks, messages, and timetable.', '一键登录即同步课程单元、全科任务、老师原文、通知与课表。'),
-        ),
-        const SizedBox(height: 20),
-        row(
-          Glyph.attendance,
-          t('Weekly Attendance & Progress', '出勤与学习进度'),
-          t('Keep visual overview of attendance records and subject completion.', '直观查看每周课堂出勤统计与各科目学习进度。'),
-        ),
-        const SizedBox(height: 36),
-        SizedBox(
-          width: double.infinity,
-          height: 44,
-          child: FilledButton(
-            onPressed: () => setState(() => _step = 1),
-            child: Text(t('Get Started →', '开始使用 →')),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -639,62 +691,66 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
     Color border,
   ) {
     final valid = _nameController.text.trim().isNotEmpty;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(child: Image.asset('assets/planora.png', width: 64, height: 64)),
-        const SizedBox(height: 16),
-        Text(
-          t('What should we call you?', '我们该如何称呼你？'),
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          t('This name will appear on your home page.', '此名字将显示在你的首页问候语中。'),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: colors.onSurfaceVariant),
-        ),
-        const SizedBox(height: 28),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: border),
-          ),
-          child: TextField(
-            controller: _nameController,
-            autofocus: true,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) {
-              if (_nameController.text.trim().isNotEmpty) {
-                setState(() => _step = 2);
-              }
-            },
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              hintText: t('Your name', '输入你的名字'),
-            ),
-          ),
-        ),
-        const SizedBox(height: 28),
-        Row(
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextButton(
-              onPressed: () => setState(() => _step = 0),
-              child: Text(t('Back', '返回')),
+            Center(child: Image.asset('assets/planora.png', width: 64, height: 64)),
+            const SizedBox(height: 16),
+            Text(
+              t('What should we call you?', '我们该如何称呼你？'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
             ),
-            const Spacer(),
-            FilledButton(
-              onPressed: valid ? () => setState(() => _step = 2) : null,
-              child: Text(t('Continue →', '继续 →')),
+            const SizedBox(height: 8),
+            Text(
+              t('This name will appear on your home page.', '此名字将显示在你的首页问候语中。'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: border),
+              ),
+              child: TextField(
+                controller: _nameController,
+                autofocus: true,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) {
+                  if (_nameController.text.trim().isNotEmpty) {
+                    setState(() => _step = 2);
+                  }
+                },
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  hintText: t('Your name', '输入你的名字'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () => setState(() => _step = 0),
+                  child: Text(t('Back', '返回')),
+                ),
+                const Spacer(),
+                FilledButton(
+                  onPressed: valid ? () => setState(() => _step = 2) : null,
+                  child: Text(t('Continue →', '继续 →')),
+                ),
+              ],
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 
@@ -750,38 +806,42 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
       );
     }
 
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          t('Choose Curriculum', '选择课程体系'),
-          style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          t('You can change this later in Settings.', '你随时可以在设置中切换。'),
-          style: TextStyle(color: colors.onSurfaceVariant),
-        ),
-        const SizedBox(height: 22),
-        card('IB', 'IB Diploma Programme', t('HL/SL subjects, TOK, EE & CAS', '包含 HL/SL 课程及 TOK、EE、CAS 核心要求')),
-        const SizedBox(height: 12),
-        card('IGCSE', 'Cambridge IGCSE', t('Foundation & extended international subjects', '涵盖 IGCSE 国际中学基础与进阶学科')),
-        const SizedBox(height: 28),
-        Row(
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextButton(
-              onPressed: () => setState(() => _step = 1),
-              child: Text(t('Back', '返回')),
+            Text(
+              t('Choose Curriculum', '选择课程体系'),
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
             ),
-            const Spacer(),
-            FilledButton(
-              onPressed: () => setState(() => _step = 3),
-              child: Text(t('Continue →', '继续 →')),
+            const SizedBox(height: 6),
+            Text(
+              t('You can change this later in Settings.', '你随时可以在设置中切换。'),
+              style: TextStyle(color: colors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 20),
+            card('IB', 'IB Diploma Programme', t('HL/SL subjects, TOK, EE & CAS', '包含 HL/SL 课程及 TOK、EE、CAS 核心要求')),
+            const SizedBox(height: 12),
+            card('IGCSE', 'Cambridge IGCSE', t('Foundation & extended international subjects', '涵盖 IGCSE 国际中学基础与进阶学科')),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () => setState(() => _step = 1),
+                  child: Text(t('Back', '返回')),
+                ),
+                const Spacer(),
+                FilledButton(
+                  onPressed: () => setState(() => _step = 3),
+                  child: Text(t('Continue →', '继续 →')),
+                ),
+              ],
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 
@@ -924,24 +984,33 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        Row(
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             TextButton(
               onPressed: () => setState(() => _step = 2),
               child: Text(t('Back', '返回')),
             ),
-            const Spacer(),
-            TextButton(
-              onPressed: () => unawaited(_skipOnboarding()),
-              child: Text(t('Skip for Now', '暂不连接，直接进入')),
-            ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _selectedSubjects.isNotEmpty
-                  ? () => unawaited(_finishOnboarding())
-                  : null,
-              child: Text(t('Finish', '完成')),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton(
+                  onPressed: () => unawaited(_skipOnboarding()),
+                  child: Text(t('Skip for Now', '暂不连接，直接进入')),
+                ),
+                FilledButton(
+                  onPressed: _selectedSubjects.isNotEmpty
+                      ? () => unawaited(_finishOnboarding())
+                      : null,
+                  child: Text(t('Finish', '完成')),
+                ),
+              ],
             ),
           ],
         ),
