@@ -9,6 +9,35 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.5</title>
+            <pubDate>Sun, 06 Dec 2026 12:29:04 +0800</pubDate>
+            <sparkle:version>68</sparkle:version>
+            <sparkle:shortVersionString>2.5.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.5
+
+## 中文
+- **macOS 写作过程与 AI 优化**：
+  - 修复 Mac AI 输入法上屏时的占位符重叠问题，保持权限与持久化签名（Team `TK2NMDS7ZC`）跨更新免重复授权。
+  - EE 写作过程支持按用户确认授权读取**前台应用与使用时长**并导出至故事板 PDF，同时保留键鼠活动记录。
+- **网页交互演示全新升级（区分电脑版与手机版）**：
+  - 浏览器演示页面与苹果风格产品官网分离，并在桌面端提供**「电脑版 Desktop / 手机版 Mobile」实时切换**：电脑版展示完整双栏仪表盘、侧边导航、任务分栏检查器与全屏面板；手机版采用与 iOS/Android 一致的 5 标签底部导航，同时修复移动端界面堆叠与顶部按钮遮挡问题。
+  - 交互演示新增 **Planora AI / Mini v10**（含 Markdown 表格与一键加入任务）、**EE 写作过程与前置授权提示**、ManageBac 老师原文与可开关液态玻璃材质演示。
+- **Android 移动端界面修复（独立 `planora for android/` 工程）**：
+  - 修复手机窄屏下的任务多列文字挤压堆叠、欢迎页文案平台适配、安全区底部间距及设置弹窗行宽溢出问题。
+
+## English
+- **macOS Writing Process & AI Polish**:
+  - Fixed macOS IME pre-edit placeholder overlap in Planora AI, kept persistent Team `TK2NMDS7ZC` signing for uninterrupted Screen Recording & Input Monitoring TCC permissions across updates, and added opt-in Foreground App Usage & Active Time tracking with Storyboard PDF export.
+- **Upgraded Interactive Web Demo (Desktop & Mobile Editions)**:
+  - Separated from the Apple-style product showcase (`web-demo/product/`), the live browser demo now provides distinct **Desktop Edition** (sidebar navigation, split Tasks inspector, multi-column dashboard) and **Mobile Edition** (iOS/Android-aligned 5-tab bar) views, updated with **Planora AI / Mini v10** (Markdown tables & task drafts), **EE Writing Process** (consent flow & app usage chart), ManageBac literal instructions, and a live **Liquid Glass** toggle, while fixing all mobile overlapping and stacking bugs.
+- **Android Mobile UI Fixes (`planora for android/`)**:
+  - Replaced crushed multi-column desktop task rows on phones with clean mobile task cards, made onboarding copy platform-accurate with proper SafeArea bottom clearance, and constrained narrow Settings rows/pickers to prevent overflow on 360px devices.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.5/Planora-2.5.5-macOS.zip" length="22511558" type="application/octet-stream" sparkle:edSignature="uAzmlC9OQqyuyI8vMi3aUAgDKInOwjaFlCXFwxDJNOUFVDl/bwnebaqHKVXybjzpiCQxVgBuAAfko2oWELfmBA=="/>
+        </item>
+        <item>
             <title>2.5.4</title>
             <pubDate>Fri, 04 Dec 2026 19:40:26 +0800</pubDate>
             <sparkle:version>67</sparkle:version>
@@ -57,29 +86,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   - Fixed multi-line text coordinate flipping during macOS Storyboard rendering so activity statistics and selection audit lines never overlap.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.3/Planora-2.5.3-macOS.zip" length="22425433" type="application/octet-stream" sparkle:edSignature="nNgeyfLRLgOOTNY8tFg7Zm8ZY5k6RWI8cPQpaMga8l7vX4lOp51fcjzRRmQvmv8gCqKV1l4sQ7wtttxfiHW6Cg=="/>
-        </item>
-        <item>
-            <title>2.5.2</title>
-            <pubDate>Thu, 03 Dec 2026 23:17:50 +0800</pubDate>
-            <sparkle:version>65</sparkle:version>
-            <sparkle:shortVersionString>2.5.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.2
-
-## 中文
-- **Storyboard 全面升级为 A4 竖版并强化审计说明**：macOS 与 Windows 统一改为 **A4 竖版（595 × 842 pt）** 导出（2×3 排版调整为竖向 2 列 3 行），并在首页顶部以醒目的纯黑加粗「完整性说明」及逐条「未选时间点 / 已删除时间点」完整记录筛选与删除痕迹。
-- **macOS 写作过程导出与交互同步优化**：为 H.265 视频编码与 Storyboard 逐页渲染加入内存释放池与降采样缩略图加速；同步去除截图卡片圆角裁切、升级清晰的蓝/白选中圆圈与红色删除按钮（含「删除仍会被记录」双重确认提示），并在导出弹窗提前提示审计记录。
-- **Windows 端全面对齐 macOS 体验与多项修复**：
-  - 无边框单栏窗口融入桌面（彻底移除多余白边与额外标题栏，消息铃铛与窗口三键右侧融合），支持从开始菜单或快捷方式单实例唤醒后台窗口。
-  - 修复 ManageBac 出勤率同步解析（对齐 macOS 课表抓取与 Weekly Class Attendance 详情回退）及日历周/月视图、3 模式课程成绩图表、学习进度去玻璃卡片、统一学科配色、全端任务 ManageBac 完成印章与自绘 SVG 图标、移除已完成任务多余百分比，并替换原生下拉菜单与分段控件为圆角样式。
-
-## English
-- **Portrait A4 Storyboards & Prominent Selection Audit (macOS & Windows)**: Switched Storyboard PDF & PNG export to **Portrait A4 (595 × 842 pt)** with a vertical 2×3 grid, and added a clear bold header audit block listing **Selection Audit** counts plus dedicated **Unselected times** and **Deleted times** lists whenever frames are excluded or removed.
-- **macOS Writing Process Optimization & UI Polish**: Added `autoreleasepool` memory scoping and thumbnail downsampling during Storyboard/HEVC exports, removed rounded frame crops, upgraded selection rings & red delete actions with double-confirmation audit warnings, and added an upfront audit reminder in the export sheet.
-- **Windows macOS-Parity & Fixes**: Edge-style borderless top chrome with single-instance background wakeup, Week/Month Home calendar parity, 2-mode Home & 3-mode Course grade charts with unified subject tinting, de-glassed Learning Progress, universal ManageBac completion seals, custom SVG glyphs, ManageBac attendance scraping fixes, and rounded dropdown/segmented controls.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.2/Planora-2.5.2-macOS.zip" length="22401892" type="application/octet-stream" sparkle:edSignature="8h/5HruvsI6TVaGpe4wqdp8QVtQ44TsWe8Fdn51BSl3VLDSiE+gHtSd6Rjkts4OGz4IbUhcfkgDv71882QZ8CA=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -172,6 +178,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: Wb3FoOUa9pw0BotN0p23kO5//ZNegf8sb9KDAPVPbCMI6SexU/7uK4u7zIFZCYRNVYOyCT65iJxdtu4Vh5puCg==
-length: 17362
+edSignature: sua/2XQb5i35ekB9SOXvuaisal6LrZoy6JsK1sjJuvZqOo6l5TdYZs6ysjvmH2t0KAVN2+U0/GTQHX0pc+kBAw==
+length: 17398
 -->
