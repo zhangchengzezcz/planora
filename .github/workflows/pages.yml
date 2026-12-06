@@ -8,8 +8,6 @@ on:
       - "web-demo/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
-  release:
-    types: [published]
   schedule:
     - cron: "27 4 * * *"
 

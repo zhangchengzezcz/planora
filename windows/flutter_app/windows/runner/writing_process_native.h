@@ -73,6 +73,7 @@ struct InputTelemetryDelta {
 bool StartInputTelemetry();
 InputTelemetryDelta TakeInputTelemetryDelta();
 InputTelemetryDelta StopInputTelemetry();
+std::string GetForegroundAppName();
 
 }  // namespace writing_process
 

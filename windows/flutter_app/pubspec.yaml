@@ -22,3 +22,5 @@ flutter:
   uses-material-design: false
   assets:
     - assets/planora.png
+  shaders:
+    - shaders/liquid_glass.frag

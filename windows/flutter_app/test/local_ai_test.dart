@@ -159,6 +159,25 @@ void main() {
     expect(selected, 1);
     expect(find.text('Obsidian'), findsOneWidget);
     expect(find.text('Quick'), findsOneWidget);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: LiquidGlassScope(
+          enabled: false,
+          child: Scaffold(
+            body: Column(
+              children: [
+                LiquidPane(child: Text('FlatPane')),
+                LiquidPill(active: true, child: Text('FlatPill')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('FlatPane'), findsOneWidget);
+    expect(find.text('FlatPill'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

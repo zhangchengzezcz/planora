@@ -34,16 +34,23 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Install dependencies, analyze, and test
+      - name: Analyze and test shared Flutter app
         working-directory: windows/flutter_app
         run: |
           flutter pub get
           flutter analyze --no-pub
           flutter test --no-pub
 
-      - name: Ensure Android Gradle wrapper from Flutter SDK
-        working-directory: windows/flutter_app
+      - name: Prepare space-free workspace link and dependencies for Android
         run: |
+          ln -sfn "$GITHUB_WORKSPACE/planora for android" "$GITHUB_WORKSPACE/planora_android"
+          cd "$GITHUB_WORKSPACE/planora_android"
+          flutter pub get
+          flutter analyze --no-pub
+
+      - name: Ensure Android Gradle wrapper from Flutter SDK
+        run: |
+          cd "$GITHUB_WORKSPACE/planora_android"
           flutter create --platforms=android --org com.zhangchengze --project-name planora /tmp/flutter_android_template
           cp /tmp/flutter_android_template/android/gradlew android/gradlew
           cp /tmp/flutter_android_template/android/gradlew.bat android/gradlew.bat
@@ -55,9 +62,6 @@ jobs:
           sed -i 's/-Xmx8G/-Xmx4G/g; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=2G/g' android/gradle.properties
           grep -qxF 'android.enableJetifier=true' android/gradle.properties || echo 'android.enableJetifier=true' >> android/gradle.properties
           chmod +x android/gradlew
-          cat android/gradle/wrapper/gradle-wrapper.properties
-          cat android/settings.gradle.kts
-          cat android/gradle.properties
 
       - name: Patch legacy pub plugins for AGP 9 ProGuard file name
         run: |
@@ -65,7 +69,6 @@ jobs:
             sed -i "s/getDefaultProguardFile('proguard-android.txt')/getDefaultProguardFile('proguard-android-optimize.txt')/g; s/getDefaultProguardFile(\"proguard-android.txt\")/getDefaultProguardFile(\"proguard-android-optimize.txt\")/g" {} +
 
       - name: Build universal Android APK
-        working-directory: windows/flutter_app
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
@@ -83,6 +86,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_STORE_FILE"
           unset ANDROID_KEYSTORE_BASE64
           test -s "$ANDROID_STORE_FILE"
+          cd "$GITHUB_WORKSPACE/planora_android"
           flutter build apk --release --no-pub
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
           ls -lh build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
@@ -93,12 +97,14 @@ jobs:
           # Planora Android 2.5.4
 
           ## 中文
-          - **首次发布通用 Android 安装包（`Planora-2.5.4-Android.apk`）**：支持 arm64 / armv7 / x86_64 架构手机与平板。
-          - **与 iOS 完全一致的 5 标签底部导航界面**：包含「首页」、「任务」、居中高亮绿色 `+`「新建任务」、「课程」与「Planora AI」，并支持手机端 ManageBac WebView 登录同步与本地持久化存储。
+          - **独立 Flutter Android 工程（`planora for android/`）打包发布**：通用 APK（`Planora-2.5.4-Android.apk`），支持 arm64 / armv7 / x86_64 设备。
+          - **与 iOS 完全一致的 5 标签底部导航界面**：包含「首页」、「任务」、居中高亮绿色 `+`「新建任务」、「课程」与「Planora AI」。
+          - **可开关的液态玻璃视觉材质**：支持实时模糊、镜面高光着色器与渐变底栏，可在「外观设置」中随时开启或关闭。
 
           ## English
-          - **Universal Android APK (`Planora-2.5.4-Android.apk`)**: Built for `arm64-v8a`, `armeabi-v7a`, and `x86_64` Android phones and tablets.
-          - **iOS-Identical 5-Tab Mobile UI**: Matches the iOS bottom tab bar (**Home**, **Tasks**, centered `+` **New**, **Courses**, **AI**) with native Android local workspace storage and ManageBac WebView sync.
+          - **Universal Android APK (`Planora-2.5.4-Android.apk`)**: Built from `planora for android/` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
+          - **iOS-Identical 5-Tab Mobile UI**: Matches the iOS bottom tab bar (**Home**, **Tasks**, centered `+` **New**, **Courses**, **AI**).
+          - **Toggleable Liquid Glass Material**: Features translucent backdrop blur and specular rim lighting shaders, toggleable anytime in Appearance settings.
           EOF
 
       - name: Publish Android GitHub Release
@@ -107,8 +113,9 @@ jobs:
           TAG: ${{ inputs.tag_name || 'android-v2.5.4' }}
           TITLE: ${{ inputs.release_title || 'Planora Android 2.5.4' }}
         run: |
+          APK="$GITHUB_WORKSPACE/planora_android/build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk"
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" windows/flutter_app/build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk --repo "${{ github.repository }}" --clobber
+            gh release upload "$TAG" "$APK" --repo "${{ github.repository }}" --clobber
           else
             gh release create "$TAG" \
               --repo "${{ github.repository }}" \
@@ -116,5 +123,5 @@ jobs:
               --title "$TITLE" \
               --notes-file /tmp/android-notes.md \
               --latest=false \
-              windows/flutter_app/build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
+              "$APK"
           fi

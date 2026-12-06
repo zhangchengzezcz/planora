@@ -273,6 +273,52 @@ String formatWritingInputStatsSummary({
   return (chinese ? '工作期间操作统计：' : 'Activity Stats (While Recording): ') + body;
 }
 
+Map<String, int> sanitizeWritingAppUsage(Map<Object?, Object?> raw) {
+  final cleaned = <String, int>{};
+  for (final entry in raw.entries) {
+    final name = entry.key?.toString().trim() ?? '';
+    final val = entry.value;
+    final secs = val is num ? val.toInt() : 0;
+    if (name.isNotEmpty && secs > 0) {
+      cleaned[name] = (cleaned[name] ?? 0) + secs;
+    }
+  }
+  return cleaned;
+}
+
+String formatWritingAppUsageSummary({
+  required Map<String, int> appUsageSeconds,
+  required bool chinese,
+  bool includePrefix = true,
+  int limit = 5,
+}) {
+  final cleaned = sanitizeWritingAppUsage(appUsageSeconds);
+  final total = cleaned.values.fold<int>(0, (sum, v) => sum + v);
+  if (total <= 0) return '';
+  final entries = cleaned.entries.toList()
+    ..sort((a, b) {
+      final c = b.value.compareTo(a.value);
+      return c != 0 ? c : a.key.toLowerCase().compareTo(b.key.toLowerCase());
+    });
+
+  String fmtSecs(int secs) {
+    final h = secs ~/ 3600;
+    final m = (secs % 3600) ~/ 60;
+    final s = secs % 60;
+    if (h > 0) return chinese ? '$h小时$m分' : '${h}h ${m}m';
+    if (m > 0) return chinese ? '$m分钟' : '${m}m';
+    return chinese ? '$s秒' : '${s}s';
+  }
+
+  final parts = entries.take(math.max(1, limit)).map((e) {
+    final pct = ((e.value / total) * 100.0).round();
+    return '${e.key} ${fmtSecs(e.value)} ($pct%)';
+  }).toList();
+  final body = parts.join(' · ');
+  if (!includePrefix) return body;
+  return (chinese ? '应用使用时长：' : 'App Usage & Time: ') + body;
+}
+
 Future<WritingStoryboardExportResult> exportWritingStoryboard({
   required String projectTitle,
   String? linkedTaskTitle,
@@ -289,6 +335,7 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
   int inputMouseDistancePx = 0,
   int inputTrackedSeconds = 0,
   bool keyboardTelemetryAuthorized = false,
+  Map<String, int> appUsageSeconds = const {},
   required WritingStoryboardOptions options,
   required String outputPath,
   MethodChannel channel = const MethodChannel('planora/window'),
@@ -342,6 +389,7 @@ Future<WritingStoryboardExportResult> exportWritingStoryboard({
         inputMouseDistancePx: inputMouseDistancePx,
         inputTrackedSeconds: inputTrackedSeconds,
         keyboardTelemetryAuthorized: keyboardTelemetryAuthorized,
+        appUsageSeconds: appUsageSeconds,
         interruptions: interruptions,
         allSelectedFrames: selectedFrames,
         pageFrames: slice,
@@ -507,6 +555,7 @@ Future<ui.Image> _renderStoryboardPageImage({
   required int inputMouseDistancePx,
   required int inputTrackedSeconds,
   required bool keyboardTelemetryAuthorized,
+  required Map<String, int> appUsageSeconds,
   required WritingInterruptionSummary interruptions,
   required List<StoryboardFrameEntry> allSelectedFrames,
   required List<StoryboardFrameEntry> pageFrames,
@@ -626,6 +675,28 @@ Future<ui.Image> _renderStoryboardPageImage({
         maxLines: 2,
       );
       cursorY += metaH + 10.0;
+
+      final appUsageSummary = formatWritingAppUsageSummary(
+        appUsageSeconds: appUsageSeconds,
+        chinese: chinese,
+        includePrefix: true,
+      );
+      if (appUsageSummary.isNotEmpty) {
+        final appH = _paintText(
+          canvas,
+          appUsageSummary,
+          Offset(marginX, cursorY),
+          width - marginX * 2,
+          TextStyle(
+            fontFamily: fontFamily,
+            color: black,
+            fontSize: 19,
+            fontWeight: FontWeight.w600,
+          ),
+          maxLines: 3,
+        );
+        cursorY += appH + 8.0;
+      }
 
       final hasInputStats = inputTrackedSeconds > 0 ||
           inputKeyPresses > 0 ||

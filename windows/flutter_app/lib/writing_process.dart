@@ -147,6 +147,8 @@ class WritingProject {
   int inputMouseDistancePx;
   int inputTrackedSeconds;
   bool keyboardTelemetryAuthorized;
+  Map<String, int> appUsageSeconds;
+  bool appUsageTrackingAuthorized;
 
   WritingProject({
     required this.id,
@@ -165,11 +167,17 @@ class WritingProject {
     this.inputMouseDistancePx = 0,
     this.inputTrackedSeconds = 0,
     bool keyboardTelemetryAuthorized = false,
+    Map<String, int>? appUsageSeconds,
+    bool appUsageTrackingAuthorized = false,
   }) : intervalSeconds = clampWritingInterval(intervalSeconds),
        frames = frames ?? <WritingFrame>[],
        deletedTimestamps = deletedTimestamps ?? <DateTime>[],
        keyboardTelemetryAuthorized =
-           keyboardTelemetryAuthorized || inputKeyPresses > 0;
+           keyboardTelemetryAuthorized || inputKeyPresses > 0,
+       appUsageSeconds = sanitizeWritingAppUsage(appUsageSeconds ?? const {}),
+       appUsageTrackingAuthorized =
+           appUsageTrackingAuthorized ||
+           sanitizeWritingAppUsage(appUsageSeconds ?? const {}).isNotEmpty;
 
   List<WritingFrame> get sortedFrames {
     final copy = [...frames];
@@ -223,8 +231,29 @@ class WritingProject {
     includePrefix: includePrefix,
   );
 
+  Map<String, int> mergedAppUsage([Map<String, int> extra = const {}]) {
+    final merged = Map<String, int>.from(appUsageSeconds);
+    for (final entry in sanitizeWritingAppUsage(extra).entries) {
+      merged[entry.key] = (merged[entry.key] ?? 0) + entry.value;
+    }
+    return merged;
+  }
+
+  String formattedAppUsageSummary({
+    required bool chinese,
+    Map<String, int> extraAppUsage = const {},
+    bool includePrefix = true,
+  }) => formatWritingAppUsageSummary(
+    appUsageSeconds: mergedAppUsage(extraAppUsage),
+    chinese: chinese,
+    includePrefix: includePrefix,
+  );
+
   factory WritingProject.fromJson(Map<String, dynamic> json) {
     final keys = math.max(0, (json['inputKeyPresses'] as num?)?.toInt() ?? 0);
+    final rawAppUsage = json['appUsageSeconds'] is Map
+        ? sanitizeWritingAppUsage(Map<Object?, Object?>.from(json['appUsageSeconds'] as Map))
+        : <String, int>{};
     return WritingProject(
       id: json['id']?.toString() ?? uuid(),
       title: json['title']?.toString() ?? 'Untitled Essay',
@@ -265,6 +294,9 @@ class WritingProject {
       ),
       keyboardTelemetryAuthorized:
           json['keyboardTelemetryAuthorized'] == true || keys > 0,
+      appUsageSeconds: rawAppUsage,
+      appUsageTrackingAuthorized:
+          json['appUsageTrackingAuthorized'] == true || rawAppUsage.isNotEmpty,
     );
   }
 
@@ -288,6 +320,9 @@ class WritingProject {
     if (inputTrackedSeconds > 0) 'inputTrackedSeconds': inputTrackedSeconds,
     if (keyboardTelemetryAuthorized)
       'keyboardTelemetryAuthorized': keyboardTelemetryAuthorized,
+    if (appUsageSeconds.isNotEmpty) 'appUsageSeconds': appUsageSeconds,
+    if (appUsageTrackingAuthorized)
+      'appUsageTrackingAuthorized': appUsageTrackingAuthorized,
   };
 }
 
@@ -451,6 +486,8 @@ class WritingProcessController extends ChangeNotifier {
   int sessionMouseClicks = 0;
   int sessionMouseScrolls = 0;
   int sessionMouseDistancePx = 0;
+  final Map<String, int> sessionAppUsageSeconds = <String, int>{};
+  String? currentForegroundApp;
   int secondsUntilNextCapture = 0;
   DateTime? lastCaptureAt;
   String? lastError;
@@ -652,6 +689,17 @@ class WritingProcessController extends ChangeNotifier {
     if (count > 0) _notify();
   }
 
+  Future<void> setAppUsageConsent(String projectId, bool authorized) async {
+    final p = _findProject(projectId);
+    if (p == null) return;
+    if (p.appUsageTrackingAuthorized != authorized) {
+      p.appUsageTrackingAuthorized = authorized;
+      p.updatedAt = DateTime.now();
+      await store.saveProject(p);
+      _notify();
+    }
+  }
+
   Future<void> startRecording(String projectId) async {
     final p = _findProject(projectId);
     if (p == null) return;
@@ -756,6 +804,8 @@ class WritingProcessController extends ChangeNotifier {
     sessionMouseClicks = 0;
     sessionMouseScrolls = 0;
     sessionMouseDistancePx = 0;
+    sessionAppUsageSeconds.clear();
+    currentForegroundApp = null;
   }
 
   void _applyInputDeltaMap(Map<Object?, Object?>? raw) {
@@ -773,6 +823,15 @@ class WritingProcessController extends ChangeNotifier {
       0,
       (raw['mouseDistancePx'] as num?)?.toInt() ?? 0,
     );
+    final pid = recordingProjectId;
+    final p = pid == null ? null : _findProject(pid);
+    if (p != null && p.appUsageTrackingAuthorized) {
+      final fg = raw['foregroundApp']?.toString().trim() ?? '';
+      if (fg.isNotEmpty) {
+        currentForegroundApp = fg;
+        sessionAppUsageSeconds[fg] = (sessionAppUsageSeconds[fg] ?? 0) + 1;
+      }
+    }
   }
 
   Future<void> _startInputTracking(WritingProject p) async {
@@ -830,7 +889,8 @@ class WritingProcessController extends ChangeNotifier {
         sessionKeyPresses > 0 ||
         sessionMouseClicks > 0 ||
         sessionMouseScrolls > 0 ||
-        sessionMouseDistancePx > 0;
+        sessionMouseDistancePx > 0 ||
+        sessionAppUsageSeconds.isNotEmpty;
     if (!hasDelta) return;
     if (sessionElapsedSeconds > 0) {
       p.totalActiveSeconds += sessionElapsedSeconds;
@@ -853,6 +913,16 @@ class WritingProcessController extends ChangeNotifier {
     if (sessionMouseDistancePx > 0) {
       p.inputMouseDistancePx += sessionMouseDistancePx;
       sessionMouseDistancePx = 0;
+    }
+    if (sessionAppUsageSeconds.isNotEmpty) {
+      for (final entry in sessionAppUsageSeconds.entries) {
+        if (entry.value > 0) {
+          p.appUsageSeconds[entry.key] =
+              (p.appUsageSeconds[entry.key] ?? 0) + entry.value;
+        }
+      }
+      p.appUsageTrackingAuthorized = true;
+      sessionAppUsageSeconds.clear();
     }
     p.updatedAt = DateTime.now();
     await store.saveProject(p);
@@ -1000,6 +1070,7 @@ class WritingProcessController extends ChangeNotifier {
       inputMouseDistancePx: project.inputMouseDistancePx,
       inputTrackedSeconds: project.inputTrackedSeconds,
       keyboardTelemetryAuthorized: project.keyboardTelemetryAuthorized,
+      appUsageSeconds: project.appUsageSeconds,
       options: options,
       outputPath: outputPath,
       channel: _channel,
@@ -1055,6 +1126,47 @@ class WritingProcessView extends StatefulWidget {
 
 class _WritingProcessViewState extends State<WritingProcessView> {
   WritingFrameFilter _filter = WritingFrameFilter.all;
+  final Set<String> _appUsageDecisionMade = <String>{};
+
+  Future<void> _confirmAndStartRecording(WritingProject project) async {
+    if (project.appUsageTrackingAuthorized ||
+        _appUsageDecisionMade.contains(project.id)) {
+      await c.startRecording(project.id);
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('Track Foreground App Usage & Time?', '开启应用使用时长统计？')),
+        content: Text(
+          t(
+            'When enabled, Planora records only the active foreground application name and duration while EE recording is running (never window text or typed characters), and prints the breakdown on page 1 of your Storyboard. Keyboard and mouse counts stay recorded.',
+            '开启后，EE 录屏期间将统计前台使用的应用名称与停留时长（不读取窗口文本或输入文字），并在导出的 Storyboard 开头自动写出；键盘与鼠标统计也会同步保留。请确认是否同意开启？',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(t('Cancel', '取消')),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'without_apps'),
+            child: Text(t('Record Without App Tracking', '仅录屏（不记录应用时长）')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'agree'),
+            child: Text(t('Agree & Start Recording', '同意并开始录屏')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    _appUsageDecisionMade.add(project.id);
+    await c.setAppUsageConsent(project.id, choice == 'agree');
+    if (mounted) {
+      await c.startRecording(project.id);
+    }
+  }
 
   String t(String en, String zh) =>
       Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
@@ -1412,6 +1524,41 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                             color: colors.onSurfaceVariant,
                           ),
                         ),
+                        if (project.appUsageSeconds.isNotEmpty ||
+                            (recThis &&
+                                (project.appUsageTrackingAuthorized ||
+                                    c.sessionAppUsageSeconds.isNotEmpty))) ...[
+                          const SizedBox(height: 3),
+                          Builder(
+                            builder: (_) {
+                              final zh =
+                                  Localizations.localeOf(context).languageCode ==
+                                  'zh';
+                              final summary = project.formattedAppUsageSummary(
+                                chinese: zh,
+                                extraAppUsage: recThis
+                                    ? c.sessionAppUsageSeconds
+                                    : const {},
+                                includePrefix: true,
+                              );
+                              return Text(
+                                summary.isEmpty
+                                    ? t(
+                                        'App Usage & Time: Recording active window…',
+                                        '应用使用时长：正在统计前台应用时长…',
+                                      )
+                                    : summary,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.onSurface,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              );
+                            },
+                          ),
+                        ],
                         if (project.hasInputStats || recThis || pausedThis) ...[
                           const SizedBox(height: 3),
                           Text(
@@ -1556,7 +1703,7 @@ class _WritingProcessViewState extends State<WritingProcessView> {
                     ),
                   ] else
                     FilledButton.icon(
-                      onPressed: () => unawaited(c.startRecording(project.id)),
+                      onPressed: () => unawaited(_confirmAndStartRecording(project)),
                       icon: Mark(
                         Glyph.record,
                         size: 16,

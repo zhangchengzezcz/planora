@@ -1171,4 +1171,53 @@ InputTelemetryDelta StopInputTelemetry() {
   return delta;
 }
 
+std::string GetForegroundAppName() {
+  HWND hwnd = GetForegroundWindow();
+  if (!hwnd) return "";
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == 0) return "";
+  HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!proc) return "";
+
+  wchar_t exe_buf[MAX_PATH * 2]{};
+  DWORD exe_len = static_cast<DWORD>(std::size(exe_buf));
+  BOOL ok = QueryFullProcessImageNameW(proc, 0, exe_buf, &exe_len);
+  CloseHandle(proc);
+  if (!ok || exe_len == 0) return "";
+
+  std::filesystem::path exe_path(std::wstring(exe_buf, exe_len));
+  std::wstring stem = exe_path.stem().wstring();
+  if (stem.empty()) return "";
+
+  std::wstring lower;
+  lower.reserve(stem.size());
+  for (wchar_t ch : stem) {
+    lower.push_back(static_cast<wchar_t>(towlower(ch)));
+  }
+
+  if (lower == L"winword") return "Microsoft Word";
+  if (lower == L"powerpnt") return "Microsoft PowerPoint";
+  if (lower == L"excel") return "Microsoft Excel";
+  if (lower == L"onenote") return "OneNote";
+  if (lower == L"msedge") return "Microsoft Edge";
+  if (lower == L"chrome") return "Google Chrome";
+  if (lower == L"firefox") return "Firefox";
+  if (lower == L"code") return "Visual Studio Code";
+  if (lower == L"acrobat" || lower == L"acrord32") return "Adobe Acrobat";
+  if (lower == L"notion") return "Notion";
+  if (lower == L"obsidian") return "Obsidian";
+  if (lower == L"wps" || lower == L"et" || lower == L"wpp") return "WPS Office";
+  if (lower == L"planora") return "Planora";
+
+  int utf8_len = WideCharToMultiByte(
+      CP_UTF8, 0, stem.c_str(), static_cast<int>(stem.size()),
+      nullptr, 0, nullptr, nullptr);
+  if (utf8_len <= 0) return "";
+  std::string out(utf8_len, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, stem.c_str(), static_cast<int>(stem.size()),
+                      out.data(), utf8_len, nullptr, nullptr);
+  return out;
+}
+
 }  // namespace writing_process

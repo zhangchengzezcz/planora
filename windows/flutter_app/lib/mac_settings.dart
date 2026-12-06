@@ -1408,13 +1408,34 @@ class MacSettingsBody extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             MacFormSection(
+              title: t('Visual Material (Windows & Android)', '视觉材质（Windows 与 Android）'),
+              footer: t(
+                'Refractive translucent Liquid Glass surfaces with blur and specular highlights. Turn off for crisp opaque flat surfaces.',
+                '为卡片、分段控制器与底栏启用带模糊和镜面高光的液态玻璃材质；关闭后切换为简洁纯色平面样式。',
+              ),
+              children: [
+                MacFormRow(
+                  label: t('Liquid Glass', '液态玻璃'),
+                  trailing: Switch(
+                    value: db.preferences['liquidGlass'] != false,
+                    onChanged: (v) => updatePrefs({'liquidGlass': v}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            MacFormSection(
               children: [
                 MacFormRow(
                   icon: Glyph.refresh,
                   iconColor: colors.primary,
                   label: t('Reset Appearance', '重置外观'),
                   trailing: const SizedBox.shrink(),
-                  onTap: () => updatePrefs({'theme': 'system', 'accent': 'ocean'}),
+                  onTap: () => updatePrefs({
+                    'theme': 'system',
+                    'accent': 'ocean',
+                    'liquidGlass': true,
+                  }),
                 ),
               ],
             ),

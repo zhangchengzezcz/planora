@@ -1882,10 +1882,11 @@ private struct MacIMEAwareChatEditor: View {
     let canSendText: (String) -> Bool
     let onSendText: (String) -> Void
     @State private var measuredHeight: CGFloat = 24
+    @State private var hasEditorContent = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if text.isEmpty {
+            if text.isEmpty && !hasEditorContent {
                 Text(placeholder)
                     .font(.system(size: 14))
                     .foregroundStyle(.tertiary)
@@ -1898,6 +1899,7 @@ private struct MacIMEAwareChatEditor: View {
                 isFocused: $isFocused,
                 focusToken: focusToken,
                 measuredHeight: $measuredHeight,
+                hasEditorContent: $hasEditorContent,
                 canSendText: canSendText,
                 onSendText: onSendText
             )
@@ -1911,6 +1913,7 @@ private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
     @Binding var isFocused: Bool
     let focusToken: Int
     @Binding var measuredHeight: CGFloat
+    @Binding var hasEditorContent: Bool
     let canSendText: (String) -> Bool
     let onSendText: (String) -> Void
 
@@ -1950,12 +1953,25 @@ private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
                 }
             }
         }
+        textView.onContentPresenceChange = { hasContent in
+            DispatchQueue.main.async {
+                if context.coordinator.parent.hasEditorContent != hasContent {
+                    context.coordinator.parent.hasEditorContent = hasContent
+                }
+            }
+        }
 
         scrollView.documentView = textView
         context.coordinator.textView = textView
         context.coordinator.scrollView = scrollView
         context.coordinator.lastFocusToken = focusToken
-        DispatchQueue.main.async { context.coordinator.recalculateHeight() }
+        DispatchQueue.main.async {
+            let initialHasContent = textView.hasMarkedText() || !textView.string.isEmpty
+            if context.coordinator.parent.hasEditorContent != initialHasContent {
+                context.coordinator.parent.hasEditorContent = initialHasContent
+            }
+            context.coordinator.recalculateHeight()
+        }
         return scrollView
     }
 
@@ -1970,6 +1986,14 @@ private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
             textView.string = text
             context.coordinator.recalculateHeight()
         }
+        let liveHasContent = textView.hasMarkedText() || !textView.string.isEmpty
+        if hasEditorContent != liveHasContent {
+            DispatchQueue.main.async {
+                if context.coordinator.parent.hasEditorContent != liveHasContent {
+                    context.coordinator.parent.hasEditorContent = liveHasContent
+                }
+            }
+        }
         if focusToken != context.coordinator.lastFocusToken {
             context.coordinator.lastFocusToken = focusToken
             DispatchQueue.main.async {
@@ -1982,6 +2006,11 @@ private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
 
     final class IMEChatNSTextView: NSTextView {
         var onFocusChange: ((Bool) -> Void)?
+        var onContentPresenceChange: ((Bool) -> Void)?
+
+        private func notifyContentPresence() {
+            onContentPresenceChange?(hasMarkedText() || !string.isEmpty)
+        }
 
         override func becomeFirstResponder() -> Bool {
             let ok = super.becomeFirstResponder()
@@ -1993,6 +2022,31 @@ private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
             let ok = super.resignFirstResponder()
             if ok { onFocusChange?(false) }
             return ok
+        }
+
+        override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+            super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+            notifyContentPresence()
+        }
+
+        override func unmarkText() {
+            super.unmarkText()
+            notifyContentPresence()
+        }
+
+        override func insertText(_ string: Any, replacementRange: NSRange) {
+            super.insertText(string, replacementRange: replacementRange)
+            notifyContentPresence()
+        }
+
+        override func deleteBackward(_ sender: Any?) {
+            super.deleteBackward(sender)
+            notifyContentPresence()
+        }
+
+        override func didChangeText() {
+            super.didChangeText()
+            notifyContentPresence()
         }
     }
 
@@ -2009,6 +2063,10 @@ private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
+            let liveHasContent = textView.hasMarkedText() || !textView.string.isEmpty
+            if parent.hasEditorContent != liveHasContent {
+                parent.hasEditorContent = liveHasContent
+            }
             if parent.text != textView.string {
                 parent.text = textView.string
             }
@@ -2032,6 +2090,7 @@ private struct MacIMEAwareTextViewRepresentable: NSViewRepresentable {
                     parent.onSendText(liveText)
                     textView.unmarkText()
                     textView.string = ""
+                    parent.hasEditorContent = false
                     recalculateHeight()
                 }
                 return true

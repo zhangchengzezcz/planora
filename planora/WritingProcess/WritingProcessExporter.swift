@@ -646,6 +646,23 @@ enum WritingProcessExporter {
             )
             cursorY += metaH + 6
 
+            let appUsageSummary = project.formattedAppUsageSummary(isChinese: isChinese, includePrefix: true)
+            if !appUsageSummary.isEmpty {
+                let appFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+                let appH = ceil(measureTextHeight(appUsageSummary, width: usableHeaderW, font: appFont))
+                let appRect = cgRect(topLeftX: marginX, topLeftY: cursorY, width: usableHeaderW, height: appH + 4, pageHeight: pageHeight)
+                drawText(
+                    appUsageSummary,
+                    in: ctx,
+                    rect: appRect,
+                    pageHeight: pageHeight,
+                    font: appFont,
+                    color: pureBlack,
+                    lineBreakMode: .byWordWrapping
+                )
+                cursorY += appH + 5
+            }
+
             if project.hasInputStats {
                 let statsText = project.formattedInputStats(isChinese: isChinese, includePrefix: true)
                 let statsFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)

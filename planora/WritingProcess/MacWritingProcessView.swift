@@ -83,6 +83,8 @@ struct MacWritingProcessView: View {
     @State private var isShowingStoryboardExport = false
     @State private var frameToDelete: WritingFrame?
     @State private var isConfirmingDeleteExcluded = false
+    @State private var pendingConsentProjectID: UUID?
+    @State private var appUsageDecisionMadeProjectIDs: Set<UUID> = []
 
     private let gridColumns = [
         GridItem(.adaptive(minimum: 205, maximum: 260), spacing: 14, alignment: .top)
@@ -204,6 +206,35 @@ struct MacWritingProcessView: View {
             Text(t(
                 "Excluded image files will be permanently removed, but their timestamps will remain recorded in the exported Storyboard audit trail.",
                 "删除后这些未选图片文件将从本地移除，但它们的拍摄时间点仍会被保留并记录在导出的 Storyboard 审计说明中。"
+            ))
+        }
+        .alert(
+            t("Track Foreground App Usage & Time?", "开启应用使用时长统计？"),
+            isPresented: Binding(
+                get: { pendingConsentProjectID != nil },
+                set: { if !$0 { pendingConsentProjectID = nil } }
+            ),
+            presenting: pendingConsentProjectID
+        ) { projectID in
+            Button(t("Agree & Start Recording", "同意并开始录屏")) {
+                appUsageDecisionMadeProjectIDs.insert(projectID)
+                controller.setAppUsageConsent(projectID: projectID, authorized: true)
+                pendingConsentProjectID = nil
+                Task { await controller.startRecording(projectID: projectID) }
+            }
+            Button(t("Record Without App Tracking", "仅录屏（不记录应用时长）")) {
+                appUsageDecisionMadeProjectIDs.insert(projectID)
+                controller.setAppUsageConsent(projectID: projectID, authorized: false)
+                pendingConsentProjectID = nil
+                Task { await controller.startRecording(projectID: projectID) }
+            }
+            Button(t("Cancel", "取消"), role: .cancel) {
+                pendingConsentProjectID = nil
+            }
+        } message: { _ in
+            Text(t(
+                "When enabled, Planora records only the active foreground application name and duration while EE recording is running (never window text or typed characters), and prints the breakdown on page 1 of your Storyboard. Keyboard and mouse counts stay recorded.",
+                "开启后，EE 录屏期间将记录前台使用的应用名称与停留时长（不读取窗口文本或输入内容），并在导出的 Storyboard 开头自动统计展示；键盘与鼠标统计也会同步保留。请确认是否同意开启？"
             ))
         }
     }
@@ -390,22 +421,31 @@ struct MacWritingProcessView: View {
                         Text(t("Screen Recording Permission Required", "需要授予「屏幕录制」权限"))
                             .font(.subheadline.weight(.semibold))
                         Text(t(
-                            "Grant Planora access to capture the full desktop across Word, browsers, and PDFs.",
-                            "授权后可完整录制全屏界面（包含 Word、浏览器资料、PDF 文献等）。"
+                            "Grant access to capture Word, browsers, and PDFs. Upgrading from older builds? Tap Reset Legacy Entry once; future updates keep permission.",
+                            "授权后可录制全屏（含 Word、浏览器、PDF）。从旧版升级若开关无效请点「重置旧授权」一次，此后更新不再重置。"
                         ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button(t("Authorize", "请求授权")) {
-                        if !controller.requestPermission() {
-                            controller.openScreenRecordingSettings()
+                        Task {
+                            _ = controller.requestPermission()
+                            await controller.refreshPermissionLive()
+                            if !controller.hasScreenPermission {
+                                controller.openScreenRecordingSettings()
+                            }
                         }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    Button(t("Open Settings", "打开系统设置")) {
-                        controller.openScreenRecordingSettings()
+                    Button(t("Reset Legacy Entry", "重置旧授权")) {
+                        controller.resetStaleScreenPermissionAndRequest()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Button(t("Refresh", "刷新状态")) {
+                        Task { await controller.refreshPermissionLive() }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -423,7 +463,7 @@ struct MacWritingProcessView: View {
                             .font(.subheadline.weight(.semibold))
                         Text(t(
                             "Allow global keystroke counting across Word and browsers (counts only, never logs typed text). Mouse activity is always recorded.",
-                            "授权后可在工作期间统计 Word 与浏览器内的键盘敲击次数（仅计数，绝不记录输入文字内容）；鼠标点击、滚轮与移动统计默认自动开启。"
+                            "授权后可统计 Word 与浏览器内键盘敲击次数（仅计数）；如旧版授权失效可点「重置旧授权」。"
                         ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -436,8 +476,8 @@ struct MacWritingProcessView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    Button(t("Open Settings", "打开系统设置")) {
-                        controller.openInputMonitoringSettings()
+                    Button(t("Reset Legacy Entry", "重置旧授权")) {
+                        controller.resetStaleInputPermissionAndRequest()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -493,8 +533,22 @@ struct MacWritingProcessView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                    let isChinese = WritingProcessController.localized("en", "zh") == "zh"
+                    let appUsageText = project.formattedAppUsageSummary(
+                        isChinese: isChinese,
+                        extraAppUsage: isRecordingThis ? controller.sessionAppUsageSeconds : [:],
+                        includePrefix: true
+                    )
+                    if !appUsageText.isEmpty || (isRecordingThis && project.appUsageTrackingAuthorized) {
+                        Text(appUsageText.isEmpty
+                            ? t("App Usage & Time: Recording active window…", "应用使用时长：正在统计前台应用时长…")
+                            : appUsageText)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.primary.opacity(0.85))
+                            .lineLimit(1)
+                    }
+
                     if project.hasInputStats || isRecordingThis || isPausedThis {
-                        let isChinese = WritingProcessController.localized("en", "zh") == "zh"
                         let telemetryText = project.formattedInputStats(
                             isChinese: isChinese,
                             extraKeyPresses: isRecordingThis ? controller.sessionKeyPresses : 0,
@@ -602,7 +656,11 @@ struct MacWritingProcessView: View {
                     .buttonStyle(.bordered)
                 } else {
                     Button {
-                        Task { await controller.startRecording(projectID: project.id) }
+                        if project.appUsageTrackingAuthorized || appUsageDecisionMadeProjectIDs.contains(project.id) {
+                            Task { await controller.startRecording(projectID: project.id) }
+                        } else {
+                            pendingConsentProjectID = project.id
+                        }
                     } label: {
                         Label(
                             isOtherActive ? t("Switch & Record", "切换并开始录制") : t("Start Recording", "开始录屏采集"),

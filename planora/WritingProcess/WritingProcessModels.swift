@@ -51,6 +51,8 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
     var inputMouseDistancePx: Int
     var inputTrackedSeconds: Int
     var keyboardTelemetryAuthorized: Bool
+    var appUsageSeconds: [String: Int]
+    var appUsageTrackingAuthorized: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -69,6 +71,8 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         case inputMouseDistancePx
         case inputTrackedSeconds
         case keyboardTelemetryAuthorized
+        case appUsageSeconds
+        case appUsageTrackingAuthorized
     }
 
     init(
@@ -87,7 +91,9 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         inputMouseScrolls: Int = 0,
         inputMouseDistancePx: Int = 0,
         inputTrackedSeconds: Int = 0,
-        keyboardTelemetryAuthorized: Bool = false
+        keyboardTelemetryAuthorized: Bool = false,
+        appUsageSeconds: [String: Int] = [:],
+        appUsageTrackingAuthorized: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -105,6 +111,8 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         self.inputMouseDistancePx = max(0, inputMouseDistancePx)
         self.inputTrackedSeconds = max(0, inputTrackedSeconds)
         self.keyboardTelemetryAuthorized = keyboardTelemetryAuthorized || inputKeyPresses > 0
+        self.appUsageSeconds = Self.sanitizedAppUsage(appUsageSeconds)
+        self.appUsageTrackingAuthorized = appUsageTrackingAuthorized || !self.appUsageSeconds.isEmpty
     }
 
     init(from decoder: Decoder) throws {
@@ -126,6 +134,9 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         self.inputMouseDistancePx = max(0, try container.decodeIfPresent(Int.self, forKey: .inputMouseDistancePx) ?? 0)
         self.inputTrackedSeconds = max(0, try container.decodeIfPresent(Int.self, forKey: .inputTrackedSeconds) ?? 0)
         self.keyboardTelemetryAuthorized = (try container.decodeIfPresent(Bool.self, forKey: .keyboardTelemetryAuthorized) ?? false) || decodedKeys > 0
+        let rawApps = try container.decodeIfPresent([String: Int].self, forKey: .appUsageSeconds) ?? [:]
+        self.appUsageSeconds = Self.sanitizedAppUsage(rawApps)
+        self.appUsageTrackingAuthorized = (try container.decodeIfPresent(Bool.self, forKey: .appUsageTrackingAuthorized) ?? false) || !self.appUsageSeconds.isEmpty
     }
 
     static let allowedIntervals = [30, 60, 120, 300]
@@ -242,6 +253,87 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
         return (isChinese ? "工作期间操作统计：" : "Activity Stats (While Recording): ") + body
     }
 
+    static func sanitizedAppUsage(_ raw: [String: Int]) -> [String: Int] {
+        var cleaned: [String: Int] = [:]
+        for (key, value) in raw where value > 0 {
+            let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                cleaned[trimmed, default: 0] += value
+            }
+        }
+        return cleaned
+    }
+
+    func mergedAppUsage(extra: [String: Int] = [:]) -> [String: Int] {
+        var merged = Self.sanitizedAppUsage(appUsageSeconds)
+        for (key, value) in Self.sanitizedAppUsage(extra) {
+            merged[key, default: 0] += value
+        }
+        return merged
+    }
+
+    func topAppUsageEntries(extra: [String: Int] = [:], limit: Int = 6) -> [WritingAppUsageEntry] {
+        let merged = mergedAppUsage(extra: extra)
+        let sorted = merged
+            .map { WritingAppUsageEntry(appName: $0.key, seconds: $0.value) }
+            .sorted {
+                if $0.seconds != $1.seconds { return $0.seconds > $1.seconds }
+                return $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending
+            }
+        return Array(sorted.prefix(max(1, limit)))
+    }
+
+    func formattedAppUsageSummary(
+        isChinese: Bool,
+        extraAppUsage: [String: Int] = [:],
+        includePrefix: Bool = true
+    ) -> String {
+        Self.formatAppUsageSummary(
+            mergedAppUsage(extra: extraAppUsage),
+            isChinese: isChinese,
+            includePrefix: includePrefix
+        )
+    }
+
+    static func formatAppUsageSummary(
+        _ usage: [String: Int],
+        isChinese: Bool,
+        includePrefix: Bool = true,
+        limit: Int = 5
+    ) -> String {
+        let cleaned = sanitizedAppUsage(usage)
+        let total = cleaned.values.reduce(0, +)
+        guard total > 0 else { return "" }
+        let entries = cleaned
+            .map { WritingAppUsageEntry(appName: $0.key, seconds: $0.value) }
+            .sorted {
+                if $0.seconds != $1.seconds { return $0.seconds > $1.seconds }
+                return $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending
+            }
+            .prefix(max(1, limit))
+
+        func fmtDuration(_ secs: Int) -> String {
+            let h = secs / 3600
+            let m = (secs % 3600) / 60
+            let s = secs % 60
+            if h > 0 {
+                return isChinese ? "\(h)小时\(m)分" : "\(h)h \(m)m"
+            }
+            if m > 0 {
+                return isChinese ? "\(m)分钟" : "\(m)m"
+            }
+            return isChinese ? "\(s)秒" : "\(s)s"
+        }
+
+        let parts = entries.map { entry -> String in
+            let pct = Int(((Double(entry.seconds) / Double(total)) * 100.0).rounded())
+            return "\(entry.appName) \(fmtDuration(entry.seconds)) (\(pct)%)"
+        }
+        let body = parts.joined(separator: " · ")
+        if !includePrefix { return body }
+        return (isChinese ? "应用使用时长：" : "App Usage & Time: ") + body
+    }
+
     var interruptionSummary: WritingInterruptionSummary {
         Self.computeInterruptions(timestamps: allCapturedTimestamps, intervalSeconds: intervalSeconds)
     }
@@ -278,6 +370,12 @@ nonisolated struct WritingProject: Codable, Equatable, Identifiable, Sendable {
 nonisolated struct WritingInterruptionSummary: Equatable, Sendable {
     let count: Int
     let totalBreakSeconds: Int
+}
+
+nonisolated struct WritingAppUsageEntry: Equatable, Identifiable, Sendable {
+    let appName: String
+    let seconds: Int
+    var id: String { appName }
 }
 
 nonisolated enum WritingExportLanguage: String, Codable, CaseIterable, Identifiable, Sendable {

@@ -399,7 +399,13 @@ bool FlutterWindow::OnCreate() {
           flutter::EncodableValue(d.mouse_scrolls);
       reply[flutter::EncodableValue("mouseDistancePx")] =
           flutter::EncodableValue(d.mouse_distance_px);
+      reply[flutter::EncodableValue("foregroundApp")] =
+          flutter::EncodableValue(writing_process::GetForegroundAppName());
       result->Success(flutter::EncodableValue(std::move(reply)));
+      return;
+    } else if (call.method_name() == "getForegroundApp") {
+      result->Success(
+          flutter::EncodableValue(writing_process::GetForegroundAppName()));
       return;
     } else if (call.method_name() == "stopInputTracking") {
       auto d = writing_process::StopInputTelemetry();

@@ -305,5 +305,23 @@ void main() {
     });
     expect(legacy.hasInputStats, isFalse);
     expect(legacy.inputKeyPresses, 0);
+    expect(legacy.appUsageSeconds, isEmpty);
+    expect(legacy.appUsageTrackingAuthorized, isFalse);
+
+    final withApps = WritingProject(
+      id: 'proj-apps',
+      title: 'App Usage Essay',
+      createdAt: now,
+      updatedAt: now,
+      totalActiveSeconds: 900,
+      appUsageSeconds: const {'Microsoft Word': 600, 'Google Chrome': 300},
+      appUsageTrackingAuthorized: true,
+    );
+    final roundtrippedApps = WritingProject.fromJson(withApps.toJson());
+    expect(roundtrippedApps.appUsageTrackingAuthorized, isTrue);
+    expect(roundtrippedApps.appUsageSeconds['Microsoft Word'], 600);
+    final appSummaryZh = roundtrippedApps.formattedAppUsageSummary(chinese: true);
+    expect(appSummaryZh.contains('Microsoft Word'), isTrue);
+    expect(appSummaryZh.contains('Google Chrome'), isTrue);
   });
 }

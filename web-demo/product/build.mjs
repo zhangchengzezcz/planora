@@ -1,6 +1,6 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { render } from './render.mjs';
+import { featureSlugs, render, renderFeaturePage } from './render.mjs';
 import { selectReleases } from './releases.mjs';
 
 const destination = resolve(process.argv[2] || 'out/product');
@@ -14,17 +14,22 @@ if (process.env.GITHUB_TOKEN) headers.Authorization = 'Bearer ' + process.env.GI
 let data;
 if (fixture) data = JSON.parse(await readFile(fixture, 'utf8'));
 else {
-  const res = await fetch('https://api.github.com/repos/zhangchengzezcz/planora/releases?per_page=100', {headers, signal:AbortSignal.timeout(20000)});
+  const res = await fetch('https://api.github.com/repos/zhangchengzezcz/planora/releases?per_page=100', { headers, signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw Error('GitHub Releases: ' + res.status);
   data = await res.json();
 }
 const releases = selectReleases(data);
-await mkdir(destination + '/en', {recursive:true});
-await cp(new URL('media',source), destination + '/media', {recursive:true});
-await cp(new URL('site.css',source), destination + '/site.css');
-await cp(new URL('site.js',source), destination + '/site.js');
-for (const [lang,file] of [['zh','index.html'],['en','en/index.html']]) {
-  await writeFile(destination + '/' + file, render(lang,releases,{site, assets, demo}));
+await mkdir(destination + '/en', { recursive: true });
+await cp(new URL('media', source), destination + '/media', { recursive: true });
+await cp(new URL('site.css', source), destination + '/site.css');
+await cp(new URL('site.js', source), destination + '/site.js');
+for (const [lang, file] of [['zh', 'index.html'], ['en', 'en/index.html']]) {
+  await writeFile(destination + '/' + file, render(lang, releases, { site, assets, demo }));
+  for (const slug of featureSlugs) {
+    const dir = destination + (lang === 'en' ? '/en' : '') + '/features/' + slug;
+    await mkdir(dir, { recursive: true });
+    await writeFile(dir + '/index.html', renderFeaturePage(lang, slug, releases, { site, assets, demo }));
+  }
 }
-await writeFile(destination + '/releases.json', JSON.stringify(releases,null,2) + '\n');
-console.log('Planora official downloads:', releases.mac.version, releases.windows.version);
+await writeFile(destination + '/releases.json', JSON.stringify(releases, null, 2) + '\n');
+console.log('Planora official downloads:', releases.mac.version, releases.windows.version, releases.android?.version || 'none');

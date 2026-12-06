@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -157,31 +158,34 @@ class _Planora extends State<Planora> {
       rootHome = Desk(db: db, updatePreferences: () => setState(() {}));
     }
 
-    return MaterialApp(
-      title: 'Planora',
-      debugShowCheckedModeBanner: false,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
-      themeMode: db.theme == 'dark'
-          ? ThemeMode.dark
-          : db.theme == 'light'
-          ? ThemeMode.light
-          : ThemeMode.system,
-      locale: selected == 'zh'
-          ? const Locale('zh', 'CN')
-          : selected == 'en'
-          ? const Locale('en')
-          : null,
-      supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
-      localeListResolutionCallback: (preferred, supported) {
-        for (final locale in preferred ?? const <Locale>[]) {
-          if (locale.languageCode == 'zh') return const Locale('zh', 'CN');
-          if (locale.languageCode == 'en') return const Locale('en');
-        }
-        return const Locale('en');
-      },
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: rootHome,
+    return LiquidGlassScope(
+      enabled: db.preferences['liquidGlass'] != false,
+      child: MaterialApp(
+        title: 'Planora',
+        debugShowCheckedModeBanner: false,
+        theme: theme(Brightness.light),
+        darkTheme: theme(Brightness.dark),
+        themeMode: db.theme == 'dark'
+            ? ThemeMode.dark
+            : db.theme == 'light'
+            ? ThemeMode.light
+            : ThemeMode.system,
+        locale: selected == 'zh'
+            ? const Locale('zh', 'CN')
+            : selected == 'en'
+            ? const Locale('en')
+            : null,
+        supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
+        localeListResolutionCallback: (preferred, supported) {
+          for (final locale in preferred ?? const <Locale>[]) {
+            if (locale.languageCode == 'zh') return const Locale('zh', 'CN');
+            if (locale.languageCode == 'en') return const Locale('en');
+          }
+          return const Locale('en');
+        },
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: rootHome,
+      ),
     );
   }
 }
@@ -915,39 +919,34 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       );
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: barBg,
-        border: Border(top: BorderSide(color: line, width: 0.6)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 60,
-          child: Row(
-            children: [
-              tabItem(Glyph.home, t('Home', '首页'), Screen.home),
-              tabItem(Glyph.tasks, t('Tasks', '任务'), Screen.tasks),
-              Expanded(
-                child: Center(
-                  child: Tooltip(
-                    message: t('New Task', '新建任务'),
-                    child: Material(
-                      color: activeColor,
-                      shape: const CircleBorder(),
-                      elevation: 2,
-                      child: InkWell(
-                        onTap: () => edit(),
-                        customBorder: const CircleBorder(),
-                        child: SizedBox(
-                          width: 44,
-                          height: 44,
-                          child: Center(
-                            child: Mark(
-                              Glyph.plus,
-                              size: 20,
-                              color: dark ? Colors.black : Colors.white,
-                            ),
+    final glassOn = LiquidGlassScope.isEnabled(context);
+    final barContent = SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 60,
+        child: Row(
+          children: [
+            tabItem(Glyph.home, t('Home', '首页'), Screen.home),
+            tabItem(Glyph.tasks, t('Tasks', '任务'), Screen.tasks),
+            Expanded(
+              child: Center(
+                child: Tooltip(
+                  message: t('New Task', '新建任务'),
+                  child: Material(
+                    color: activeColor,
+                    shape: const CircleBorder(),
+                    elevation: glassOn ? 4 : 2,
+                    child: InkWell(
+                      onTap: () => edit(),
+                      customBorder: const CircleBorder(),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: Mark(
+                            Glyph.plus,
+                            size: 20,
+                            color: dark ? Colors.black : Colors.white,
                           ),
                         ),
                       ),
@@ -955,10 +954,40 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              tabItem(Glyph.courses, t('Courses', '课程'), Screen.courses),
-              tabItem(Glyph.sparkles, 'AI', Screen.assistant),
-            ],
+            ),
+            tabItem(Glyph.courses, t('Courses', '课程'), Screen.courses),
+            tabItem(Glyph.sparkles, 'AI', Screen.assistant),
+          ],
+        ),
+      ),
+    );
+
+    if (!glassOn) {
+      return Container(
+        decoration: BoxDecoration(
+          color: barBg,
+          border: Border(top: BorderSide(color: line, width: 0.6)),
+        ),
+        child: barContent,
+      );
+    }
+
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          decoration: BoxDecoration(
+            color: barBg.withValues(alpha: dark ? .74 : .78),
+            border: Border(
+              top: BorderSide(
+                color: dark
+                    ? Colors.white.withValues(alpha: .16)
+                    : Colors.white.withValues(alpha: .90),
+                width: 0.8,
+              ),
+            ),
           ),
+          child: barContent,
         ),
       ),
     );

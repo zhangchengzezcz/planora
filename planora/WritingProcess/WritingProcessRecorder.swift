@@ -70,6 +70,8 @@ final class WritingProcessController {
     var sessionMouseClicks: Int = 0
     var sessionMouseScrolls: Int = 0
     var sessionMouseDistancePx: Int = 0
+    var sessionAppUsageSeconds: [String: Int] = [:]
+    var currentForegroundAppName: String?
     var secondsUntilNextCapture: Int = 0
     var isCapturingFrame: Bool = false
     var isScreenLockedOrAsleep: Bool = false
@@ -120,6 +122,19 @@ final class WritingProcessController {
         hasInputPermission = CGPreflightListenEventAccess()
     }
 
+    func refreshPermissionLive() async {
+        refreshPermission()
+        guard !hasScreenPermission else { return }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            if !content.displays.isEmpty {
+                hasScreenPermission = true
+            }
+        } catch {
+            // Keep existing status quietly without surfacing spurious permission probe errors.
+        }
+    }
+
     @discardableResult
     func requestPermission() -> Bool {
         let granted = CGRequestScreenCaptureAccess()
@@ -137,6 +152,29 @@ final class WritingProcessController {
         return hasInputPermission
     }
 
+    func resetStaleScreenPermissionAndRequest() {
+        Self.resetTCCEntry(service: "ScreenCapture")
+        _ = requestPermission()
+        openScreenRecordingSettings()
+    }
+
+    func resetStaleInputPermissionAndRequest() {
+        Self.resetTCCEntry(service: "ListenEvent")
+        _ = requestInputPermission()
+        openInputMonitoringSettings()
+    }
+
+    private nonisolated static func resetTCCEntry(service: String) {
+        guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        proc.arguments = ["reset", service, bundleID]
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
     func openScreenRecordingSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
@@ -150,7 +188,7 @@ final class WritingProcessController {
     }
 
     func refreshDisplays() async {
-        refreshPermission()
+        await refreshPermissionLive()
         let screensByID: [CGDirectDisplayID: NSScreen] = Dictionary(
             NSScreen.screens.compactMap { screen in
                 guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
@@ -336,12 +374,22 @@ final class WritingProcessController {
         return removed
     }
 
+    func setAppUsageConsent(projectID: UUID, authorized: Bool) {
+        guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        if projects[index].appUsageTrackingAuthorized != authorized {
+            projects[index].appUsageTrackingAuthorized = authorized
+            projects[index].updatedAt = .now
+            persist(projects[index])
+        }
+    }
+
     // MARK: - Recording Controls
 
     func startRecording(projectID: UUID) async {
-        refreshPermission()
+        await refreshPermissionLive()
         if !hasScreenPermission {
             _ = requestPermission()
+            await refreshPermissionLive()
             if !hasScreenPermission {
                 lastError = Self.localized(
                     "Screen Recording permission is required to capture full-screen writing frames.",
@@ -444,6 +492,15 @@ final class WritingProcessController {
         sessionElapsedSeconds += 1
         secondsUntilNextCapture -= 1
 
+        if let project = projects.first(where: { $0.id == projectID }), project.appUsageTrackingAuthorized {
+            if let appName = Self.activeForegroundAppName() {
+                currentForegroundAppName = appName
+                sessionAppUsageSeconds[appName, default: 0] += 1
+            }
+        } else {
+            currentForegroundAppName = nil
+        }
+
         if secondsUntilNextCapture <= 0 {
             let interval = projects.first(where: { $0.id == projectID })?.intervalSeconds ?? 60
             secondsUntilNextCapture = interval
@@ -460,9 +517,20 @@ final class WritingProcessController {
         sessionMouseClicks = 0
         sessionMouseScrolls = 0
         sessionMouseDistancePx = 0
+        sessionAppUsageSeconds = [:]
+        currentForegroundAppName = nil
         lastMousePoint = nil
         distanceRemainder = 0
         scrollRemainderPt = 0
+    }
+
+    private static func activeForegroundAppName() -> String? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        let raw = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let raw, !raw.isEmpty { return raw }
+        let bundle = app.bundleURL?.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let bundle, !bundle.isEmpty { return bundle }
+        return app.bundleIdentifier
     }
 
     private func startInputMonitoring() {
@@ -562,6 +630,7 @@ final class WritingProcessController {
             || sessionMouseClicks > 0
             || sessionMouseScrolls > 0
             || sessionMouseDistancePx > 0
+            || !sessionAppUsageSeconds.isEmpty
         guard hasDelta else { return false }
 
         if sessionElapsedSeconds > 0 {
@@ -585,6 +654,13 @@ final class WritingProcessController {
         if sessionMouseDistancePx > 0 {
             projects[index].inputMouseDistancePx += sessionMouseDistancePx
             sessionMouseDistancePx = 0
+        }
+        if !sessionAppUsageSeconds.isEmpty {
+            for (appName, secs) in sessionAppUsageSeconds where secs > 0 {
+                projects[index].appUsageSeconds[appName, default: 0] += secs
+            }
+            projects[index].appUsageTrackingAuthorized = true
+            sessionAppUsageSeconds = [:]
         }
         if hasInputPermission {
             projects[index].keyboardTelemetryAuthorized = true
@@ -780,7 +856,7 @@ final class WritingProcessController {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     let hadInput = self.hasInputPermission
-                    self.refreshPermission()
+                    await self.refreshPermissionLive()
                     if !hadInput && self.hasInputPermission && self.recordingState.isRecording {
                         self.startInputMonitoring()
                     }
