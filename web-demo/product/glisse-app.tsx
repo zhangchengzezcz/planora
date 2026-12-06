@@ -74,6 +74,8 @@ const mediaMeta: Record<string, { width: number; height: number; stageClass: str
   "assistant-light.webp": { width: 1106, height: 740, stageClass: "gl-stage-win" },
   "mac-ee.webp": { width: 1278, height: 857, stageClass: "gl-stage-mac" },
   "mac-menu.webp": { width: 670, height: 720, stageClass: "gl-stage-popover", figureClass: "gl-figure-popover" },
+  "rainy-day.webp": { width: 960, height: 600, stageClass: "gl-stage-win" },
+  "rainy-night.webp": { width: 960, height: 600, stageClass: "gl-stage-win" },
 };
 
 function detectClientPlatform(): PlatformKey | null {
@@ -91,6 +93,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
   const { language, page, releases, assets, demo } = data;
   const t = copy[language];
   const isOverview = page === "overview";
+  const [rainPreview, setRainPreview] = useState<"day" | "night">("day");
 
   const [dark, setDark] = useState<boolean>(() => {
     try {
@@ -180,7 +183,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
     <>
       <section className="gl-hero gl-shell" aria-labelledby="hero-title">
         <p className="gl-eyebrow gl-hero-kicker">
-          2.5.5 · macOS · Windows · Android · iOS · iPadOS
+          2.5.6 · macOS · Windows · Android · iOS · iPadOS
         </p>
         <h1 id="hero-title" dangerouslySetInnerHTML={{ __html: t.heroTitle }} />
         <p className="gl-lead">{t.heroSub}</p>
@@ -247,6 +250,42 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
                 />
                 <Glass variant="clear" className="gl-clear-badge">
                   MiniCPM5 1B · v10
+                </Glass>
+              </div>
+            </div>
+          </div>
+        </Glass>
+
+        <Glass variant="regular" className="gl-showcase-card">
+          <div className="gl-showcase-grid">
+            <div className="gl-showcase-copy">
+              <p className="gl-eyebrow">{t.rainSpotEyebrow}</p>
+              <h2 dangerouslySetInnerHTML={{ __html: t.rainSpotTitle }} />
+              <p>{t.rainSpotBody}</p>
+              <div style={{ marginTop: 14 }}>
+                <SegmentedControl
+                  aria-label={t.rainSpotEyebrow}
+                  value={rainPreview}
+                  onValueChange={(val) => setRainPreview(val as "day" | "night")}
+                  items={[
+                    { value: "day", label: t.rainSpotDayLabel },
+                    { value: "night", label: t.rainSpotNightLabel },
+                  ]}
+                />
+              </div>
+            </div>
+            <div className="gl-showcase-visual">
+              <div className="gl-media-stage gl-stage-win" data-glisse-refraction="on">
+                <img
+                  data-glisse-backdrop=""
+                  src={asset(rainPreview === "night" ? "rainy-night.webp" : "rainy-day.webp")}
+                  width={960}
+                  height={600}
+                  loading="lazy"
+                  alt={rainPreview === "night" ? t.rainSpotAltNight : t.rainSpotAltDay}
+                />
+                <Glass variant="clear" className="gl-clear-badge">
+                  {rainPreview === "night" ? t.rainSpotNightLabel : t.rainSpotDayLabel}
                 </Glass>
               </div>
             </div>

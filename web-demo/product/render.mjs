@@ -19,7 +19,7 @@ function plot(values, maximum, best = -1) {
   return `<svg class="plot" viewBox="0 0 700 185" width="700" height="185" aria-hidden="true">${grid}<path class="chart-line" d="${line}"/>${circles}</svg>`;
 }
 
-const dims = { 'home-light.webp': [1120, 747], 'assistant-light.webp': [1120, 747], 'mac-ee.webp': [1280, 859], 'mac-menu.webp': [670, 720] };
+const dims = { 'home-light.webp': [1120, 747], 'assistant-light.webp': [1120, 747], 'mac-ee.webp': [1280, 859], 'mac-menu.webp': [670, 720], 'rainy-day.webp': [960, 600], 'rainy-night.webp': [960, 600] };
 
 function mediaImg(asset, name, alt, priority = false) {
   const [w, h] = dims[name] || [1120, 747];
@@ -128,6 +128,14 @@ export function render(language, releases, paths) {
       <a class="learn-link" data-topic="writing-process" href="${featureUrl('writing-process')}">${t.eeSpotLink} ${chev}</a>
     </div>
     <div class="showcase-media glass-frame">${mediaImg(asset, 'mac-ee.webp', t.eeAlt)}</div>
+  </article>
+  <article class="showcase-band glass-card">
+    <div class="showcase-copy">
+      <p class="eyebrow">${t.rainSpotEyebrow}</p>
+      <h2>${t.rainSpotTitle}</h2>
+      <p>${t.rainSpotBody}</p>
+    </div>
+    <div class="showcase-media glass-frame">${mediaImg(asset, 'rainy-day.webp', t.rainSpotAltDay)}</div>
   </article>
 </section>
 
