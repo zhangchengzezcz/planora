@@ -37,6 +37,8 @@ jobs:
           }
 
       - name: Analyze, test, build & package Windows installer
+        env:
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         shell: pwsh
         run: |
           $outDir = Join-Path $env:RUNNER_TEMP "planora-win-release"
