@@ -24,6 +24,12 @@ test('Apple-style overview homepage links cleanly to all 5 feature detail pages 
       }
       // Overview keeps deep modal/detail walls off the landing page.
       assert.ok(!html.includes('id="topic-dialog"'));
+      // Overview displays all 5 platforms and 2.5.5 What's New updates.
+      for (const platform of ['macOS', 'Windows', 'Android', 'iOS', 'iPadOS']) {
+        assert.ok(html.includes(platform), `missing platform ${platform}`);
+      }
+      assert.ok(html.includes('id="whats-new"'));
+      assert.ok(html.includes('2.5.5'));
     }
   }
 });

@@ -258,14 +258,14 @@ struct PlanoraPrivacyWelcome: View {
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("menubar.rectangle", t("Obsidian glass & expandable floating AI", "曜黑液态玻璃与可全屏浮窗"),
-                    t("Refined black Liquid Glass for the menu bar and Ask AI panel, a pure glossy obsidian AI workspace, a separate account menu, and in-panel fullscreen expansion.", "菜单栏与问问 AI 浮窗采用无描边曜黑液态玻璃，主应用 AI 页面升级亮黑背景；新增独立头像账号菜单，支持浮窗内一键全屏展开。"))
+                feature("lock.shield", t("Persistent TCC permissions & IME fix", "跨更新免重授权限与输入法修复"),
+                    t("Signed with our persistent Team certificate so Screen Recording and Input Monitoring stay enabled across updates, plus fixed macOS IME placeholder overlap in Planora AI.", "采用固定团队证书签名，后续升级无需再删除并重授屏幕录制与输入监控权限；同步修复 Mac AI 输入框在中文拼写时的提示词重叠问题。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
-                feature("sparkles", t("In-chat model & thinking switcher, tables & auto search", "单 API 切模型与思考、表格渲染与智能联网"),
-                    t("Switch models and thinking levels directly on one API, read Markdown tables, formulas and collapsible thoughts, and let AI decide when to search the web with full task JSON.", "同一 API 下可在聊天页直接切换模型与思考档位；优化 Markdown 表格、公式与思考过程折叠显示，支持模型自主联网搜索并传递完整任务 JSON。"))
+                feature("app.badge.checkmark", t("Opt-in EE app usage tracking & Storyboard", "EE 写作前台应用时长统计与故事板"),
+                    t("Request explicit user consent before recording foreground app names and active durations during EE sessions, exported directly alongside captures in portrait A4 Storyboard PDFs.", "开始 EE 写作录制前先经确认授权，仅本地统计前台应用名称与停留时长，并在导出故事板 PDF 首页自动呈现图表与键鼠统计。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
-                feature("square.and.arrow.up", t("Markdown sharing & batch JSON export", "任务导出 Markdown 与批量导出 JSON"),
-                    t("Copy or export any task with its deadline, description and teacher instructions as Markdown, or multi-select tasks on Mac and iOS to export JSON.", "任务详情页支持一键复制或导出含 DDL、详情与老师原文的 .md 文件；任务主页支持多选批量导出 JSON，方便同步与分享。"))
+                feature("macbook.and.iphone", t("macOS, Windows, Android, iOS & iPadOS", "覆盖 macOS · Windows · Android · iOS · iPadOS"),
+                    t("Unified JSON workspace across desktop, tablet, and phone—now paired with updated Desktop and 5-tab Mobile interactive previews on the web.", "五大平台共享同一份 JSON 学习工作区，现已在网页端提供全新电脑版与 5 标签手机版交互演示。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }

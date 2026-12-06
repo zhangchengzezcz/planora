@@ -35,7 +35,7 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - **Android Mobile UI Fixes (`planora for android/`)**:
   - Replaced crushed multi-column desktop task rows on phones with clean mobile task cards, made onboarding copy platform-accurate with proper SafeArea bottom clearance, and constrained narrow Settings rows/pickers to prevent overflow on 360px devices.
 ]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.5/Planora-2.5.5-macOS.zip" length="22511558" type="application/octet-stream" sparkle:edSignature="uAzmlC9OQqyuyI8vMi3aUAgDKInOwjaFlCXFwxDJNOUFVDl/bwnebaqHKVXybjzpiCQxVgBuAAfko2oWELfmBA=="/>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.5/Planora-2.5.5-macOS.zip" length="22513126" type="application/octet-stream" sparkle:edSignature="he+XLI7z0lQ7O7DTW+Zu6A99T3smYZOlbseits+GqmVf1DeIdD0EUji+OwxIrY4xyzTYScVzE4mTM3IIIHOHBQ=="/>
         </item>
         <item>
             <title>2.5.4</title>
@@ -178,6 +178,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: sua/2XQb5i35ekB9SOXvuaisal6LrZoy6JsK1sjJuvZqOo6l5TdYZs6ysjvmH2t0KAVN2+U0/GTQHX0pc+kBAw==
+edSignature: e72mroPJR8BFc0oSvH/fSFVHnJq6PnXqIPOc0fXczal0NMBK6NzcQL6vPwjCSB7CJvdQgjT7PmgNqbjSLFkkAQ==
 length: 17398
 -->

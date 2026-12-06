@@ -39,6 +39,18 @@ function headerBar(t, language, paths, activePage = 'overview') {
 <div class="nav-end"><a class="glass-pill ghost" href="${otherUrl}" lang="${language === 'en' ? 'zh-Hans' : 'en'}">${t.langLink}</a><a class="glass-pill primary" href="${homeUrl}#download">${t.download}</a></div></nav></header>`;
 }
 
+function whatsNewSection(t) {
+  return `<section class="shell section whats-new" id="whats-new" aria-labelledby="whats-new-title">
+  <div class="section-head">
+    <div><p class="eyebrow">${t.whatsNewEyebrow}</p><h2 id="whats-new-title">${t.whatsNewTitle}</h2></div>
+    <p>${t.whatsNewSub}</p>
+  </div>
+  <div class="whats-new-grid">
+    ${t.whatsNewPlatforms.map(([name, summary]) => `<article class="glass-card whats-new-card"><span class="card-index">${name}</span><h3>${name}</h3><p>${summary}</p></article>`).join('')}
+  </div>
+</section>`;
+}
+
 function downloadSection(t, releases, paths, asset) {
   const card = (key, title, req, label, fmt) => {
     const a = releases[key];
@@ -47,7 +59,9 @@ function downloadSection(t, releases, paths, asset) {
     }
     return `<div class="platform glass-card"><h3>${title}</h3><p>${req}</p><a class="glass-pill primary" href="${a.url}">${label}</a><div class="release-row"><span>${a.version} · ${fmt} · ${(a.bytes / 1e6).toFixed(1)} MB</span><a class="inline-link" href="${a.notes}">${t.releases} <span aria-hidden="true">↗</span></a></div></div>`;
   };
-  return `<section class="section download" id="download"><div class="shell install"><div class="install-head"><img src="${asset('icon.png')}" width="52" height="52" alt=""><p class="eyebrow">${t.getEyebrow}</p><h2>${t.get}</h2><p class="lead-sm">${t.getSub}</p><a class="inline-link" href="${paths.demo}">${t.openDemo} <span aria-hidden="true">↗</span></a></div><div class="platforms">${card('mac', 'macOS', t.mac, t.dlMac, 'DMG')}${card('windows', 'Windows', t.windows, t.dlWindows, 'EXE')}${card('android', 'Android', t.android, t.dlAndroid, 'APK')}</div></div></section>`;
+  const appleCard = (title, req, label) =>
+    `<div class="platform glass-card"><h3>${title}</h3><p>${req}</p><a class="glass-pill" href="${paths.demo}">${label}</a><div class="release-row"><span>${t.appleNote}</span><a class="inline-link" href="https://github.com/zhangchengzezcz/planora">${t.source} <span aria-hidden="true">↗</span></a></div></div>`;
+  return `<section class="section download" id="download"><div class="shell install"><div class="install-head"><img src="${asset('icon.png')}" width="52" height="52" alt=""><p class="eyebrow">${t.getEyebrow}</p><h2>${t.get}</h2><p class="lead-sm">${t.getSub}</p><a class="inline-link" href="${paths.demo}">${t.openDemo} <span aria-hidden="true">↗</span></a></div><div class="platforms">${card('mac', 'macOS', t.mac, t.dlMac, 'DMG')}${card('windows', 'Windows', t.windows, t.dlWindows, 'EXE')}${card('android', 'Android', t.android, t.dlAndroid, 'APK')}${appleCard('iOS', t.ios, t.dlIos)}${appleCard('iPadOS', t.ipados, t.dlIpados)}</div></div></section>`;
 }
 
 function pageShell({ t, title, description, canonical, altZh, altEn, ogImage, cssHref, jsHref, iconHref, header, body, footerSource }) {
@@ -124,6 +138,8 @@ export function render(language, releases, paths) {
   </div>
   <div class="topic-grid">${featureOrder.map(card).join('')}</div>
 </section>
+
+${whatsNewSection(t)}
 
 ${downloadSection(t, releases, paths, asset)}`;
 

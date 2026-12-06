@@ -1426,17 +1426,17 @@ function Onboarding({
 }) {
   const [phase, setPhase] = useState<"welcome" | "features">("welcome");
   const wording = locale === "zh-Hans" ? {
-    subtitle: "把学习，清晰地放在一起。", intro: "ManageBac 课程、Planora AI 与 EE 写作过程。电脑与手机端一致体验。",
+    subtitle: "把学习，清晰地放在一起。", intro: "ManageBac 课程、Planora AI 与 EE 写作过程。覆盖 macOS · Windows · Android · iOS · iPadOS。",
     tasks: "任务与 ManageBac 全量同步", tasksDetail: "读取科目单元、老师原文要求、七天出勤与成绩趋势。",
     courses: "Planora AI 与 Mini v10", coursesDetail: "支持结构化 Markdown 表格、多模型切换与一键生成任务草案。",
     attendance: "EE 写作过程与故事板", attendanceDetail: "可授权记录前台学术应用使用时长，定时截图并导出证明 PDF。",
   } : locale === "ja" ? {
-    subtitle: "学びを、ひとつの場所に。", intro: "ManageBac 同期・Planora AI・EE 執筆記録を一つのワークスペースに。",
+    subtitle: "学びを、ひとつの場所に。", intro: "ManageBac 同期・Planora AI・EE 執筆記録を一つのワークスペースに（macOS / Windows / Android / iOS / iPadOS）。",
     tasks: "タスクと ManageBac 完全同期", tasksDetail: "コース・先生の指示・7日間の出席と成績をまとめて表示。",
     courses: "Planora AI & Mini v10", coursesDetail: "Markdown 表の生成、モデル切替、ワンクリックのタスク案に対応。",
     attendance: "EE 執筆記録とアプリ使用時間", attendanceDetail: "許可制で作業アプリ時間を計測し、PDF ストーリーボードを出力。",
   } : {
-    subtitle: "Your learning, brought together.", intro: "ManageBac sync, Planora AI & EE Writing Process in one workspace.",
+    subtitle: "Your learning, brought together.", intro: "ManageBac sync, Planora AI & EE Writing Process across macOS, Windows, Android, iOS, and iPadOS.",
     tasks: "Tasks & Complete ManageBac Sync", tasksDetail: "Sync courses, literal teacher instructions, 7-day attendance, and grades.",
     courses: "Planora AI & Mini v10", coursesDetail: "Markdown study tables, multi-model switching & one-tap task drafts.",
     attendance: "EE Writing & App Usage Storyboard", attendanceDetail: "Opt-in foreground app usage & active time tracking with timeline PDF export.",
