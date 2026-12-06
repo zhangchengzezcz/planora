@@ -10,7 +10,7 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <language>en</language>
         <item>
             <title>2.5.7</title>
-            <pubDate>Sun, 06 Dec 2026 19:50:07 +0800</pubDate>
+            <pubDate>Sun, 06 Dec 2026 19:58:33 +0800</pubDate>
             <sparkle:version>70</sparkle:version>
             <sparkle:shortVersionString>2.5.7</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
@@ -20,12 +20,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ## 中文
 - **全界面透出与深浅色一致化**：修复左侧导航栏不透明问题，模糊透出雨雾玻璃背景；同步修复浅色模式卡片、设置顶部栏透明、写作过程页面与任务表格交替白黑横纹 Bug。
 - **实机流畅度与原生液态玻璃升级**：采用 Apple 官方 WWDC25 `GlassEffectContainer` + `@Namespace` + `.glassEffectID` 重构分段切换动画，新增异步惰性任务过滤与后台图片预解码缓存，24fps 节流渲染彻底消除卡顿与雨滴网格接缝。
+- **低分雨雾触发准确性修复与自愈**：优先读取总评等级（不再把 `3/5` 等小测得分误判为 ≤4 级触发 `5` 级），首次同步自动建立历史成绩基线，并在启动时自动清理 2.5.6 遗留的误触发记录。
 
 ## English
 - **Consistent Rainy Fog Glass Transparency (Light & Dark)**: Fixed translucent frosted sidebar, Light mode `GlassPanel` cards, Settings toolbar transparency, Writing Process canvas, and Tasks alternating table row bands.
 - **Smooth Performance & Native WWDC25 Liquid Glass**: Rebuilt segmented glass transitions with `GlassEffectContainer` + `@Namespace` + `.glassEffectID`, added async lazy task filtering & pre-warmed image decoding cache, 24fps backdrop throttling, and seamless droplet cell blending.
+- **Accurate Low-Grade Triggering & Auto-Healing**: Prioritizes overall IB level grades over raw sub-scores like `3/5` (preventing false `(5)` triggers), seeds historical grade baselines silently on first sync, and clears stale false triggers from 2.5.6.
 ]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.7/Planora-2.5.7-macOS.zip" length="23600644" type="application/octet-stream" sparkle:edSignature="+g9MtrnvahwskjM/BOlZw+VpoaShv7Xgigl4+bGAlHSKSX0Le4MZdh0pDoUTvIZVA/61ondS115+/eaCapcQCA=="/>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.7/Planora-2.5.7-macOS.zip" length="23605069" type="application/octet-stream" sparkle:edSignature="QTQEycvEonwnWDP3x5Xkn172uYjJMrVIITbaT/p7zpZMTuBeaCpo8cV1sog5sQ3GMqhhvsj3ScfHZ6s6NkwKCg=="/>
         </item>
         <item>
             <title>2.5.6</title>
@@ -178,6 +180,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 3P/x5vAG6YIT9LwOSBgBreuTIMXp6UByQshY74HvejIFefrE+0HfVjT3VCQjI6aek522S9cVppd8qG41KMtPAQ==
-length: 16515
+edSignature: FAOZlPBlB5VwH0/13KQGgxnt9tJRICuP2GP2dOB+dMQplVdcvhJa39RQBgaAs30FEiR2xpuFeyUqvJI4B5WYDQ==
+length: 17024
 -->

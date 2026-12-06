@@ -189,8 +189,13 @@ enum PlanoraAppearanceStorage {
 
     static func load() -> PlanoraAppearanceSettings {
         guard let data = UserDefaults.standard.data(forKey: key),
-              let settings = try? JSONDecoder().decode(PlanoraAppearanceSettings.self, from: data) else {
+              var settings = try? JSONDecoder().decode(PlanoraAppearanceSettings.self, from: data) else {
             return .default
+        }
+        let healed = settings.rainyGlass.sanitizedForTrigger
+        if healed != settings.rainyGlass {
+            settings.rainyGlass = healed
+            save(settings)
         }
         return settings
     }

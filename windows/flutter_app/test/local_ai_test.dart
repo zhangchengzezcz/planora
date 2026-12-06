@@ -313,14 +313,34 @@ void main() {
   );
 
   test('LowGradeDetector triggers heavy rain on 1-2 and day-expires auto mode', () {
+    final baseline = LowGradeDetector.evaluateUpdate(
+      tasks: [
+        {'remoteIdentifier': 'hist1', 'subject': 'History', 'remoteGradeText': '2/7', 'remoteScoreEarned': 2, 'remoteScorePossible': 7},
+      ],
+      previousSignatures: const {},
+      hasBaseline: false,
+    );
+    expect(baseline.detection, isNull);
+
     final safe = LowGradeDetector.evaluateUpdate(
       tasks: [
         {'remoteIdentifier': 'a1', 'subject': 'Math', 'remoteGradeText': '6/7', 'remoteScoreEarned': 6, 'remoteScorePossible': 7},
         {'remoteIdentifier': 'a2', 'subject': 'Chem', 'remoteGradeText': '88%'},
+        {'remoteIdentifier': 'zh1', 'subject': 'HS Chinese PDP2 (Grade 10)', 'remoteGradeText': '5', 'remoteScoreEarned': 3, 'remoteScorePossible': 5},
+        {'remoteIdentifier': 'zh2', 'subject': 'HS Chinese PDP2 (Grade 10)', 'remoteScoreEarned': 3, 'remoteScorePossible': 5},
       ],
-      previousSignatures: const {},
+      previousSignatures: baseline.nextSignatures,
     );
     expect(safe.detection, isNull);
+
+    final staleState = RainyGlassState.fromPreferences({
+      'rainyGlassMode': 'auto',
+      'rainyAutoDate': RainyGlassState.dayKey(),
+      'rainyAutoIntensity': 'moderate',
+      'rainyAutoSubject': 'HS Chinese PDP2 (Grade 10)',
+      'rainyAutoScore': '5',
+    });
+    expect(staleState.isActiveToday, isFalse);
 
     final low4 = LowGradeDetector.evaluateUpdate(
       tasks: [

@@ -152,14 +152,33 @@ struct PlanoraRainyGlassState: Codable, Equatable {
         return formatter.string(from: date)
     }
 
+    var sanitizedForTrigger: PlanoraRainyGlassState {
+        guard let rawScore = autoTriggeredScore,
+              let parsed = PlanoraLowGradeDetector.extractNumericGrade(
+                from: rawScore,
+                earned: nil,
+                possible: nil
+              ),
+              parsed > 4.0 else {
+            return self
+        }
+        var copy = self
+        copy.autoTriggeredDateKey = nil
+        copy.autoTriggeredIntensity = nil
+        copy.autoTriggeredSubject = nil
+        copy.autoTriggeredScore = nil
+        return copy
+    }
+
     func isActive(on date: Date = Date()) -> Bool {
-        switch mode {
+        let state = sanitizedForTrigger
+        switch state.mode {
         case .alwaysOn:
-            true
+            return true
         case .off:
-            false
+            return false
         case .auto:
-            autoTriggeredDateKey == Self.dayKey(for: date)
+            return state.autoTriggeredDateKey == Self.dayKey(for: date)
         }
     }
 
@@ -197,7 +216,7 @@ struct PlanoraRainyGlassState: Codable, Equatable {
 }
 
 enum PlanoraLowGradeDetector {
-    static let signaturesStorageKey = "planora.rainy.grade-signatures.v1"
+    static let signaturesStorageKey = "planora.rainy.grade-signatures.v2"
 
     struct GradeSample: Equatable {
         let id: String
@@ -219,37 +238,40 @@ enum PlanoraLowGradeDetector {
         earned: Double?,
         possible: Double?
     ) -> Double? {
+        if let rawText {
+            let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed != "-", trimmed != "—", !trimmed.contains("%") {
+                // Parse IB/GPA scale grades first (e.g., "5", "4/7", "2 / 7") so raw quiz points
+                // like earned=3, possible=5 never override a level "5" final grade.
+                let pattern = #"^(\d+(?:\.\d+)?)\s*(?:/\s*(\d+(?:\.\d+)?))?\s*(?:分|pts?)?$"#
+                if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+                   let match = regex.firstMatch(
+                    in: trimmed,
+                    range: NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+                   ),
+                   let scoreRange = Range(match.range(at: 1), in: trimmed),
+                   let numeric = Double(trimmed[scoreRange]),
+                   numeric.isFinite,
+                   numeric >= 0 {
+                    if let denomRange = Range(match.range(at: 2), in: trimmed),
+                       let denom = Double(trimmed[denomRange]),
+                       denom != 7,
+                       denom != 8 {
+                        return nil
+                    }
+                    return numeric
+                }
+            }
+        }
+
         if let earned, earned.isFinite, earned >= 0 {
-            if let possible, possible > 10, possible != 100 {
-                return earned
+            if let possible, possible != 7, possible != 8 {
+                return nil
             }
             return earned
         }
 
-        guard let rawText else { return nil }
-        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              trimmed != "-",
-              trimmed != "—",
-              !trimmed.contains("%") else {
-            return nil
-        }
-
-        // Match plain integer/decimal ("3", "3.5", "4分") or fraction ("2/7", "4 / 7").
-        let pattern = #"^(\d+(?:\.\d+)?)\s*(?:/\s*(\d+(?:\.\d+)?))?\s*(?:分|pts?)?$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
-              let match = regex.firstMatch(
-                in: trimmed,
-                range: NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
-              ),
-              let scoreRange = Range(match.range(at: 1), in: trimmed),
-              let numeric = Double(trimmed[scoreRange]),
-              numeric.isFinite,
-              numeric >= 0 else {
-            return nil
-        }
-
-        return numeric
+        return nil
     }
 
     @discardableResult
@@ -258,7 +280,8 @@ enum PlanoraLowGradeDetector {
         storage: UserDefaults = .standard,
         randomIntensity: (() -> PlanoraRainIntensity)? = nil
     ) -> DetectionResult? {
-        var stored = (storage.dictionary(forKey: signaturesStorageKey) as? [String: String]) ?? [:]
+        let existingStored = storage.dictionary(forKey: signaturesStorageKey) as? [String: String]
+        var stored = existingStored ?? [:]
         var lowestHit: (sample: GradeSample, numeric: Double, display: String)?
 
         for sample in records {
@@ -274,8 +297,8 @@ enum PlanoraLowGradeDetector {
             let previous = stored[sample.id]
             stored[sample.id] = signature
 
-            // Trigger only when this item is newly graded or its numeric score changed in this update.
-            guard previous != signature, numeric <= 4.0 else {
+            // First sync establishes historical baseline without triggering Rainy Glass retroactively.
+            guard existingStored != nil, previous != signature, numeric <= 4.0 else {
                 continue
             }
 

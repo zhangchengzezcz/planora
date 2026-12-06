@@ -384,6 +384,7 @@ class Workspace {
           (k, v) => MapEntry(k.toString(), v),
         ) ??
         const <String, dynamic>{};
+    final hasBaseline = preferences['rainyGradeBaselineSeededV2'] == true;
     final lowGradeEval = LowGradeDetector.evaluateUpdate(
       tasks: [
         for (final raw in tasks)
@@ -395,6 +396,7 @@ class Workspace {
           },
       ],
       previousSignatures: prevSignatures,
+      hasBaseline: hasBaseline,
     );
     final todayKey = RainyGlassState.dayKey();
     final existingAutoDate = preferences['rainyAutoDate']?.toString() ?? '';
@@ -412,6 +414,7 @@ class Workspace {
       'manageBacTaskCount': tasks.length,
       'manageBacSkippedItems': skippedItems,
       'rainyGradeSignatures': lowGradeEval.nextSignatures,
+      'rainyGradeBaselineSeededV2': true,
       if (detection != null) ...{
         'rainyAutoDate': todayKey,
         'rainyAutoSubject': detection.subject,

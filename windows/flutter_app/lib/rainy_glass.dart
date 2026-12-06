@@ -94,17 +94,26 @@ class RainyGlassState {
 
   factory RainyGlassState.fromPreferences(Map<String, dynamic> prefs) {
     final autoIntRaw = prefs['rainyAutoIntensity']?.toString() ?? '';
+    final rawScore = prefs['rainyAutoScore']?.toString() ?? '';
+    final parsedTrigger = rawScore.isEmpty
+        ? null
+        : LowGradeDetector.extractNumericGrade(rawText: rawScore);
+    final staleFalseTrigger = parsedTrigger != null && parsedTrigger > 4.0;
     return RainyGlassState(
       mode: RainyGlassMode.fromWire(prefs['rainyGlassMode']),
       intensityPreference: RainIntensityPref.fromWire(
         prefs['rainyIntensityPref'],
       ),
-      autoTriggeredDateKey: prefs['rainyAutoDate']?.toString() ?? '',
-      autoTriggeredIntensity: autoIntRaw.isEmpty
+      autoTriggeredDateKey: staleFalseTrigger
+          ? ''
+          : (prefs['rainyAutoDate']?.toString() ?? ''),
+      autoTriggeredIntensity: staleFalseTrigger || autoIntRaw.isEmpty
           ? null
           : RainIntensity.fromWire(autoIntRaw),
-      autoTriggeredSubject: prefs['rainyAutoSubject']?.toString() ?? '',
-      autoTriggeredScore: prefs['rainyAutoScore']?.toString() ?? '',
+      autoTriggeredSubject: staleFalseTrigger
+          ? ''
+          : (prefs['rainyAutoSubject']?.toString() ?? ''),
+      autoTriggeredScore: staleFalseTrigger ? '' : rawScore,
     );
   }
 
@@ -142,27 +151,32 @@ class LowGradeDetector {
     num? earned,
     num? possible,
   }) {
+    final trimmed = (rawText ?? '').trim();
+    if (trimmed.isNotEmpty &&
+        trimmed != '-' &&
+        trimmed != '—' &&
+        !trimmed.contains('%')) {
+      final match = RegExp(
+        r'^(\d+(?:\.\d+)?)\s*(?:/\s*(\d+(?:\.\d+)?))?\s*(?:分|pts?)?$',
+        caseSensitive: false,
+      ).firstMatch(trimmed);
+      if (match != null) {
+        final numeric = double.tryParse(match.group(1) ?? '');
+        final denomRaw = match.group(2);
+        final denom = denomRaw == null ? null : double.tryParse(denomRaw);
+        if (numeric != null && numeric.isFinite && numeric >= 0) {
+          if (denom != null && denom != 7 && denom != 8) return null;
+          return numeric;
+        }
+      }
+    }
     if (earned != null && earned.isFinite && earned >= 0) {
-      if (possible != null && possible > 10 && possible != 100) {
-        return earned.toDouble();
+      if (possible != null && possible != 7 && possible != 8) {
+        return null;
       }
       return earned.toDouble();
     }
-    final trimmed = (rawText ?? '').trim();
-    if (trimmed.isEmpty ||
-        trimmed == '-' ||
-        trimmed == '—' ||
-        trimmed.contains('%')) {
-      return null;
-    }
-    final match = RegExp(
-      r'^(\d+(?:\.\d+)?)\s*(?:/\s*(\d+(?:\.\d+)?))?\s*(?:分|pts?)?$',
-      caseSensitive: false,
-    ).firstMatch(trimmed);
-    if (match == null) return null;
-    final numeric = double.tryParse(match.group(1) ?? '');
-    if (numeric == null || !numeric.isFinite || numeric < 0) return null;
-    return numeric;
+    return null;
   }
 
   static ({
@@ -172,6 +186,7 @@ class LowGradeDetector {
   evaluateUpdate({
     required List<Map<String, dynamic>> tasks,
     required Map<String, dynamic> previousSignatures,
+    bool hasBaseline = true,
     RainIntensity Function()? randomPicker,
   }) {
     final nextSignatures = <String, String>{
@@ -202,7 +217,7 @@ class LowGradeDetector {
       final prev = nextSignatures[id];
       nextSignatures[id] = sig;
 
-      if (prev == sig || numeric > 4.0) continue;
+      if (!hasBaseline || prev == sig || numeric > 4.0) continue;
 
       final text = (raw['remoteGradeText'] ?? '').toString().trim();
       final display = text.isNotEmpty
