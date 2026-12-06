@@ -64,15 +64,15 @@ function downloadSection(t, releases, paths, asset) {
   return `<section class="section download" id="download"><div class="shell install"><div class="install-head"><img src="${asset('icon.png')}" width="52" height="52" alt=""><p class="eyebrow">${t.getEyebrow}</p><h2>${t.get}</h2><p class="lead-sm">${t.getSub}</p><a class="inline-link" href="${paths.demo}">${t.openDemo} <span aria-hidden="true">↗</span></a></div><div class="platforms">${card('mac', 'macOS', t.mac, t.dlMac, 'DMG')}${card('windows', 'Windows', t.windows, t.dlWindows, 'EXE')}${card('android', 'Android', t.android, t.dlAndroid, 'APK')}${appleCard('iOS', t.ios, t.dlIos)}${appleCard('iPadOS', t.ipados, t.dlIpados)}</div></div></section>`;
 }
 
-function pageShell({ t, title, description, canonical, altZh, altEn, ogImage, cssHref, jsHref, iconHref, header, body, footerSource }) {
+function pageShell({ t, title, description, canonical, altZh, altEn, ogImage, cssHref, jsHref, glisseCssHref, glisseJsHref, bootstrapJson, iconHref, header, body, footerSource }) {
   return `<!doctype html>
 <html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#ffffff">
 <title>${title}</title><meta name="description" content="${description}">
 <link rel="canonical" href="${canonical}"><link rel="alternate" hreflang="zh-Hans" href="${altZh}"><link rel="alternate" hreflang="en" href="${altEn}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:image" content="${ogImage}">
-<link rel="icon" href="${iconHref}"><link rel="stylesheet" href="${cssHref}"><script src="${jsHref}" defer></script></head>
-<body><a class="skip" href="#main">${t.skip}</a>${header}<main id="main">${body}</main>
-<footer class="shell footer"><strong>Planora</strong><a class="inline-link" href="https://github.com/zhangchengzezcz/planora">${footerSource} <span aria-hidden="true">↗</span></a></footer></body></html>`;
+<link rel="icon" href="${iconHref}"><link rel="stylesheet" href="${cssHref}"><link rel="stylesheet" href="${glisseCssHref}"><script src="${jsHref}" defer></script></head>
+<body><a class="skip" href="#main">${t.skip}</a><div id="planora-root">${header}<main id="main">${body}</main>
+<footer class="shell footer"><strong>Planora</strong><a class="inline-link" href="https://github.com/zhangchengzezcz/planora">${footerSource} <span aria-hidden="true">↗</span></a></footer></div><script id="planora-bootstrap" type="application/json">${bootstrapJson}</script><script type="module" src="${glisseJsHref}"></script></body></html>`;
 }
 
 export function render(language, releases, paths) {
@@ -151,8 +151,11 @@ ${downloadSection(t, releases, paths, asset)}`;
     altZh: site + '/',
     altEn: site + '/en/',
     ogImage: site + '/media/home-light.webp',
-    cssHref: paths.assets + '/site.css?v=20261206-3',
-    jsHref: paths.assets + '/site.js?v=20261206-3',
+    cssHref: paths.assets + '/site.css?v=20261206-4',
+    jsHref: paths.assets + '/site.js?v=20261206-4',
+    glisseCssHref: paths.assets + '/glisse-app.css?v=20261206-4',
+    glisseJsHref: paths.assets + '/glisse-app.js?v=20261206-4',
+    bootstrapJson: JSON.stringify({ language, page: 'overview', releases, assets: paths.assets, demo: paths.demo }).replace(/</g, '\\u003c'),
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, 'overview'),
     body,
@@ -226,8 +229,11 @@ ${modelChartsBlock}`;
     altZh: site + '/features/' + slug + '/',
     altEn: site + '/en/features/' + slug + '/',
     ogImage: site + '/media/' + (f.poster || f.image || 'home-light.webp'),
-    cssHref: paths.assets + '/site.css?v=20261206-3',
-    jsHref: paths.assets + '/site.js?v=20261206-3',
+    cssHref: paths.assets + '/site.css?v=20261206-4',
+    jsHref: paths.assets + '/site.js?v=20261206-4',
+    glisseCssHref: paths.assets + '/glisse-app.css?v=20261206-4',
+    glisseJsHref: paths.assets + '/glisse-app.js?v=20261206-4',
+    bootstrapJson: JSON.stringify({ language, page: slug, releases, assets: paths.assets, demo: paths.demo }).replace(/</g, '\\u003c'),
     iconHref: asset('icon.png'),
     header: headerBar(t, language, paths, slug),
     body,

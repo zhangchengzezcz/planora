@@ -56,9 +56,17 @@ test('Feature detail pages render rich sections, model evidence on ai, and video
   }
 });
 
-test('Liquid glass CSS, Apple comparison bars, and reduced-motion rules are preserved', async () => {
+test('Liquid glass CSS, Apple comparison bars, Glisse runtime hooks, and reduced-motion rules are preserved', async () => {
   const css = await readFile(new URL('./site.css', import.meta.url), 'utf8');
   const js = await readFile(new URL('./site.js', import.meta.url), 'utf8');
+  const app = await readFile(new URL('./glisse-app.tsx', import.meta.url), 'utf8');
+  const html = render('zh', releases, { site: 'https://example.test', assets: '', demo: '/planora/' });
+  assert.ok(html.includes('id="planora-bootstrap"'));
+  assert.ok(html.includes('/glisse-app.js?'));
+  assert.ok(html.includes('/glisse-app.css?'));
+  assert.ok(app.includes('from "glisse"'));
+  assert.ok(app.includes('data-glisse-backdrop'));
+  assert.ok(app.includes('SegmentedControl') && app.includes('Toolbar') && app.includes('TabBar'));
   assert.match(css, /body\{margin:0;background:#fff/);
   assert.match(css, /backdrop-filter:saturate\(185%\) blur\(24px\)/);
   assert.match(css, /#model \.bar-comparison \.plot\{display:none\}/);

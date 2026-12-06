@@ -1,5 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
 import { featureSlugs, render, renderFeaturePage } from './render.mjs';
 import { selectReleases } from './releases.mjs';
 
@@ -23,6 +25,15 @@ await mkdir(destination + '/en', { recursive: true });
 await cp(new URL('media', source), destination + '/media', { recursive: true });
 await cp(new URL('site.css', source), destination + '/site.css');
 await cp(new URL('site.js', source), destination + '/site.js');
+await esbuild.build({
+  entryPoints: [fileURLToPath(new URL('glisse-app.tsx', source))],
+  bundle: true,
+  minify: true,
+  format: 'esm',
+  jsx: 'automatic',
+  outfile: destination + '/glisse-app.js',
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
 for (const [lang, file] of [['zh', 'index.html'], ['en', 'en/index.html']]) {
   await writeFile(destination + '/' + file, render(lang, releases, { site, assets, demo }));
   for (const slug of featureSlugs) {
