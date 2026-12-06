@@ -289,26 +289,43 @@ img {
 }
 
 .gl-media-figure {
-  width: min(100%, 1020px);
+  width: min(100%, 960px);
   margin: clamp(28px, 4.6vw, 54px) auto 0;
+}
+
+.gl-media-figure.gl-figure-popover {
+  width: min(100%, 440px);
 }
 
 .gl-media-stage {
   position: relative;
-  border-radius: clamp(18px, 2.2vw, 28px);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 22px 58px rgba(10, 22, 16, 0.14);
+  background: transparent;
+  box-shadow: 0 22px 58px rgba(10, 22, 16, 0.14), 0 0 0 1px rgba(15, 23, 20, 0.08);
+}
+
+:root[data-theme="dark"] .gl-media-stage {
+  box-shadow: 0 24px 62px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+/* Exact proportional corner radii locked to each OS window's native screenshot arc */
+.gl-media-stage.gl-stage-win {
+  border-radius: 0.7233% / 1.0811%;
+}
+
+.gl-media-stage.gl-stage-mac {
+  border-radius: 1.7214% / 2.5671%;
+}
+
+.gl-media-stage.gl-stage-popover {
+  border-radius: 2.0896% / 1.9444%;
 }
 
 .gl-media-stage img {
   width: 100%;
+  height: auto;
   display: block;
-  object-fit: cover;
-  object-position: top;
-}
-
-.gl-hero .gl-media-stage img {
-  max-height: 590px;
 }
 
 .gl-clear-badge {
@@ -382,10 +399,6 @@ img {
   color: var(--muted);
   line-height: 1.6;
   margin-bottom: 1.1rem;
-}
-
-.gl-showcase-visual .gl-media-stage img {
-  max-height: 410px;
 }
 
 .gl-section-head {
@@ -519,14 +532,8 @@ img {
   flex-wrap: wrap;
 }
 
-.gl-rec-pill {
-  display: inline-flex;
-  border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 0.78rem;
-  font-weight: 660;
-  color: var(--accent);
-  margin-bottom: 10px;
+.gl-rec-kicker {
+  margin-bottom: 8px;
 }
 
 .gl-recommended-main h3 {

@@ -69,6 +69,13 @@ function go(url: string, langSwitch?: Language) {
 
 const platformOrder: PlatformKey[] = ["mac", "windows", "android", "ios", "ipados"];
 
+const mediaMeta: Record<string, { width: number; height: number; stageClass: string; figureClass?: string }> = {
+  "home-light.webp": { width: 1106, height: 740, stageClass: "gl-stage-win" },
+  "assistant-light.webp": { width: 1106, height: 740, stageClass: "gl-stage-win" },
+  "mac-ee.webp": { width: 1278, height: 857, stageClass: "gl-stage-mac" },
+  "mac-menu.webp": { width: 670, height: 720, stageClass: "gl-stage-popover", figureClass: "gl-figure-popover" },
+};
+
 function detectClientPlatform(): PlatformKey | null {
   if (typeof navigator === "undefined") return null;
   const uaDataPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? "";
@@ -104,7 +111,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
     } catch {}
   }, [dark]);
 
-  const asset = (name: string) => `${assets}/media/${name}`;
+  const asset = (name: string) => `${assets}/media/${name}?v=20261206-9`;
   const homeUrl = `${assets}${language === "en" ? "/en/" : "/"}`;
   const otherLang: Language = language === "en" ? "zh" : "en";
   const otherUrl = isOverview
@@ -197,12 +204,12 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
           </a>
         </div>
         <figure className="gl-media-figure">
-          <div className="gl-media-stage" data-glisse-refraction="on">
+          <div className="gl-media-stage gl-stage-win" data-glisse-refraction="on">
             <img
               data-glisse-backdrop=""
               src={asset("home-light.webp")}
-              width={1120}
-              height={747}
+              width={1106}
+              height={740}
               alt={t.heroAlt}
               fetchPriority="high"
             />
@@ -229,12 +236,12 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
               <Button onClick={() => go(featureUrl("ai"))}>{t.aiSpotLink} ›</Button>
             </div>
             <div className="gl-showcase-visual">
-              <div className="gl-media-stage" data-glisse-refraction="on">
+              <div className="gl-media-stage gl-stage-win" data-glisse-refraction="on">
                 <img
                   data-glisse-backdrop=""
                   src={asset("assistant-light.webp")}
-                  width={1120}
-                  height={747}
+                  width={1106}
+                  height={740}
                   loading="lazy"
                   alt={t.aiAlt}
                 />
@@ -257,12 +264,12 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
               </Button>
             </div>
             <div className="gl-showcase-visual">
-              <div className="gl-media-stage" data-glisse-refraction="on">
+              <div className="gl-media-stage gl-stage-mac" data-glisse-refraction="on">
                 <img
                   data-glisse-backdrop=""
                   src={asset("mac-ee.webp")}
-                  width={1280}
-                  height={859}
+                  width={1278}
+                  height={857}
                   loading="lazy"
                   alt={t.eeAlt}
                 />
@@ -361,7 +368,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
         <Glass variant="regular" className="gl-recommended-card">
           <div className="gl-recommended-main">
             <div>
-              <Glass variant="clear" className="gl-rec-pill">
+              <p className="gl-eyebrow gl-rec-kicker">
                 {detectedPlatform
                   ? language === "zh"
                     ? `已为你自动匹配 · ${featuredInfo.title}`
@@ -369,7 +376,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
                   : language === "zh"
                   ? `当前推荐 · ${featuredInfo.title}`
                   : `Featured · ${featuredInfo.title}`}
-              </Glass>
+              </p>
               <h3>{featuredInfo.title}</h3>
               <p>{featuredInfo.req}</p>
               {featuredRel && (
@@ -480,6 +487,9 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
 
   const renderDetail = (slug: string) => {
     const f = (t.features as Record<string, any>)[slug];
+    const meta = f.image
+      ? mediaMeta[f.image] ?? { width: 1106, height: 740, stageClass: "gl-stage-win" }
+      : null;
     const nextSlug = featureOrder[(featureOrder.indexOf(slug) + 1) % featureOrder.length];
     const nextFeature = (t.features as Record<string, any>)[nextSlug];
 
@@ -506,13 +516,13 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
           <h1 id="detail-title">{f.title}</h1>
           <p className="gl-lead">{f.intro}</p>
           {f.image && (
-            <figure className="gl-media-figure">
-              <div className="gl-media-stage" data-glisse-refraction="on">
+            <figure className={`gl-media-figure${meta?.figureClass ? ` ${meta.figureClass}` : ""}`}>
+              <div className={`gl-media-stage ${meta?.stageClass ?? ""}`} data-glisse-refraction="on">
                 <img
                   data-glisse-backdrop=""
                   src={asset(f.image)}
-                  width={1120}
-                  height={747}
+                  width={meta?.width ?? 1106}
+                  height={meta?.height ?? 740}
                   alt={f.alt}
                 />
                 <Glass variant="clear" className="gl-clear-badge">

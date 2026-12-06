@@ -78,6 +78,9 @@ test('Liquid glass CSS, Apple comparison bars, Glisse runtime hooks, top-only na
   assert.ok(!app.includes('mac-ee-setup.mp4'));
   assert.ok(app.includes('detectPlatformKey'));
   assert.ok(app.includes('githubUrl') && app.includes('gl-alt-sources'));
+  assert.ok(app.includes('gl-rec-kicker') && !app.includes('gl-rec-pill'));
+  assert.ok(app.includes('gl-stage-win') && app.includes('gl-stage-mac'));
+  assert.ok(glisseCss.includes('.gl-media-stage.gl-stage-win') && glisseCss.includes('.gl-media-stage.gl-stage-mac') && !glisseCss.includes('.gl-rec-pill'));
   assert.ok(glisseCss.includes('#f7f8f7') && glisseCss.includes('gl-header-dock') && !glisseCss.includes('gl-mobile-tabbar'));
   assert.match(css, /body\{margin:0;background:#fff/);
   assert.match(css, /backdrop-filter:saturate\(185%\) blur\(24px\)/);
