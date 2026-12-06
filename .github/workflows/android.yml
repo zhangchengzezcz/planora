@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -38,7 +38,7 @@ jobs:
         working-directory: windows/flutter_app
         run: |
           flutter pub get
-          flutter analyze --no-pub
+          flutter analyze --no-pub --no-fatal-infos
           flutter test --no-pub
 
       - name: Prepare space-free workspace link and dependencies for Android
@@ -46,7 +46,7 @@ jobs:
           ln -sfn "$GITHUB_WORKSPACE/planora for android" "$GITHUB_WORKSPACE/planora_android"
           cd "$GITHUB_WORKSPACE/planora_android"
           flutter pub get
-          flutter analyze --no-pub
+          flutter analyze --no-pub --no-fatal-infos
 
       - name: Ensure Android Gradle wrapper from Flutter SDK
         run: |

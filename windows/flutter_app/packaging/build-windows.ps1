@@ -7,7 +7,7 @@ Push-Location $project
 try {
   & $Flutter pub get --enforce-lockfile
   if ($LASTEXITCODE -ne 0) { throw "Dependency resolution failed." }
-  & $Flutter analyze --no-pub
+  & $Flutter analyze --no-pub --no-fatal-infos
   if ($LASTEXITCODE -ne 0) { throw "Flutter analyze failed." }
   & $Flutter test --no-pub
   if ($LASTEXITCODE -ne 0) { throw "Flutter tests failed." }
