@@ -237,7 +237,16 @@ struct PlanoraPrivacyWelcome: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background {
+            let appearance = PlanoraAppearanceStorage.load()
+            if appearance.rainyGlass.isActiveToday {
+                PlanoraRainyGlassBackdrop(intensity: appearance.rainyGlass.effectiveIntensity)
+                    .overlay(.ultraThinMaterial.opacity(0.45))
+                    .ignoresSafeArea()
+            } else {
+                Color(nsColor: .windowBackgroundColor)
+            }
+        }
         .onAppear {
             if reduceMotion {
                 appeared = true
@@ -258,14 +267,14 @@ struct PlanoraPrivacyWelcome: View {
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("lock.shield", t("Persistent TCC permissions & IME fix", "跨更新免重授权限与输入法修复"),
-                    t("Signed with our persistent Team certificate so Screen Recording and Input Monitoring stay enabled across updates, plus fixed macOS IME placeholder overlap in Planora AI.", "采用固定团队证书签名，后续升级无需再删除并重授屏幕录制与输入监控权限；同步修复 Mac AI 输入框在中文拼写时的提示词重叠问题。"))
+                feature("cloud.rain", t("Rainy Fog Glass & Accurate Grade Trigger", "雨雾玻璃特别外观与精准低分判定"),
+                    t("Activates misty forest/neon rainy glass on synced ≤4 scores (1–2 heavy rain) without mistaking raw quiz points like 3/5 for level 5, with translucent sidebar, Settings bar, and light cards.", "同步到 ≤4 分自动开启当日雨雾玻璃（1–2 分大雨），优先识别总评等级不再被 3/5 小测分误触发；侧栏、设置顶栏、写作过程与浅色卡片同步透出。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
-                feature("app.badge.checkmark", t("Opt-in EE app usage tracking & Storyboard", "EE 写作前台应用时长统计与故事板"),
-                    t("Request explicit user consent before recording foreground app names and active durations during EE sessions, exported directly alongside captures in portrait A4 Storyboard PDFs.", "开始 EE 写作录制前先经确认授权，仅本地统计前台应用名称与停留时长，并在导出故事板 PDF 首页自动呈现图表与键鼠统计。"))
+                feature("sparkles.rectangle.stack", t("WWDC25 Liquid Glass & Smooth Performance", "WWDC25 液态玻璃与实机性能重塑"),
+                    t("Unified GlassEffectContainer pill transitions eliminate segment stutter, paired with background image prewarming, 24fps shader throttling, seamless droplets, and lazy task filtering.", "采用 WWDC25 GlassEffectContainer 消除分段滑动卡顿，配合后台图像预解码、24fps 着色节流、无缝雨滴边缘与异步惰性任务筛选，流畅省电。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
-                feature("macbook.and.iphone", t("macOS, Windows, Android, iOS & iPadOS", "覆盖 macOS · Windows · Android · iOS · iPadOS"),
-                    t("Unified JSON workspace across desktop, tablet, and phone—now paired with updated Desktop and 5-tab Mobile interactive previews on the web.", "五大平台共享同一份 JSON 学习工作区，现已在网页端提供全新电脑版与 5 标签手机版交互演示。"))
+                feature("macbook.and.iphone", t("Refined Across All Five Platforms", "五大平台体验同步精修"),
+                    t("Windows adds seamless 24fps Rainy Glass and Glisse optical glass; Android phones adopt iPhone-style grouped Settings, floating glass tab bar, and dedicated APK updates.", "Windows 同步 24fps 无缝雨雾与 Glisse 高通透玻璃；Android 手机重构为 iPhone 风格设置、悬浮液态玻璃底栏及专属 APK 更新通道。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }

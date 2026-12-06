@@ -195,55 +195,65 @@ class _PlanoraWelcomeScreenState extends State<PlanoraWelcomeScreen> {
                     Glyph.palette,
                     isMobile
                         ? t(
-                            'Toggleable Liquid Glass & iOS-Aligned Layout',
-                            '可开关液态玻璃与 iOS 对齐五标签界面',
+                            'iPhone-Style Settings & Glisse Floating Glass',
+                            'iPhone 风格设置页与 Glisse 悬浮液态玻璃',
                           )
                         : t(
-                            'Toggleable Liquid Glass & 1:1 Mac Parity',
-                            'Windows 液态玻璃与 1:1 Mac 对齐界面',
+                            'Rainy Fog Glass & Glisse Optical Liquid Glass',
+                            '雨雾玻璃特别外观与 Glisse 高通透液态玻璃',
                           ),
                     isMobile
                         ? t(
-                            'Switch between refractive translucent Liquid Glass and crisp flat surfaces in Settings, paired with a native 5-tab bottom bar (Home, Tasks, +, Courses, AI).',
-                            '可在外观设置自由开关液态玻璃或切换纯净平面风格，底部采用与 iOS 一致的「首页 · 任务 · + · 课程 · AI」五标签结构。',
+                            'Rebuilt compact phone Settings with iOS grouped sections and a floating Glisse refractive 5-tab capsule bar; tablets keep wide multi-tab controls.',
+                            '直板手机设置升级为 iOS 分组列表与悬浮 Glisse 液态玻璃底栏，平板保持宽屏高效多标签控制中心。',
                           )
                         : t(
-                            'Switch between refractive translucent Liquid Glass and crisp flat surfaces in Settings, paired with full-screen Planora AI and Mac-aligned Settings & Courses.',
-                            '支持在外观设置随时开启或关闭液态玻璃材质，搭配全屏 Planora AI 对话、独立账号浮层与分组设置中心。',
+                            'Optical Rainy Fog Glass with translucent Settings dialogs and upgraded Glisse clarity, paired with accurate baseline-seeded ManageBac ≤4 low-grade detection.',
+                            '升级高通透 Glisse 液态玻璃与磨砂透明设置弹窗，雨雾玻璃修复小测原始分误触并自动建立首次同步基线。',
                           ),
                   ),
                   const SizedBox(height: 20),
                   feature(
-                    Glyph.courses,
-                    t(
-                      'Universal ManageBac Sign-In & Complete Sync',
-                      'ManageBac 官方统一登录与全量同步',
-                    ),
-                    t(
-                      'Signs in directly through official ManageBac sign-in without typing school URLs manually; runs silently in the background and reads all courses, units, tasks, instructions, messages, and timetable.',
-                      '直接跳转 ManageBac 官方登录页，无需手输学校网址；日常更新后台静默读取，完整同步课程、单元、所有分科任务、老师原文、通知消息与课表。',
-                    ),
+                    isMobile ? Glyph.refresh : Glyph.film,
+                    isMobile
+                        ? t(
+                            'Seamless 24fps Rainy Glass & Android OTA',
+                            '无接缝 24fps 雨雾玻璃与专属 Android 更新',
+                          )
+                        : t(
+                            '24fps Performance & EE Writing Process Capture',
+                            '24fps 性能节流与 EE 写作过程全采集',
+                          ),
+                    isMobile
+                        ? t(
+                            'Eliminates droplet grid seams with smooth 24fps throttling and adds a dedicated Android APK updater without Windows branding.',
+                            '消除雨滴网格接缝并通过 24fps 节流大幅提升流畅度；专属 Android 更新通道直接匹配 APK 发布。',
+                          )
+                        : t(
+                            'Eliminates droplet grid seams at a smooth 24fps, plus EE foreground app duration tracking, silent ManageBac sync, and A4 Storyboard export.',
+                            '消除雨滴接缝并通过 24fps 节流降低 GPU 负载；支持 EE 写作前台应用时长采集、后台静默同步与故事板导出。',
+                          ),
                   ),
                   const SizedBox(height: 20),
                   feature(
                     Glyph.sparkles,
                     isMobile
                         ? t(
-                            'Planora AI, Model Switcher & Markdown Tables',
-                            'Planora AI 多模型切换与表格渲染',
+                            'Rebuilt Planora AI & Complete ManageBac Sync',
+                            'Planora AI 重构理解与统一 ManageBac 同步',
                           )
                         : t(
-                            'Local 3-Vendor GPU AI, Model Switcher & Tables',
-                            'Windows 三卡本机 AI 加速、单 API 切模型与表格渲染',
+                            '3-Vendor Local GPU AI & Rebuilt Chat',
+                            '本地三卡 AI 加速与重构自然语言对话',
                           ),
                     isMobile
                         ? t(
-                            'Connect DeepSeek, OpenAI, Qwen, Kimi, or custom APIs with single-API model switching, auto web search, smart task context, and crisp Markdown tables.',
-                            '支持 DeepSeek、OpenAI、通义千问、Kimi 与自定义兼容端点，支持思考档位切换、自主联网搜索与 Markdown 表格渲染。',
+                            'Connect DeepSeek, OpenAI, Qwen, Kimi, or custom APIs with smart task context, Markdown tables, and official ManageBac sign-in.',
+                            '支持 DeepSeek、OpenAI、通义千问、Kimi 与自定义 API，具备任务上下文理解、表格渲染与官方统一登录。',
                           )
                         : t(
-                            'Supports NVIDIA CUDA, AMD Vulkan/ROCm, and Intel Vulkan/SYCL local GGUF acceleration alongside single-API model switching, auto web search, Markdown tables, and independent Windows updates.',
-                            '支持 NVIDIA/AMD/Intel 显卡加速运行 Windows 专用模型，同时支持单 API 切模型与思考档位、自主联网检索、Markdown 表格以及独立 Windows 更新通道。',
+                            'Supports NVIDIA CUDA, AMD Vulkan/ROCm, and Intel Vulkan/SYCL local acceleration alongside single-API model switching and Markdown tables.',
+                            '支持 NVIDIA/AMD/Intel 显卡加速本机离线模型，配合单 API 切模型、自主联网检索与 Markdown 表格。',
                           ),
                   ),
                   SizedBox(height: compact ? 22 : 30),
