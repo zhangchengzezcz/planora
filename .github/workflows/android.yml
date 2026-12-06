@@ -59,28 +59,25 @@ jobs:
           cat android/settings.gradle.kts
           cat android/gradle.properties
 
-      - name: Generate Android release signing key
-        working-directory: windows/flutter_app/android
-        run: |
-          keytool -genkeypair -v \
-            -keystore planora-release.jks \
-            -alias planora \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass planora254 \
-            -keypass planora254 \
-            -dname "CN=Planora, OU=Planora, O=Planora, L=Shanghai, ST=SH, C=CN"
-          cat > key.properties <<'EOF'
-          storePassword=planora254
-          keyPassword=planora254
-          keyAlias=planora
-          storeFile=planora-release.jks
-          EOF
-
       - name: Build universal Android APK
         working-directory: windows/flutter_app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
+          set -eu
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android signing keystore}"
+          : "${ANDROID_STORE_PASSWORD:?Missing Android store password}"
+          : "${ANDROID_KEY_PASSWORD:?Missing Android key password}"
+          : "${ANDROID_KEY_ALIAS:?Missing Android key alias}"
+          umask 077
+          export ANDROID_STORE_FILE="$(mktemp "$RUNNER_TEMP/planora-signing.XXXXXXXX")"
+          trap 'rm -f -- "$ANDROID_STORE_FILE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_STORE_FILE"
+          unset ANDROID_KEYSTORE_BASE64
+          test -s "$ANDROID_STORE_FILE"
           flutter build apk --release --no-pub
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
           ls -lh build/app/outputs/flutter-apk/Planora-2.5.4-Android.apk
