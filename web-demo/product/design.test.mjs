@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { featureSlugs, render, renderFeaturePage } from './render.mjs';
 import { evidence } from './evidence.mjs';
+import { detectPlatformKey } from './device.mjs';
 import { readFile } from 'node:fs/promises';
 
 const releases = {
@@ -74,7 +75,9 @@ test('Liquid glass CSS, Apple comparison bars, Glisse runtime hooks, top-only na
   assert.ok(app.includes('SegmentedControl') && app.includes('Toolbar'));
   assert.ok(!app.includes('TabBar') && !app.includes('gl-mobile-tabbar') && !app.includes('gl-backdrop-canvas'));
   assert.ok(!app.includes('mac-ee-setup.mp4'));
-  assert.ok(glisseCss.includes('#f7f8f7') && !glisseCss.includes('gl-mobile-tabbar'));
+  assert.ok(app.includes('detectPlatformKey'));
+  assert.ok(app.includes('githubUrl') && app.includes('gl-alt-sources'));
+  assert.ok(glisseCss.includes('#f7f8f7') && glisseCss.includes('gl-header-dock') && !glisseCss.includes('gl-mobile-tabbar'));
   assert.match(css, /body\{margin:0;background:#fff/);
   assert.match(css, /backdrop-filter:saturate\(185%\) blur\(24px\)/);
   assert.match(css, /#model \.bar-comparison \.plot\{display:none\}/);
@@ -84,4 +87,14 @@ test('Liquid glass CSS, Apple comparison bars, Glisse runtime hooks, top-only na
   assert.match(css, /@keyframes draw\{from\{clip-path:inset\(0 100% 0 0\)\}to\{clip-path:inset\(0 0 0 0\)\}\}/);
   assert.ok(js.includes('bar-comparison'));
   assert.ok(js.includes('--extent'));
+});
+
+test('Device detection identifies macOS, Windows, Android, iOS, iPadOS, and falls back to null on unknown OS', () => {
+  assert.equal(detectPlatformKey({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 0 }), 'mac');
+  assert.equal(detectPlatformKey({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32' }), 'windows');
+  assert.equal(detectPlatformKey({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', platform: 'Linux armv8l' }), 'android');
+  assert.equal(detectPlatformKey({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 }), 'ios');
+  assert.equal(detectPlatformKey({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 19_0 like Mac OS X)', platform: 'iPad', maxTouchPoints: 5 }), 'ipados');
+  assert.equal(detectPlatformKey({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 }), 'ipados');
+  assert.equal(detectPlatformKey({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', platform: 'Linux x86_64' }), null);
 });

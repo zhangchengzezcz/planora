@@ -5,14 +5,17 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, Glass, SegmentedControl, Toolbar } from "glisse";
 import { copy, featureOrder } from "./content.mjs";
+import { detectPlatformKey } from "./device.mjs";
 import { evidence } from "./evidence.mjs";
 
 type Language = "zh" | "en";
+type PlatformKey = "mac" | "windows" | "android" | "ios" | "ipados";
 
 interface ReleaseAsset {
   version: string;
   filename: string;
   url: string;
+  githubUrl?: string;
   bytes: number;
   checksum?: string;
   notes: string;
@@ -64,6 +67,19 @@ function go(url: string, langSwitch?: Language) {
   window.location.href = url;
 }
 
+const platformOrder: PlatformKey[] = ["mac", "windows", "android", "ios", "ipados"];
+
+function detectClientPlatform(): PlatformKey | null {
+  if (typeof navigator === "undefined") return null;
+  const uaDataPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? "";
+  return detectPlatformKey({
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+    uaDataPlatform,
+  }) as PlatformKey | null;
+}
+
 function PlanoraProductApp({ data }: { data: BootstrapData }) {
   const { language, page, releases, assets, demo } = data;
   const t = copy[language];
@@ -79,6 +95,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
   });
 
   const [chartTab, setChartTab] = useState<string>("capability");
+  const [detectedPlatform] = useState<PlatformKey | null>(() => detectClientPlatform());
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -127,6 +144,56 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
     </div>,
   ];
 
+  const platformInfo: Record<
+    PlatformKey,
+    { title: string; req: string; label: string; fmt?: string; releaseKey?: "mac" | "windows" | "android" }
+  > = {
+    mac: { title: "macOS", req: t.mac, label: t.dlMac, fmt: "DMG", releaseKey: "mac" },
+    windows: { title: "Windows", req: t.windows, label: t.dlWindows, fmt: "EXE", releaseKey: "windows" },
+    android: { title: "Android", req: t.android, label: t.dlAndroid, fmt: "APK", releaseKey: "android" },
+    ios: { title: "iOS", req: t.ios, label: t.dlIos },
+    ipados: { title: "iPadOS", req: t.ipados, label: t.dlIpados },
+  };
+
+  const getAlternateSources = (key: "mac" | "windows" | "android", rel: ReleaseAsset) => {
+    const tagPrefix = key === "windows" ? `windows-v${rel.version}/` : key === "android" ? `android-v${rel.version}/` : `${rel.version}/`;
+    const githubDirect = rel.githubUrl || `https://github.com/zhangchengzezcz/planora/releases/download/${tagPrefix}${rel.filename}`;
+    const mirrorUrl = `https://planora-studytool.pages.dev/get/${tagPrefix}${rel.filename}`;
+    const isCf = rel.url.startsWith("/get/");
+    const sources = [
+      isCf
+        ? { label: language === "zh" ? "GitHub 官方直链" : "GitHub Direct", url: githubDirect }
+        : { label: language === "zh" ? "Cloudflare 加速镜像" : "Cloudflare Mirror", url: mirrorUrl },
+    ];
+    if (key === "mac") {
+      const onCfHost = typeof window !== "undefined" && (window.location.hostname.endsWith("pages.dev") || window.location.hostname.endsWith("de5.net"));
+      sources.push({
+        label: language === "zh" ? "macOS ZIP 兼容包" : "macOS ZIP",
+        url: onCfHost ? "/download/mac" : `https://github.com/zhangchengzezcz/planora/releases/download/${rel.version}/Planora-${rel.version}-macOS.zip`,
+      });
+    }
+    sources.push({ label: t.releases, url: rel.notes });
+    return sources;
+  };
+
+  const heroPlatform = detectedPlatform ? platformInfo[detectedPlatform] : null;
+  const heroRelease = heroPlatform?.releaseKey ? releases[heroPlatform.releaseKey] : null;
+  const heroPrimaryLabel =
+    heroPlatform && heroRelease
+      ? `${heroPlatform.label} (${heroRelease.version})`
+      : heroPlatform
+      ? heroPlatform.label
+      : t.download;
+  const heroPrimaryAction = () => {
+    if (heroRelease) go(heroRelease.url);
+    else go("#download");
+  };
+
+  const featuredKey: PlatformKey = detectedPlatform ?? "mac";
+  const featuredInfo = platformInfo[featuredKey];
+  const featuredRel = featuredInfo.releaseKey ? releases[featuredInfo.releaseKey] : null;
+  const otherPlatformKeys = platformOrder.filter((k) => k !== featuredKey);
+
   const renderOverview = () => (
     <>
       <section className="gl-hero gl-shell" aria-labelledby="hero-title">
@@ -136,12 +203,23 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
         <h1 id="hero-title" dangerouslySetInnerHTML={{ __html: t.heroTitle }} />
         <p className="gl-lead">{t.heroSub}</p>
         <div className="gl-actions">
-          <Button variant="filled" size="lg" onClick={() => go("#download")}>
-            {t.download}
+          <Button variant="filled" size="lg" onClick={heroPrimaryAction}>
+            {heroPrimaryLabel}
           </Button>
           <Button size="lg" onClick={() => go(demo)}>
             {t.demo} ↗
           </Button>
+        </div>
+        <div className="gl-device-hint-wrap">
+          <a className="gl-device-hint" href="#download">
+            {heroPlatform
+              ? language === "zh"
+                ? `已自动识别设备：${heroPlatform.title} · 查看其他平台与备用下载源 ↓`
+                : `Detected ${heroPlatform.title} · Other platforms & download sources ↓`
+              : language === "zh"
+              ? "选择适合你设备的安装包或备用下载源 ↓"
+              : "Choose your platform or alternate download source ↓"}
+          </a>
         </div>
         <figure className="gl-media-figure">
           <div className="gl-media-stage" data-glisse-refraction="on">
@@ -304,61 +382,122 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
             </a>
           </div>
         </div>
-        <div className="gl-platforms">
-          {(
-            [
-              ["mac", "macOS", t.mac, t.dlMac, "DMG"],
-              ["windows", "Windows", t.windows, t.dlWindows, "EXE"],
-              ["android", "Android", t.android, t.dlAndroid, "APK"],
-            ] as const
-          ).map(([key, title, req, label, fmt]) => {
-            const rel = releases[key];
-            return (
-              <Glass key={key} variant="regular" className="gl-platform-card">
-                <div>
-                  <h3>{title}</h3>
-                  <p>{req}</p>
-                </div>
-                {rel ? (
-                  <>
-                    <Button size="lg" variant="filled" onClick={() => go(rel.url)}>
-                      {label}
-                    </Button>
-                    <div className="gl-release-row">
-                      <span>
-                        {rel.version} · {fmt} · {(rel.bytes / 1e6).toFixed(1)} MB
-                      </span>
-                      <a className="gl-inline-link" href={rel.notes}>
-                        {t.releases} ↗
-                      </a>
-                    </div>
-                  </>
+
+        <Glass variant="regular" className="gl-recommended-card">
+          <div className="gl-recommended-main">
+            <div>
+              <Glass variant="clear" className="gl-rec-pill">
+                {detectedPlatform
+                  ? language === "zh"
+                    ? `已为你自动匹配 · ${featuredInfo.title}`
+                    : `Recommended for your device · ${featuredInfo.title}`
+                  : language === "zh"
+                  ? `当前推荐 · ${featuredInfo.title}`
+                  : `Featured · ${featuredInfo.title}`}
+              </Glass>
+              <h3>{featuredInfo.title}</h3>
+              <p>{featuredInfo.req}</p>
+              {featuredRel && (
+                <p className="gl-rec-meta">
+                  {featuredRel.version} · {featuredInfo.fmt} · {(featuredRel.bytes / 1e6).toFixed(1)} MB
+                </p>
+              )}
+            </div>
+            <div className="gl-recommended-actions">
+              {featuredInfo.releaseKey ? (
+                featuredRel ? (
+                  <Button size="lg" variant="filled" onClick={() => go(featuredRel.url)}>
+                    {featuredInfo.label}
+                  </Button>
                 ) : (
-                  <Button disabled>{t.comingSoon}</Button>
-                )}
+                  <Button size="lg" disabled>{t.comingSoon}</Button>
+                )
+              ) : (
+                <Button size="lg" variant="filled" onClick={() => go(demo)}>
+                  {featuredInfo.label}
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="gl-alt-sources">
+            <span className="gl-alt-label">
+              {language === "zh" ? "其他下载来源：" : "Other sources:"}
+            </span>
+            {featuredInfo.releaseKey && featuredRel ? (
+              getAlternateSources(featuredInfo.releaseKey, featuredRel).map((src) => (
+                <Button key={src.label} size="sm" onClick={() => go(src.url)}>
+                  {src.label} ↗
+                </Button>
+              ))
+            ) : (
+              <>
+                <Button size="sm" onClick={() => go(demo)}>
+                  {t.openDemo} ↗
+                </Button>
+                <Button size="sm" onClick={() => go("https://github.com/zhangchengzezcz/planora")}>
+                  {t.source} ↗
+                </Button>
+              </>
+            )}
+          </div>
+        </Glass>
+
+        <p className="gl-other-platforms-title">
+          {language === "zh" ? "其他平台与全部下载" : "Other platforms"}
+        </p>
+
+        <div className="gl-platforms">
+          {otherPlatformKeys.map((pKey) => {
+            const info = platformInfo[pKey];
+            const rel = info.releaseKey ? releases[info.releaseKey] : null;
+            if (info.releaseKey) {
+              const alts = rel ? getAlternateSources(info.releaseKey, rel) : [];
+              return (
+                <Glass key={pKey} variant="regular" className="gl-platform-card">
+                  <div>
+                    <h3>{info.title}</h3>
+                    <p>{info.req}</p>
+                  </div>
+                  {rel ? (
+                    <>
+                      <Button size="lg" variant="filled" onClick={() => go(rel.url)}>
+                        {info.label}
+                      </Button>
+                      <div className="gl-release-row">
+                        <span>
+                          {rel.version} · {info.fmt} · {(rel.bytes / 1e6).toFixed(1)} MB
+                        </span>
+                      </div>
+                      <div className="gl-card-sources">
+                        {alts.map((src) => (
+                          <a key={src.label} className="gl-inline-link" href={src.url}>
+                            {src.label} ↗
+                          </a>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <Button disabled>{t.comingSoon}</Button>
+                  )}
+                </Glass>
+              );
+            }
+            return (
+              <Glass key={pKey} variant="regular" className="gl-platform-card">
+                <div>
+                  <h3>{info.title}</h3>
+                  <p>{info.req}</p>
+                </div>
+                <Button size="lg" onClick={() => go(demo)}>{info.label}</Button>
+                <div className="gl-release-row">
+                  <span>{t.appleNote}</span>
+                  <a className="gl-inline-link" href="https://github.com/zhangchengzezcz/planora">
+                    {t.source} ↗
+                  </a>
+                </div>
               </Glass>
             );
           })}
-          {(
-            [
-              ["iOS", t.ios, t.dlIos],
-              ["iPadOS", t.ipados, t.dlIpados],
-            ] as const
-          ).map(([title, req, label]) => (
-            <Glass key={title} variant="regular" className="gl-platform-card">
-              <div>
-                <h3>{title}</h3>
-                <p>{req}</p>
-              </div>
-              <Button size="lg" onClick={() => go(demo)}>{label}</Button>
-              <div className="gl-release-row">
-                <span>{t.appleNote}</span>
-                <a className="gl-inline-link" href="https://github.com/zhangchengzezcz/planora">
-                  {t.source} ↗
-                </a>
-              </div>
-            </Glass>
-          ))}
         </div>
       </section>
     </>

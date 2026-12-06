@@ -213,6 +213,21 @@ img {
   margin-top: 1.6rem;
 }
 
+.gl-device-hint-wrap {
+  margin-top: 12px;
+}
+
+.gl-device-hint {
+  font-size: 0.88rem;
+  color: var(--accent);
+  font-weight: 560;
+  text-decoration: none;
+}
+
+.gl-device-hint:hover {
+  text-decoration: underline;
+}
+
 .gl-media-figure {
   width: min(100%, 1020px);
   margin: clamp(28px, 4.6vw, 54px) auto 0;
@@ -430,10 +445,83 @@ img {
   margin-bottom: 12px;
 }
 
+.gl-recommended-card {
+  border-radius: 28px;
+  padding: clamp(20px, 3vw, 32px);
+  margin-bottom: 24px;
+}
+
+.gl-recommended-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  flex-wrap: wrap;
+}
+
+.gl-rec-pill {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  font-weight: 660;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+
+.gl-recommended-main h3 {
+  font-size: clamp(1.45rem, 2.5vw, 1.85rem);
+  letter-spacing: -0.03em;
+}
+
+.gl-recommended-main p {
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.55;
+  margin-top: 6px;
+}
+
+.gl-rec-meta {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem !important;
+}
+
+.gl-alt-sources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.gl-alt-label {
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.gl-other-platforms-title {
+  font-size: 0.92rem;
+  font-weight: 660;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
 .gl-platforms {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.gl-card-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  width: 100%;
+  font-size: 0.83rem;
 }
 
 .gl-platform-card {
@@ -651,6 +739,9 @@ img {
 }
 
 @media (min-width: 920px) {
+  :lang(zh-Hans) .hero-break {
+    display: initial;
+  }
   :lang(en) .hero-break {
     display: none;
   }
