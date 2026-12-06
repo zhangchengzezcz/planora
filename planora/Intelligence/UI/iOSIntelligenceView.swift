@@ -699,6 +699,7 @@ struct iOSIntelligenceView: View {
         let snapshot = allIncompleteTasks
         let includeTasks = AIChatContext.shouldIncludeTasks(
             for: payload,
+            history: session.current?.messages ?? [],
             mode: contextMode,
             subjects: snapshot.map(\.subject),
             titles: snapshot.map(\.title)

@@ -18,6 +18,7 @@ nonisolated enum AILocalized {
 nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codable, Sendable {
     case deepSeek
     case openAI
+    case gemini
     case qwen
     case kimi
     case zhipu
@@ -30,6 +31,7 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
         switch self {
         case .deepSeek: "DeepSeek"
         case .openAI: "OpenAI (GPT)"
+        case .gemini: "Google Gemini"
         case .qwen: "通义千问 (Qwen)"
         case .kimi: "Kimi (Moonshot)"
         case .zhipu: "智谱 GLM (Z.AI)"
@@ -42,6 +44,7 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
         switch self {
         case .deepSeek: "https://api.deepseek.com/v1"
         case .openAI: "https://api.openai.com/v1"
+        case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai"
         case .qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1"
         case .kimi: "https://api.moonshot.cn/v1"
         case .zhipu: "https://open.bigmodel.cn/api/paas/v4"
@@ -53,23 +56,25 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
     var defaultModel: String {
         switch self {
         case .deepSeek: "deepseek-flash"
-        case .openAI: "gpt-4o-mini"
-        case .qwen: "qwen-plus"
-        case .kimi: "moonshot-v1-8k"
-        case .zhipu: "glm-4-flash"
-        case .ollama: "qwen2.5:7b"
-        case .custom: "gpt-4o-mini"
+        case .openAI: "gpt-6.2-sol"
+        case .gemini: "gemini-3.8-flash"
+        case .qwen: "qwen3.6-plus"
+        case .kimi: "kimi-k3"
+        case .zhipu: "glm-5"
+        case .ollama: "qwen3.5:9b"
+        case .custom: "gpt-6.2-sol"
         }
     }
 
     var suggestedModels: [String] {
         switch self {
-        case .deepSeek: ["deepseek-chat", "deepseek-reasoner", "deepseek-flash", "deepseek-v4-pro"]
-        case .openAI: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o3-mini"]
-        case .qwen: ["qwen-plus", "qwen-turbo", "qwen-max", "qwq-plus"]
-        case .kimi: ["kimi-k2-0711-preview", "moonshot-v1-8k", "moonshot-v1-32k"]
-        case .zhipu: ["glm-4-flash", "glm-4-plus", "glm-z1-flash"]
-        case .ollama: ["qwen2.5:7b", "qwen3:4b", "llama3.2"]
+        case .deepSeek: ["deepseek-flash", "deepseek-v4-pro"]
+        case .openAI: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.6-sol"]
+        case .gemini: ["gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen"]
+        case .qwen: ["qwen3.6-plus", "qwen4-max", "qwen3.8-max", "qwen3.8-flash", "qwen-plus", "qwen-max"]
+        case .kimi: ["kimi-k3", "kimi-k2.5", "kimi-k2-thinking"]
+        case .zhipu: ["glm-5", "glm-5.4", "glm-4.7", "glm-4.7-flash", "glm-4.5-air"]
+        case .ollama: ["qwen3.5:9b", "qwen3:8b", "minicpm5:1b", "gemma3:4b", "llama3.3"]
         case .custom: []
         }
     }
@@ -78,6 +83,7 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
         switch self {
         case .deepSeek: .deepSeek
         case .openAI: .openAI
+        case .gemini: .gemini
         case .qwen: .qwen
         case .kimi: .kimi
         case .zhipu: .zai
@@ -88,13 +94,22 @@ nonisolated enum AIExternalAPIPreset: String, CaseIterable, Identifiable, Codabl
     var requiresAPIKey: Bool { self != .ollama }
 
     func modelTitle(_ id: String) -> String {
-        if self == .deepSeek {
-            if id == "deepseek-chat" { return "DeepSeek Chat" }
-            if id == "deepseek-reasoner" { return "DeepSeek Reasoner" }
-            if id == "deepseek-flash" { return "DeepSeek V4.1 Flash" }
-            if id == "deepseek-v4-pro" { return "DeepSeek V4 Pro" }
+        switch id {
+        case "deepseek-flash": "DeepSeek V4.1 Flash"
+        case "deepseek-v4-pro": "DeepSeek V4 Pro"
+        case "deepseek-chat": "DeepSeek Chat (Legacy)"
+        case "deepseek-reasoner": "DeepSeek Reasoner (Legacy)"
+        case "gpt-6.2-sol": "GPT-6.2 Sol"
+        case "gpt-6.2-astra": "GPT-6.2 Astra"
+        case "gpt-6.1-terra": "GPT-6.1 Terra"
+        case "gpt-6-luna": "GPT-6 Luna"
+        case "gpt-5.6-sol": "GPT-5.6 Sol"
+        case "gemini-3.8-flash": "Gemini 3.8 Flash"
+        case "gemini-4-argon": "Gemini 4 Argon"
+        case "gemini-4-carbon": "Gemini 4 Carbon"
+        case "gemini-4-hydrogen": "Gemini 4 Hydrogen"
+        default: id
         }
-        return id
     }
 }
 
@@ -127,14 +142,15 @@ nonisolated struct AIExternalAPIProfile: Codable, Identifiable, Equatable, Hasha
 
     var supportsThinking: Bool {
         switch preset {
-        case .deepSeek, .qwen, .kimi, .zhipu:
+        case .deepSeek, .gemini, .qwen, .kimi, .zhipu:
             return true
         case .openAI:
             let id = requestModelID.lowercased()
-            return id.hasPrefix("o1") || id.hasPrefix("o3") || id.hasPrefix("o4") || id.hasPrefix("gpt-5")
+            return id.hasPrefix("o1") || id.hasPrefix("o3") || id.hasPrefix("o4")
+                || id.hasPrefix("gpt-5") || id.hasPrefix("gpt-6")
         case .ollama:
             let id = requestModelID.lowercased()
-            return id.contains("qwen3") || id.contains("r1") || id.contains("think")
+            return id.contains("qwen3") || id.contains("minicpm5") || id.contains("r1") || id.contains("think")
         case .custom:
             return true
         }
@@ -153,13 +169,31 @@ nonisolated struct AIExternalAPIProfile: Codable, Identifiable, Equatable, Hasha
 
     var knownContextWindow: Int {
         if let contextWindow { return min(1_048_576, max(2_048, contextWindow)) }
-        if isOfficialDeepSeek, ["deepseek-flash", "deepseek-v4-pro"].contains(requestModelID) { return 1_048_576 }
+        let lower = requestModelID.lowercased()
+        if lower == "deepseek-flash" || lower.hasPrefix("deepseek-v4") { return 1_048_576 }
         if isOfficialDeepSeek { return 128_000 }
-        if preset == .openAI, ["gpt-4o-mini", "gpt-4o"].contains(modelName) { return 128_000 }
-        if preset == .openAI, modelName.hasPrefix("gpt-4.1") { return 1_047_576 }
-        if modelName == "moonshot-v1-8k" { return 8_192 }
-        if modelName == "moonshot-v1-32k" { return 32_768 }
-        return 16_384
+        if lower.hasPrefix("gpt-6") || lower.hasPrefix("gpt-5.6") || lower.hasPrefix("gpt-4.1") { return 1_048_576 }
+        if lower.hasPrefix("gpt-5") { return 400_000 }
+        if lower.hasPrefix("o3") || lower.hasPrefix("o4") { return 200_000 }
+        if lower.hasPrefix("gpt-4o") { return 128_000 }
+        if lower.hasPrefix("gemini-") || preset == .gemini { return 1_048_576 }
+        if lower.hasPrefix("qwen4") || lower.hasPrefix("qwen3") || lower == "qwen-plus" || lower == "qwen-max" || lower == "qwen-flash" {
+            return 1_000_000
+        }
+        if lower.hasPrefix("qwq") { return 131_072 }
+        if lower.hasPrefix("kimi-k3") { return 1_000_000 }
+        if lower.hasPrefix("kimi-k2") { return 262_144 }
+        if lower == "moonshot-v1-32k" { return 32_768 }
+        if lower == "moonshot-v1-8k" { return 8_192 }
+        if lower.hasPrefix("glm-5") || lower.hasPrefix("glm-4.7") { return 200_000 }
+        if lower.hasPrefix("glm-4") { return 128_000 }
+        if preset == .ollama {
+            if lower.contains("minicpm5") || lower.contains("qwen3") || lower.contains("llama3.3") {
+                return 131_072
+            }
+            return 32_768
+        }
+        return 128_000
     }
 }
 
@@ -630,7 +664,8 @@ nonisolated enum OpenAICompatibleClient {
 
     static func isOpenAIReasoningModel(_ modelName: String) -> Bool {
         let lower = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower.hasPrefix("o1") || lower.hasPrefix("o3") || lower.hasPrefix("o4") || lower.hasPrefix("gpt-5")
+        return lower.hasPrefix("o1") || lower.hasPrefix("o3") || lower.hasPrefix("o4")
+            || lower.hasPrefix("gpt-5") || lower.hasPrefix("gpt-6")
     }
 
     static func requestBody(for request: AIRequest, modelName: String,
@@ -673,7 +708,7 @@ nonisolated enum OpenAICompatibleClient {
             } else if !lowerModel.hasPrefix("qwq") {
                 body["enable_thinking"] = false
             }
-        } else if isOpenAIReasoning {
+        } else if isOpenAIReasoning || providerKind == .gemini {
             if effort != .off {
                 body["reasoning_effort"] = effort == .max ? "high" : effort.rawValue
             }
@@ -1069,11 +1104,16 @@ final class AIBackendStore {
 
     var chatBudget: AIChatBudget {
         switch activeBackend {
-        case .localMLX: .mini
+        case .localMLX:
+            #if (os(macOS) || os(iOS)) && arch(arm64) && !targetEnvironment(simulator) && canImport(MLXLLM)
+            .mini(window: MLXLiveTelemetry.shared.maxContextTokens)
+            #else
+            .mini
+            #endif
         case .appleSiriLocal, .appleChinaMainland:
             .apple(window: AppleFoundationModelEngine.contextWindowTokens() ?? 4_096)
         case .externalAPI:
-            .external(window: activeExternalProfile?.knownContextWindow ?? 16_384)
+            .external(window: activeExternalProfile?.knownContextWindow ?? 128_000)
         }
     }
 

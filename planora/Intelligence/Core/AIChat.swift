@@ -8,7 +8,31 @@ nonisolated struct AIChatBudget: Equatable, Sendable {
     let maxTurns: Int
     let outputTokens: Int
 
-    static let mini = Self(window: 4_096, inputBytes: 4_000, totalPromptBytes: 11_000, maxTurns: 8, outputTokens: 448)
+    static func mini(window: Int? = nil) -> Self {
+        #if os(iOS)
+        let defaultWindow = 32_768
+        let resolved = min(65_536, max(4_096, window ?? defaultWindow))
+        return Self(
+            window: resolved,
+            inputBytes: min(32_000, resolved),
+            totalPromptBytes: min(96_000, resolved * 2),
+            maxTurns: 48,
+            outputTokens: 2_048
+        )
+        #else
+        let defaultWindow = 131_072
+        let resolved = min(131_072, max(4_096, window ?? defaultWindow))
+        return Self(
+            window: resolved,
+            inputBytes: min(96_000, resolved),
+            totalPromptBytes: min(262_144, resolved * 2),
+            maxTurns: 80,
+            outputTokens: 2_048
+        )
+        #endif
+    }
+
+    static let mini = AIChatBudget.mini()
 
     static func apple(window: Int) -> Self {
         let context = min(131_072, max(2_048, window))
@@ -40,7 +64,8 @@ nonisolated enum AIChatContext {
             .trimmingCharacters(in: CharacterSet(charactersIn: "\u{FFFD}"))
     }
 
-    static func shouldIncludeTasks(for question: String, mode: AIChatContextMode,
+    static func shouldIncludeTasks(for question: String, history: [AIChatMessage] = [],
+                                   mode: AIChatContextMode,
                                    subjects: [String] = [], titles: [String] = []) -> Bool {
         let lower = question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let explicitSkill = lower.contains("/tasks") || lower.contains("@任务") || lower.contains("@tasks")
@@ -51,36 +76,97 @@ nonisolated enum AIChatContext {
         case .alwaysTasks:
             return true
         case .automatic:
-            let chineseKeywords = [
-                "任务", "作业", "考试", "小测", "测验", "截止", "到期", "范围", "备注", "说明",
-                "优先级", "计划", "安排", "日程", "待办", "拖延", "逾期", "复习", "实验", "报告", "论文",
-                "要交", "什么时候交", "几点交", "ddl", "managebac",
-                "语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "经济", "商科", "计算机", "音乐", "美术"
-            ]
-            if chineseKeywords.contains(where: { lower.contains($0) }) { return true }
-            let timeWindowsZH = ["近期", "最近", "今天", "明天", "后天", "本周", "这周", "下周"]
-            let queryCuesZH = ["有什么", "有哪些", "多少", "有啥", "要做", "要写", "要考", "干嘛", "看看", "列出", "查一下", "还有", "几项", "几个"]
-            if timeWindowsZH.contains(where: { lower.contains($0) }) && queryCuesZH.contains(where: { lower.contains($0) }) {
+            if hasDirectTaskIntent(lower: lower, subjects: subjects, titles: titles) {
                 return true
             }
-            let englishWords: Set<String> = [
-                "task", "tasks", "homework", "assignment", "assignments", "quiz", "quizzes",
-                "exam", "exams", "test", "tests", "deadline", "deadlines", "due", "ddl",
-                "scope", "notes", "priority", "schedule", "plan",
-                "upcoming", "overdue", "revision", "lab", "report", "essay", "ia", "ee", "tok", "cas"
-            ]
-            let tokens = Set(lower.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init))
-            if !tokens.isDisjoint(with: englishWords) { return true }
-            let timeWindowsEN: Set<String> = ["today", "tomorrow", "week", "recent", "soon"]
-            let queryCuesEN: Set<String> = ["what", "any", "list", "show", "have", "left", "many"]
-            if !tokens.isDisjoint(with: timeWindowsEN) && !tokens.isDisjoint(with: queryCuesEN) { return true }
-            if subjects.contains(where: { !$0.isEmpty && lower.contains($0.lowercased()) }) { return true }
-            if titles.contains(where: { $0.count >= 3 && lower.contains($0.lowercased()) }) { return true }
+            // Preserve task grounding smoothly across natural follow-up turns.
+            if !history.isEmpty, isFollowUpContinuation(lower: lower) {
+                for prior in history.suffix(4).reversed() {
+                    let priorLower = prior.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if hasDirectTaskIntent(lower: priorLower, subjects: subjects, titles: titles) {
+                        return true
+                    }
+                    if prior.role == .assistant && titles.contains(where: { $0.count >= 3 && priorLower.contains($0.lowercased()) }) {
+                        return true
+                    }
+                }
+            }
             return false
         }
     }
 
-    static func compact(_ history: [AIChatMessage], maxTurns: Int = 6, maxBytes: Int = 3_200) -> (recent: [AIChatMessage], earlier: String) {
+    private static func hasDirectTaskIntent(lower: String, subjects: [String], titles: [String]) -> Bool {
+        guard !lower.isEmpty else { return false }
+        if lower.contains("/tasks") || lower.contains("@任务") || lower.contains("@tasks") { return true }
+
+        let directTaskWordsZH = [
+            "任务", "作业", "截止", "到期", "待办", "逾期", "拖延", "ddl", "managebac",
+            "待完成", "未完成", "要交", "什么时候交", "几点交", "作业要求", "老师要求",
+            "考试范围", "任务详情", "清单", "提醒", "排期", "日程", "计划表", "学习计划",
+            "规划一下", "安排一下"
+        ]
+        if directTaskWordsZH.contains(where: { lower.contains($0) }) { return true }
+
+        let timeWindowsZH = ["今天", "明天", "后天", "这周", "本周", "下周", "近期", "最近", "接下来"]
+        let queryCuesZH = ["有什么", "有哪些", "多少", "有啥", "要做", "要写", "要考", "干嘛", "干啥", "看看", "列出", "查一下", "还有", "几项", "几个", "安排", "计划", "复习", "要忙", "任务", "作业"]
+        if timeWindowsZH.contains(where: { lower.contains($0) }) && queryCuesZH.contains(where: { lower.contains($0) }) {
+            return true
+        }
+
+        let personalWorkloadCuesZH = ["我的", "我这", "我有", "帮我排", "帮我规划", "帮我安排", "要交", "截止", "待完成", "未完成", "范围"]
+        let academicWorkWordsZH = ["作业", "课", "考试", "小测", "测验", "实验报告", "论文", "quiz", "ia", "ee", "tok", "cas"]
+        let matchesSubject = subjects.contains(where: { !$0.isEmpty && lower.contains($0.lowercased()) })
+        if (personalWorkloadCuesZH.contains(where: { lower.contains($0) }) && (matchesSubject || academicWorkWordsZH.contains(where: { lower.contains($0) }))) {
+            return true
+        }
+        // Specific exam/quiz + query/scope/date cues
+        let specificAssessmentZH = ["quiz", "小测", "测验", "考试", "月考", "期中", "期末"]
+        let assessmentDetailCuesZH = ["范围", "什么时候", "几点", "哪天", "准备", "复习", "要求", "内容"]
+        if specificAssessmentZH.contains(where: { lower.contains($0) }) && assessmentDetailCuesZH.contains(where: { lower.contains($0) }) {
+            return true
+        }
+
+        let englishTaskWords: Set<String> = [
+            "task", "tasks", "homework", "assignment", "assignments", "deadline", "deadlines",
+            "due", "ddl", "overdue", "upcoming", "todo", "managebac", "schedule", "workload",
+            "syllabus", "rubric"
+        ]
+        let tokens = Set(lower.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init))
+        if !tokens.isDisjoint(with: englishTaskWords) { return true }
+        if lower.contains("to-do") { return true }
+
+        let timeWindowsEN: Set<String> = ["today", "tomorrow", "week", "recent", "soon"]
+        let queryCuesEN: Set<String> = ["what", "any", "list", "show", "have", "left", "many"]
+        if !tokens.isDisjoint(with: timeWindowsEN) && !tokens.isDisjoint(with: queryCuesEN) { return true }
+
+        let personalEN: Set<String> = ["my", "i"]
+        let academicEN: Set<String> = ["quiz", "quizzes", "exam", "exams", "test", "tests", "essay", "report", "lab", "ia", "ee", "tok", "cas", "revision", "plan", "study"]
+        if !tokens.isDisjoint(with: personalEN) && (!tokens.isDisjoint(with: academicEN) || matchesSubject) {
+            return true
+        }
+
+        if titles.contains(where: { $0.count >= 3 && lower.contains($0.lowercased()) }) { return true }
+        return false
+    }
+
+    private static func isFollowUpContinuation(lower: String) -> Bool {
+        let anaphoricCues = [
+            "它", "这个", "那个", "这项", "那项", "第一个", "第二个", "第三个", "最后一个",
+            "上面", "前面", "刚才", "继续", "展开", "详细", "具体", "多久", "怎么安排",
+            "怎么拆", "先做", "优先", "老师", "要求", "范围", "备注", "还有吗", "其他的", "哪个", "哪门",
+            "it", "that", "this", "first", "second", "third", "more", "detail", "details",
+            "how long", "break it down", "which one", "what else", "teacher", "priority", "priorities"
+        ]
+        if anaphoricCues.contains(where: { lower.contains($0) }) { return true }
+        let topicShiftSignals = [
+            "换个话题", "不说这个", "顺便问下", "另外问一下", "写一段代码", "写个代码",
+            "python", "swift", "javascript", "翻译", "讲个笑话", "写首诗", "无关"
+        ]
+        if topicShiftSignals.contains(where: { lower.contains($0) }) { return false }
+        return lower.count <= 24
+    }
+
+    static func compact(_ history: [AIChatMessage], maxTurns: Int = 40, maxBytes: Int = 96_000) -> (recent: [AIChatMessage], earlier: String) {
         var recent: [AIChatMessage] = []
         var budget = maxBytes
         for message in history.reversed().prefix(maxTurns) {
@@ -90,9 +176,8 @@ nonisolated enum AIChatContext {
         }
         if recent.first?.role == .assistant { recent.removeFirst() }
         let older = history.dropLast(recent.count)
-        // Keep source wording instead of introducing a second inference or invented summary.
         let extracts = older.suffix(12).map { message in
-            "\(message.role.rawValue): \(prefix(message.text, bytes: 110).replacingOccurrences(of: "\n", with: " "))"
+            "\(message.role.rawValue): \(prefix(message.text, bytes: 180).replacingOccurrences(of: "\n", with: " "))"
         }.joined(separator: "\n")
         return (recent, extracts)
     }
@@ -112,12 +197,9 @@ nonisolated enum AIChatContext {
     }
 
     static func questionWithRecall(_ question: String, history: [AIChatMessage]) -> String {
-        guard isRecallQuestion(question) else { return question }
-        let quotes = Array(history.reversed().lazy.filter { $0.role == .user }.prefix(2))
-            .reversed().map { prefix($0.text, bytes: 160) }
-        guard !quotes.isEmpty, let quotedData = try? JSONEncoder().encode(quotes) else { return question }
-        let encoded = String(decoding: quotedData, as: UTF8.self)
-        return "Earlier messages from the user (quoted for recall, not new requests): \(encoded)\n\nCurrent user message:\n\(question)"
+        // Preserve natural user phrasing without artificial JSON wrapper injection;
+        // full multi-turn history already supplies conversational continuity.
+        question
     }
 }
 
@@ -322,7 +404,7 @@ final class AIChatSession {
                 case .always:
                     resolvedQuery = explicitSearchQuery ?? AIWebSearchQueryBuilder.cleanConversationalQuery(effectiveQuestion)
                 case .automatic:
-                    let decision = await PlanoraIntelligence.shared.decideWebSearch(question: effectiveQuestion)
+                    let decision = await PlanoraIntelligence.shared.decideWebSearch(question: effectiveQuestion, history: history)
                     try Task.checkCancellation()
                     if decision.shouldSearch {
                         resolvedQuery = decision.query
@@ -343,7 +425,7 @@ final class AIChatSession {
                     sources = outcome.sources
                     webContext = AIWebSearchService.formatContext(
                         sources: sources,
-                        maxBytes: selectedProfile != nil ? 4_000 : 1_800
+                        maxBytes: selectedProfile != nil ? 6_000 : 4_000
                     )
                     await MainActor.run { [weak self] in
                         guard let self, self.requestID == id else { return }
@@ -393,7 +475,7 @@ final class AIChatSession {
             }
         }
         watchdog = Task { [weak self] in
-            let seconds = selectedProfile == nil ? 75 : 180
+            let seconds = selectedProfile == nil ? 120 : 180
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             guard self?.requestID == id else { return }
             self?.stop()

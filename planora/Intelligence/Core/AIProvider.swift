@@ -9,7 +9,7 @@ nonisolated struct AIModelCapabilities: Codable, Equatable, Sendable {
 }
 
 nonisolated enum AIProviderKind: String, Codable, Sendable {
-    case local, appleFoundation, appleChinaAI, openAI, kimi, zai, qwen, deepSeek, custom
+    case local, appleFoundation, appleChinaAI, openAI, gemini, kimi, zai, qwen, deepSeek, custom
 }
 
 nonisolated struct AIRequest: Sendable {
@@ -74,7 +74,7 @@ nonisolated struct LocalModelProvider: PlanoraAIProvider {
     var capabilities: AIModelCapabilities { model.manifest.capabilities }
 
     func generate(request: AIRequest) async throws -> AIResponse {
-        guard request.maximumOutputTokens > 0, request.maximumOutputTokens <= 512,
+        guard request.maximumOutputTokens > 0, request.maximumOutputTokens <= 4_096,
               !request.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LocalAIError.invalidRequest
         }

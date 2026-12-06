@@ -1344,7 +1344,7 @@ struct IntelligenceChatView: View {
                 defer { isExtractingAttachment = false }
                 do {
                     let extracted = try await AIInputImporter.read(url)
-                    let bounded = AIChatContext.prefix(extracted.trimmingCharacters(in: .whitespacesAndNewlines), bytes: 3_000)
+                    let bounded = AIChatContext.prefix(extracted.trimmingCharacters(in: .whitespacesAndNewlines), bytes: min(24_000, max(6_000, backendStore.chatBudget.inputBytes / 2)))
                     attachment = ExtractedAttachment(name: url.lastPathComponent, text: bounded, isOCR: isOCR)
                     editorFocusToken += 1
                 } catch {
@@ -1372,7 +1372,7 @@ struct IntelligenceChatView: View {
             defer { isExtractingAttachment = false }
             do {
                 let extracted = try await AIInputImporter.readImage(data)
-                let bounded = AIChatContext.prefix(extracted.trimmingCharacters(in: .whitespacesAndNewlines), bytes: 3_000)
+                let bounded = AIChatContext.prefix(extracted.trimmingCharacters(in: .whitespacesAndNewlines), bytes: min(24_000, max(6_000, backendStore.chatBudget.inputBytes / 2)))
                 attachment = ExtractedAttachment(name: t("Clipboard Image", "剪贴板图片"), text: bounded, isOCR: true)
                 editorFocusToken += 1
             } catch {
@@ -1408,6 +1408,7 @@ struct IntelligenceChatView: View {
         let snapshot = AIPlanningSnapshot.tasks(tasks, includeNotes: true)
         let includeTasks = AIChatContext.shouldIncludeTasks(
             for: message,
+            history: session.current?.messages ?? [],
             mode: contextMode,
             subjects: snapshot.map(\.subject),
             titles: snapshot.map(\.title)

@@ -47,7 +47,12 @@ import UIKit
 @MainActor @Observable
 final class MLXLiveTelemetry {
     static let shared = MLXLiveTelemetry()
-    static let maxContextTokens = 4_096
+    #if os(iOS)
+    nonisolated static let defaultMaxContextTokens = 32_768
+    #else
+    nonisolated static let defaultMaxContextTokens = 131_072
+    #endif
+    private(set) var maxContextTokens: Int = defaultMaxContextTokens
 
     private(set) var isGenerating = false
     private(set) var tokensPerSecond: Double?
@@ -58,7 +63,11 @@ final class MLXLiveTelemetry {
 
     var contextTokens: Int { inputTokens + outputTokens }
     var contextUsageFraction: Double {
-        min(1.0, max(0.0, Double(contextTokens) / Double(Self.maxContextTokens)))
+        min(1.0, max(0.0, Double(contextTokens) / Double(max(1, maxContextTokens))))
+    }
+
+    func updateMaxContextTokens(_ value: Int) {
+        maxContextTokens = max(4_096, value)
     }
 
     func beginChatGeneration(promptTokens: Int) {
@@ -127,6 +136,7 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
     private(set) var diagnostics: AIInferenceDiagnostics?
     private var container: ModelContainer?
     private var loadedModel: InstalledAIModel?
+    private var loadedContextWindow: Int = MLXLiveTelemetry.defaultMaxContextTokens
     private var chatTemplateOverride: String?
     private var loading: Task<ModelContainer, Error>?
     private var loadingID: UUID?
@@ -191,12 +201,15 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
             try Task.checkCancellation()
             guard !unloading else { throw CancellationError() }
             guard loadingID == operationID else { throw CancellationError() }
+            let detectedWindow = Self.resolveContextWindow(directory: model.directory)
             loading = nil
             loadingID = nil
             container = value
             loadedModel = model
+            loadedContextWindow = detectedWindow
             chatTemplateOverride = templateOverride
             loadSeconds = Date().timeIntervalSince(start)
+            await MainActor.run { MLXLiveTelemetry.shared.updateMaxContextTokens(detectedWindow) }
             state = .ready
             scheduleIdleUnload()
         } catch {
@@ -216,15 +229,16 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
               request.expectedModelVersion == nil || request.expectedModelVersion == model.manifest.version else {
             throw LocalAIError.runtimeBusy
         }
-        guard (1...512).contains(request.maximumOutputTokens), !request.input.isEmpty else { throw LocalAIError.invalidRequest }
-        guard request.history.count <= 8, request.input.utf8.count + request.systemPrompt.utf8.count
-                + request.history.reduce(0, { $0 + $1.text.utf8.count }) <= 24_000 else { throw LocalAIError.contextTooLong }
+        guard (1...4_096).contains(request.maximumOutputTokens), !request.input.isEmpty else { throw LocalAIError.invalidRequest }
+        guard request.history.count <= 128, request.input.utf8.count + request.systemPrompt.utf8.count
+                + request.history.reduce(0, { $0 + $1.text.utf8.count }) <= 400_000 else { throw LocalAIError.contextTooLong }
         try Task.checkCancellation()
         idleTask?.cancel()
         state = .running
         let operationID = UUID()
         generationID = operationID
         let loadSeconds = self.loadSeconds
+        let maxContextTokens = self.loadedContextWindow
         let templateOverride = self.chatTemplateOverride
         let worker = Task.detached(priority: .userInitiated) {
             try await container.perform { context in
@@ -245,7 +259,7 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                             + [.user(request.input)],
                         additionalContext: ["enable_thinking": false]))
                 }
-                guard input.text.tokens.size <= 4_096 else { throw LocalAIError.contextTooLong }
+                guard input.text.tokens.size <= maxContextTokens else { throw LocalAIError.contextTooLong }
                 let promptTokenCount = input.text.tokens.size
                 let isChatStream = request.onPartial != nil
                 if isChatStream {
@@ -259,9 +273,9 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
                     sampler = ArgMaxSampler()
                     logitProcessor = nil
                 case .conversational:
-                    // Moderate nucleus sampling + repetition penalty prevents 1B greedy lock-in and topic repetition.
-                    sampler = TopPSampler(temperature: 0.45, topP: 0.85)
-                    logitProcessor = RepetitionContext(repetitionPenalty: 1.15, repetitionContextSize: 64)
+                    // Natural MiniCPM5 sampling tuned for warm, coherent, and factually accurate multi-turn responses.
+                    sampler = TopPSampler(temperature: 0.55, topP: 0.88)
+                    logitProcessor = RepetitionContext(repetitionPenalty: 1.08, repetitionContextSize: 64)
                 case .qwenNonThinking:
                     sampler = QwenNonThinkingSampler()
                     logitProcessor = RepetitionContext(repetitionPenalty: 1.10, repetitionContextSize: 64)
@@ -341,6 +355,22 @@ actor MLXLocalAIRuntime: LocalAIRuntime {
             }
             throw error
         }
+    }
+
+    private nonisolated static func resolveContextWindow(directory: URL) -> Int {
+        #if os(iOS)
+        let platformCeiling = 32_768
+        #else
+        let platformCeiling = 131_072
+        #endif
+        let configURL = directory.appendingPathComponent("config.json")
+        guard let data = try? Data(contentsOf: configURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let maxPos = (json["max_position_embeddings"] as? NSNumber)?.intValue,
+              maxPos >= 4_096 else {
+            return min(platformCeiling, 32_768)
+        }
+        return min(platformCeiling, maxPos)
     }
 
     func unload() async {

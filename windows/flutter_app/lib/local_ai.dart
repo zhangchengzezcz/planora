@@ -306,7 +306,8 @@ class WindowsModelTier {
 }
 
 class LocalAiTelemetry extends ChangeNotifier {
-  static const int maxContextTokens = 4096;
+  static const int defaultContextTokens = 32768;
+  int maxContextTokens = defaultContextTokens;
 
   bool isGenerating = false;
   double? tokensPerSecond;
@@ -318,7 +319,15 @@ class LocalAiTelemetry extends ChangeNotifier {
 
   int get contextTokens => inputTokens + outputTokens;
   double get contextUsageFraction =>
-      (contextTokens / maxContextTokens).clamp(0.0, 1.0);
+      (contextTokens / math.max(1, maxContextTokens)).clamp(0.0, 1.0);
+
+  void updateMaxContextTokens(int value) {
+    final normalized = value.clamp(4096, 131072);
+    if (maxContextTokens != normalized) {
+      maxContextTokens = normalized;
+      notifyListeners();
+    }
+  }
 
   void beginGeneration({
     required String backendLabel,
@@ -808,6 +817,19 @@ class WindowsLocalAiManager extends ChangeNotifier {
     return port;
   }
 
+  int recommendedContextTokens() {
+    final hw = hardware;
+    final ramBytes = hw?.systemRamBytes ?? (16 * 1073741824);
+    final vramBytes = hw?.primaryHardwareGpu?.vramBytes ?? 0;
+    if (ramBytes >= 24 * 1073741824 || vramBytes >= 8 * 1073741824) {
+      return 65536;
+    }
+    if (ramBytes >= 12 * 1073741824 || vramBytes >= 4 * 1073741824) {
+      return 32768;
+    }
+    return 16384;
+  }
+
   Future<Uri> ensureServerRunning() async {
     final tier = selectedTier;
     final modelPath = installedModelPath(tier);
@@ -827,6 +849,8 @@ class WindowsLocalAiManager extends ChangeNotifier {
     }
     await stopServer();
     final port = await _pickFreePort();
+    final ctxTokens = recommendedContextTokens();
+    telemetry.updateMaxContextTokens(ctxTokens);
     final threads = math.max(2, ((hardware?.cpuThreads ?? 8) * 3) ~/ 4);
     final useCpuOnly = backend == AccelerationBackend.cpu ||
         (hardware?.primaryHardwareGpu == null && backend == AccelerationBackend.auto);
@@ -843,7 +867,11 @@ class WindowsLocalAiManager extends ChangeNotifier {
         '--port',
         '$port',
         '-c',
-        '${LocalAiTelemetry.maxContextTokens}',
+        '$ctxTokens',
+        '-ctk',
+        'q8_0',
+        '-ctv',
+        'q8_0',
         '-ngl',
         ngl,
         '-t',
@@ -909,8 +937,10 @@ class WindowsLocalAiManager extends ChangeNotifier {
     required List<RecordData> messages,
     required void Function(String accumulatedContent, String accumulatedReasoning)
         onUpdate,
-    int maxTokens = 1600,
-    double temperature = 0.25,
+    int maxTokens = 2048,
+    double temperature = 0.55,
+    double topP = 0.88,
+    double repeatPenalty = 1.08,
   }) async {
     final endpoint = await ensureServerRunning();
     final backend = _loadedBackend ?? effectiveBackend;
@@ -941,6 +971,8 @@ class WindowsLocalAiManager extends ChangeNotifier {
           'model': tier.filename,
           'messages': messages,
           'temperature': temperature,
+          if (temperature > 0) 'top_p': topP,
+          if (temperature > 0) 'repeat_penalty': repeatPenalty,
           'max_tokens': maxTokens,
           'stream': true,
           'chat_template_kwargs': {'enable_thinking': false},

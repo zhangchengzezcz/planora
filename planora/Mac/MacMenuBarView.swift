@@ -141,9 +141,9 @@ struct MacMenuBarView: View {
                 Spacer()
                 Button("Quit Planora") { NSApp.terminate(nil) }
                     .buttonStyle(.plain)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.black)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
                     .contentShape(Rectangle())
             }
         }

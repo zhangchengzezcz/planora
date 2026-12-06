@@ -65,6 +65,35 @@ void main() {
       cpuThreads: 4,
     );
     expect(WindowsGpuDetector.recommendedBackend(virtualOnly), AccelerationBackend.cpu);
+
+    expect(LocalAiTelemetry.defaultContextTokens, 32768);
+    expect(providers['OpenAI']?.$2, 'gpt-6.2-sol');
+    expect(providers['Gemini']?.$2, 'gemini-3.8-flash');
+    expect(providers['DeepSeek']?.$2, 'deepseek-flash');
+    expect(providers['Kimi']?.$2, 'kimi-k3');
+    expect(providers['Z.AI / GLM']?.$2, 'glm-5');
+    expect(AiData.isOpenAIReasoningModel('gpt-6.2-sol'), isTrue);
+
+    expect(
+      FullTasksContextBuilder.shouldIncludeTasks(
+        '物理里的动量守恒和能量守恒有什么区别？',
+        ContextMode.automatic,
+        [{'title': 'Physics Lab', 'subject': '物理'}],
+      ),
+      isFalse,
+    );
+    expect(
+      FullTasksContextBuilder.shouldIncludeTasks(
+        '那第一个具体要做什么？',
+        ContextMode.automatic,
+        [{'title': 'Physics Lab', 'subject': '物理'}],
+        history: [
+          {'role': 'user', 'content': '我这周有什么任务？'},
+          {'role': 'assistant', 'content': '你有 Physics Lab。'},
+        ],
+      ),
+      isTrue,
+    );
   });
 
   test('hasGgufMagicHeader and sha256File validate binary GGUF headers', () async {
