@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 enum RainyGlassMode {
@@ -318,21 +319,27 @@ class RainyFogBackdrop extends StatefulWidget {
 
 class _RainyFogBackdropState extends State<RainyFogBackdrop>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  late final Ticker _ticker;
+  final ValueNotifier<double> _elapsedSeconds = ValueNotifier<double>(0.0);
+  int _lastStepMicros = -100000;
+  static const int _frameIntervalMicros = 41666; // ~24 fps for low GPU & battery load.
 
   @override
   void initState() {
     super.initState();
     _RainyShaderAssets.ensureLoaded();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 60),
-    )..repeat();
+    _ticker = createTicker((elapsed) {
+      final micros = elapsed.inMicroseconds;
+      if (micros - _lastStepMicros < _frameIntervalMicros) return;
+      _lastStepMicros = micros;
+      _elapsedSeconds.value = (micros / 1000000.0) % 3600.0;
+    })..start();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ticker.dispose();
+    _elapsedSeconds.dispose();
     super.dispose();
   }
 
@@ -356,15 +363,15 @@ class _RainyFogBackdropState extends State<RainyFogBackdrop>
         if (program != null && photo != null && fogTex != null) {
           return IgnorePointer(
             child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) => CustomPaint(
+              child: ValueListenableBuilder<double>(
+                valueListenable: _elapsedSeconds,
+                builder: (context, elapsed, _) => CustomPaint(
                   size: Size.infinite,
                   painter: _RainyShaderPainter(
                     program: program,
                     photo: photo,
                     fogTexture: fogTex,
-                    elapsedSeconds: _controller.value * 60.0,
+                    elapsedSeconds: elapsed,
                     rainAmount: widget.intensity.shaderAmount,
                     dark: dark,
                   ),

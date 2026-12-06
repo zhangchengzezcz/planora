@@ -67,6 +67,7 @@ private final class WritingThumbnailCache: @unchecked Sendable {
 }
 
 struct MacWritingProcessView: View {
+    @Environment(\.planoraAppearance) private var appearance
     @Bindable private var controller = WritingProcessController.shared
     @Query(
         filter: #Predicate<PlanoraTask> { $0.deletedDate == nil && $0.archivedDate == nil },
@@ -104,7 +105,7 @@ struct MacWritingProcessView: View {
             detailWorkspace
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(appearance.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
         .task {
             await controller.refreshDisplays()
         }
@@ -299,6 +300,14 @@ struct MacWritingProcessView: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
+            }
+        }
+        .background {
+            if appearance.rainyGlass.isActiveToday {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .opacity(0.44)
             }
         }
     }

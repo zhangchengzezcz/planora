@@ -45,6 +45,48 @@ void main() {
     expect(WindowsUpdateService.isNewerVersion('2.4.8', '2.4.8'), isFalse);
   });
 
+  test('Android updater ignores EXE/DMG releases and picks APK updates', () {
+    final releases = <RecordData>[
+      {
+        'tag_name': '2.5.7',
+        'body': 'macOS release',
+        'assets': [
+          {
+            'name': 'Planora-2.5.7.dmg',
+            'browser_download_url': 'https://example.com/Planora-2.5.7.dmg',
+            'size': 52000000,
+          },
+        ],
+      },
+      {
+        'tag_name': 'windows-v2.5.7',
+        'body': 'Windows release',
+        'assets': [
+          {
+            'name': 'Planora-2.5.7-Windows-x64-Setup.exe',
+            'browser_download_url': 'https://example.com/Planora-2.5.7-Setup.exe',
+            'size': 28500000,
+          },
+        ],
+      },
+      {
+        'tag_name': 'android-v2.5.7',
+        'body': 'Android APK release',
+        'assets': [
+          {
+            'name': 'Planora-2.5.7-Android.apk',
+            'browser_download_url': 'https://example.com/Planora-2.5.7-Android.apk',
+            'size': 31200000,
+          },
+        ],
+      },
+    ];
+    final parsed = WindowsUpdateService.parseAndroidRelease(releases);
+    expect(parsed, isNotNull);
+    expect(parsed!.version, '2.5.7');
+    expect(parsed.installerName, 'Planora-2.5.7-Android.apk');
+  });
+
   test('ManageBac full sync expands into every per-course core_tasks page', () {
     final quick = ManageBacSyncPolicy.taskPaths(
       ManageBacSyncMode.quick,

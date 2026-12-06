@@ -1,6 +1,5 @@
-// FlClash prism_ui-inspired Liquid Glass specular & Fresnel sheen fragment shader.
-// Draws subtle top-left refractive light, dispersion tint, and edge highlights
-// over BackdropFilter-blurred surfaces without muddying typography.
+// Glisse-inspired optical Liquid Glass specular, Fresnel bevel & dispersion fragment shader.
+// Preserves crisp transparency through BackdropFilter-blurred surfaces with jewel-like rim light.
 #include <flutter/runtime_effect.glsl>
 
 uniform vec2 uSize;
@@ -27,19 +26,20 @@ void main() {
   }
 
   vec2 norm = uv / max(uSize, vec2(1.0));
-  float edgeBand = clamp(1.0 - abs(dist) / 3.2, 0.0, 1.0);
-  float topLeft = clamp(1.15 - (norm.x * 0.55 + norm.y * 0.85), 0.0, 1.0);
-  float bottomRight = clamp((norm.x * 0.45 + norm.y * 0.75) - 0.15, 0.0, 1.0);
+  float innerDist = max(-dist, 0.0);
+  float edgeBand = exp(-innerDist / 2.2);
+  float innerBevel = smoothstep(5.0, 0.0, innerDist);
+  float topLeft = clamp(1.22 - (norm.x * 0.58 + norm.y * 0.92), 0.0, 1.0);
+  float bottomRight = clamp((norm.x * 0.42 + norm.y * 0.78) - 0.22, 0.0, 1.0);
 
-  // Subtle chromatic rim + top specular reflection matching Apple/FlClash Liquid Glass.
-  float specular = pow(clamp(1.0 - norm.y * 1.45, 0.0, 1.0), 2.2) * 0.35;
-  float rim = edgeBand * (0.42 * topLeft + 0.16 * bottomRight);
-  float alpha = clamp((uTint.a * 0.65) + (specular + rim) * uHighlightAlpha, 0.0, 0.92);
+  // Glisse curved lens sheen: bright top-edge specular + razor Fresnel rim + clear center.
+  float specular = pow(clamp(1.0 - norm.y * 1.65, 0.0, 1.0), 2.5) * 0.26;
+  float rim = edgeBand * (0.64 * topLeft + 0.28 * bottomRight) + innerBevel * 0.10;
+  float alpha = clamp((uTint.a * 0.44) + (specular + rim) * uHighlightAlpha, 0.0, 0.78);
 
-  vec3 glassColor = mix(uTint.rgb, vec3(1.0), clamp(specular * 0.6 + rim * 0.75, 0.0, 1.0));
-  // Subtle micro-dispersion near curved rim corners.
-  glassColor.r += edgeBand * (1.0 - norm.x) * 0.018 * uHighlightAlpha;
-  glassColor.b += edgeBand * norm.x * 0.022 * uHighlightAlpha;
+  vec3 glassColor = mix(uTint.rgb, vec3(1.0), clamp(specular * 0.55 + rim * 0.85, 0.0, 1.0));
+  glassColor.r += edgeBand * (1.0 - norm.x) * 0.032 * uHighlightAlpha;
+  glassColor.b += edgeBand * norm.x * 0.038 * uHighlightAlpha;
 
   fragColor = vec4(clamp(glassColor, 0.0, 1.0) * alpha, alpha);
 }

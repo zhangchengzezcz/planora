@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 import 'glyphs.dart';
 import 'local_ai.dart';
 import 'workspace.dart';
 
-const kWindowsAppVersion = '2.5.6';
-const kWindowsBuildNumber = 69;
+const kWindowsAppVersion = '2.5.7';
+const kWindowsBuildNumber = 70;
 const kWindowsReleaseRepo = 'zhangchengzezcz/planora';
 
 class WindowsUpdateRelease {
@@ -51,6 +52,10 @@ class WindowsUpdateService {
     r'^(?:windows|win)[-_]?v?',
     caseSensitive: false,
   );
+  static final _androidTagPrefix = RegExp(
+    r'^android[-_]?v?',
+    caseSensitive: false,
+  );
   static final _leadingV = RegExp(r'^v', caseSensitive: false);
   static final _x64Pattern = RegExp(
     r'Planora-.*Windows-x64-Setup\.exe$',
@@ -64,7 +69,12 @@ class WindowsUpdateService {
     r'Windows.*Setup\.exe$|\.exe$',
     caseSensitive: false,
   );
+  static final _androidApkPattern = RegExp(
+    r'Planora-.*Android.*\.apk$|\.apk$',
+    caseSensitive: false,
+  );
   static final _verInFilename = RegExp(r'(\d+\.\d+(?:\.\d+)?)');
+  static const MethodChannel _androidChannel = MethodChannel('planora/android');
 
   static bool get _isArm64Host {
     final arch =
@@ -149,6 +159,70 @@ class WindowsUpdateService {
     return best;
   }
 
+  /// Extracts strictly Android APK releases from GitHub Releases JSON,
+  /// ignoring Windows `.exe` and macOS `.dmg` builds.
+  static WindowsUpdateRelease? parseAndroidRelease(List<RecordData> releases) {
+    WindowsUpdateRelease? best;
+    for (final rel in releases) {
+      if (rel['draft'] == true) continue;
+      final tag = string(rel, 'tag_name').trim();
+      final assetsRaw = rel['assets'];
+      final assets = assetsRaw is List
+          ? assetsRaw.whereType<Map>().map(Map<String, dynamic>.from).toList()
+          : const <RecordData>[];
+
+      RecordData? apkAsset;
+      for (final a in assets) {
+        final name = string(a, 'name');
+        if (_androidApkPattern.hasMatch(name)) {
+          apkAsset = a;
+          break;
+        }
+      }
+      if (apkAsset == null) continue;
+
+      final cleanedTag = tag
+          .replaceFirst(_androidTagPrefix, '')
+          .replaceFirst(_leadingV, '')
+          .split('-')
+          .first
+          .trim();
+      final assetName = string(apkAsset, 'name');
+      final fileMatch = _verInFilename.firstMatch(assetName);
+      final version = cleanedTag.isNotEmpty && _verInFilename.hasMatch(cleanedTag)
+          ? _verInFilename.firstMatch(cleanedTag)!.group(1)!
+          : (fileMatch?.group(1) ?? '');
+      if (version.isEmpty) continue;
+
+      final candidate = WindowsUpdateRelease(
+        version: version,
+        tagName: tag,
+        releaseNotes: string(rel, 'body'),
+        installerUrl: string(apkAsset, 'browser_download_url'),
+        installerName: assetName,
+        installerSize: (apkAsset['size'] as num?)?.toInt() ?? 0,
+        htmlUrl: string(rel, 'html_url').isEmpty ? null : string(rel, 'html_url'),
+      );
+
+      if (best == null || isNewerVersion(candidate.version, best.version)) {
+        best = candidate;
+      }
+    }
+    return best;
+  }
+
+  static Future<bool> launchAndroidDownloadUrl(String url) async {
+    try {
+      final ok = await _androidChannel.invokeMethod<bool>(
+        'openUrl',
+        {'url': url},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static bool isNewerVersion(String remote, String current) {
     List<int> parse(String v) => v
         .split('+')
@@ -203,7 +277,9 @@ class WindowsUpdateService {
   static Future<WindowsUpdateCheckResult> checkForUpdate({
     String proxyMode = 'automatic',
     String customProxyUrl = '',
+    bool? forAndroid,
   }) async {
+    final isAndroidTarget = forAndroid ?? Platform.isAndroid;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     _configureProxy(client, proxyMode: proxyMode, customProxyUrl: customProxyUrl);
     try {
@@ -211,7 +287,12 @@ class WindowsUpdateService {
         Uri.parse('https://api.github.com/repos/$kWindowsReleaseRepo/releases?per_page=15'),
       );
       req.headers.set('Accept', 'application/vnd.github+json');
-      req.headers.set('User-Agent', 'Planora-Windows/$kWindowsAppVersion');
+      req.headers.set(
+        'User-Agent',
+        isAndroidTarget
+            ? 'Planora-Android/$kWindowsAppVersion'
+            : 'Planora-Windows/$kWindowsAppVersion',
+      );
       final res = await req.close();
       final body = await utf8.decodeStream(res);
       if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -225,7 +306,9 @@ class WindowsUpdateService {
           .whereType<Map>()
           .map(Map<String, dynamic>.from)
           .toList();
-      final release = parseWindowsRelease(list);
+      final release = isAndroidTarget
+          ? parseAndroidRelease(list)
+          : parseWindowsRelease(list);
       if (release == null) {
         return const WindowsUpdateCheckResult(
           hasUpdate: false,
@@ -331,6 +414,23 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
 
   Future<void> _install(WindowsUpdateRelease release) async {
     if (downloading) return;
+    if (Platform.isAndroid) {
+      final opened = await WindowsUpdateService.launchAndroidDownloadUrl(
+        release.installerUrl,
+      );
+      if (!mounted) return;
+      if (opened) {
+        Navigator.pop(context);
+      } else {
+        setState(() {
+          error = _t(
+            'Unable to open installer link. Visit: ${release.installerUrl}',
+            '无法拉起浏览器下载，请手动打开：${release.installerUrl}',
+          );
+        });
+      }
+      return;
+    }
     setState(() {
       downloading = true;
       progress = 0;
@@ -368,12 +468,37 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
     final res = widget.initialResult;
     final rel = res.release;
     final colors = Theme.of(context).colorScheme;
+    final isAndroid = Platform.isAndroid;
+    final upToDateText = isAndroid
+        ? _t(
+            'Planora $kWindowsAppVersion ($kWindowsBuildNumber) for Android is up to date.',
+            '当前已是 Android 版最新正式版本：Planora $kWindowsAppVersion ($kWindowsBuildNumber)。',
+          )
+        : _t(
+            'Planora $kWindowsAppVersion ($kWindowsBuildNumber) for Windows is up to date.',
+            '当前已是 Windows 版最新正式版本：Planora $kWindowsAppVersion ($kWindowsBuildNumber)。',
+          );
+    final updateTitle = isAndroid
+        ? _t('Software Update (Android)', 'Android 软件更新')
+        : _t('Software Update (Windows)', 'Windows 软件更新');
+    final newVersionText = rel == null
+        ? ''
+        : (isAndroid
+            ? _t(
+                'A new Android version is available: Planora ${rel.version}',
+                '发现适用于 Android 的新版本：Planora ${rel.version}',
+              )
+            : _t(
+                'A new Windows version is available: Planora ${rel.version}',
+                '发现适用于 Windows 的新版本：Planora ${rel.version}',
+              ));
+
     return AlertDialog(
       title: Row(
         children: [
           Mark(Glyph.refresh, size: 18, color: colors.primary),
           const SizedBox(width: 8),
-          Text(_t('Software Update (Windows)', 'Windows 软件更新')),
+          Text(updateTitle),
         ],
       ),
       content: SizedBox(
@@ -385,18 +510,10 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
             if (res.error != null)
               Text(res.error!, style: TextStyle(color: colors.error))
             else if (!res.hasUpdate || rel == null)
-              Text(
-                _t(
-                  'Planora $kWindowsAppVersion ($kWindowsBuildNumber) for Windows is up to date.',
-                  '当前已是 Windows 版最新正式版本：Planora $kWindowsAppVersion ($kWindowsBuildNumber)。',
-                ),
-              )
+              Text(upToDateText)
             else ...[
               Text(
-                _t(
-                  'A new Windows version is available: Planora ${rel.version}',
-                  '发现适用于 Windows 的新版本：Planora ${rel.version}',
-                ),
+                newVersionText,
                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
               ),
               const SizedBox(height: 6),

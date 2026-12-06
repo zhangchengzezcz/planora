@@ -6,11 +6,11 @@ on:
       tag_name:
         description: 'GitHub Release tag name'
         required: true
-        default: 'windows-v2.5.6'
+        default: 'windows-v2.5.7'
       release_title:
         description: 'GitHub Release title'
         required: true
-        default: 'Planora Windows 2.5.6'
+        default: 'Planora Windows 2.5.7'
 
 permissions:
   contents: write
@@ -54,7 +54,7 @@ jobs:
         run: |
           $outDir = Join-Path $env:RUNNER_TEMP "planora-win-release"
           & windows/flutter_app/packaging/build-windows.ps1 -OutputDirectory $outDir
-          $exe = Join-Path $outDir "Planora-2.5.6-Windows-x64-Setup.exe"
+          $exe = Join-Path $outDir "Planora-2.5.7-Windows-x64-Setup.exe"
           if (-not (Test-Path $exe)) {
             throw "Missing expected Windows installer at $exe"
           }
@@ -64,28 +64,26 @@ jobs:
         shell: pwsh
         run: |
           $notes = @(
-            "# Planora Windows 2.5.6",
+            "# Planora Windows 2.5.7",
             "",
             "## 中文",
-            "- **雨雾玻璃低分特别外观（全端同步）**：ManageBac 同步检测到科目新增 **4 分及以下**成绩时，当日自动开启严重起雾玻璃与实时雨滴特效（**1–2 分为大雨**，3–4 分为随机雨量），无低分用户也可在「设置 -> 外观」中手动开启与调节小雨 / 中雨 / 大雨；白天浅色模式为高度雾化模糊的真实森林轮廓，夜间深色模式为模糊的都市霓虹光斑夜景，界面文字与图标清晰可读。",
-            "- **Planora AI 对话理解重构与 2026 模型更新**：重构自然语言意图识别与上下文关联对话，解锁 MiniCPM5 128K 长上下文并同步最新外部模型清单。",
-            "- **EE 写作过程增强（含前台应用与使用时长采集）**：包含此前已在 Windows 端实现但尚未构建发布的**前台应用与使用时长统计**、可开关液态玻璃视觉材质以及桌面任务检查器优化。",
+            "- **雨雾玻璃无缝精修与 24fps 性能节流**：消除雨滴网格接缝并将背景着色器稳定为低功耗 24fps；设置弹窗开启雨雾玻璃后同步呈现磨砂半透明背景。",
+            "- **Glisse 风格高通透液态玻璃**：重构光学边缘折射、色散微高光与玻璃通透度，解决背景纹理被乳白遮盖的问题。",
             "",
             "## English",
-            "- **Rainy Fog Glass Appearance**: Automatically activates a heavily fogged glass backdrop with animated raindrops for the day when ManageBac sync detects a new score <= 4 (1-2 forces Heavy Rain; 3-4 picks random intensity), with manual On/Off and intensity controls in **Settings -> Appearance**. Uses blurred real misty pine forest photography in Light mode and blurred urban neon night bokeh in Dark mode.",
-            "- **Rewritten Planora AI Intent & 2026 Model Presets**: Improved conversational context handling, unlocked MiniCPM5 128K context support, and updated external model presets.",
-            "- **EE Writing Process App Usage Capture & Liquid Glass**: Includes foreground active-app duration tracking during Writing Process sessions, toggleable Liquid Glass surfaces, and Windows 11 Mica refinements."
+            "- **Seamless Rainy Fog Glass & 24fps Throttle**: Eliminates droplet grid seams, caps background rain shader ticks to 24fps, and adds translucent frosted backdrops to Settings dialogs.",
+            "- **Glisse-Style Optical Liquid Glass**: Upgraded refraction tint and chromatic edge bevel for crisp clarity over textured scenes."
           )
           $notes -join "`n" | Set-Content -Path "$env:RUNNER_TEMP\windows-notes.md" -Encoding UTF8
 
       - name: Publish Windows GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag_name || 'windows-v2.5.6' }}
-          TITLE: ${{ inputs.release_title || 'Planora Windows 2.5.6' }}
+          TAG: ${{ inputs.tag_name || 'windows-v2.5.7' }}
+          TITLE: ${{ inputs.release_title || 'Planora Windows 2.5.7' }}
         shell: pwsh
         run: |
-          $exe = Join-Path $env:RUNNER_TEMP "planora-win-release\Planora-2.5.6-Windows-x64-Setup.exe"
+          $exe = Join-Path $env:RUNNER_TEMP "planora-win-release\Planora-2.5.7-Windows-x64-Setup.exe"
           $notes = Join-Path $env:RUNNER_TEMP "windows-notes.md"
           $tag = $env:TAG
           $title = $env:TITLE

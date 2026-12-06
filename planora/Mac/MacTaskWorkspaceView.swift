@@ -20,12 +20,49 @@ struct MacTaskWorkspaceView: View {
     @State private var isExportingJSON = false
     @State private var exportDocument = TaskBackupDocument()
     @State private var exportError: String?
+    @State private var cachedVisibleTasks: [PlanoraTask] = []
+    @State private var cachedSubjects: [String] = []
+    @State private var hasLoadedInitialFilter = false
 
-    private var subjects: [String] {
-        Array(Set(tasks.map(\.subject).filter { !$0.isEmpty })).sorted()
+    private struct FilterTrigger: Equatable {
+        let count: Int
+        let signature: Int
+        let status: MacTaskStatus
+        let source: MacTaskSource
+        let selectedSubject: String
+        let searchText: String
+        let sortOrder: PlanoraTaskSortOrder
     }
 
-    private var filteredTasks: [PlanoraTask] {
+    private var filterTrigger: FilterTrigger {
+        var hasher = Hasher()
+        for task in tasks {
+            hasher.combine(task.id)
+            hasher.combine(task.isCompleted)
+            hasher.combine(task.isArchived)
+            hasher.combine(task.isDeleted)
+            hasher.combine(task.isPinned)
+            hasher.combine(task.importance)
+            hasher.combine(task.title)
+            hasher.combine(task.subject)
+            hasher.combine(task.deadline)
+        }
+        return FilterTrigger(
+            count: tasks.count,
+            signature: hasher.finalize(),
+            status: status,
+            source: source,
+            selectedSubject: selectedSubject,
+            searchText: searchText,
+            sortOrder: store.taskDisplaySettings.sortOrder
+        )
+    }
+
+    private var subjects: [String] {
+        cachedSubjects
+    }
+
+    private func computeFilteredTasks() -> [PlanoraTask] {
         tasks.filter { task in
             let statusMatch: Bool
             switch status {
@@ -74,7 +111,7 @@ struct MacTaskWorkspaceView: View {
     }
 
     @ViewBuilder private var workspace: some View {
-        let visibleTasks = filteredTasks
+        let visibleTasks = hasLoadedInitialFilter ? cachedVisibleTasks : computeFilteredTasks()
 
         VStack(spacing: 0) {
             filters(taskCount: visibleTasks.count)
@@ -183,12 +220,29 @@ struct MacTaskWorkspaceView: View {
                         detailTaskID = id
                     }
                 }
+                .alternatingRowBackgrounds(appearance.rainyGlass.isActiveToday ? .disabled : .automatic)
+                .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
+                .background(
+                    appearance.rainyGlass.isActiveToday
+                        ? AnyShapeStyle(.ultraThinMaterial.opacity(0.28))
+                        : AnyShapeStyle(.clear)
+                )
                 .frame(minWidth: 0, maxWidth: .infinity)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
         .background(appearance.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
+        .task(id: filterTrigger) {
+            // Defer filtering past the active animation frame so Liquid Glass segmented switches stay fluid.
+            if hasLoadedInitialFilter {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+            }
+            cachedSubjects = Array(Set(tasks.map(\.subject).filter { !$0.isEmpty })).sorted()
+            cachedVisibleTasks = computeFilteredTasks()
+            hasLoadedInitialFilter = true
+        }
         .preference(key: MacActiveTaskPreference.self,
                     value: tableSelection.count == 1 ? tableSelection.first : nil)
         .taskCompletionConfirmation(task: $taskPendingCompletion)
@@ -198,7 +252,7 @@ struct MacTaskWorkspaceView: View {
                 return
             }
             if let task = tasks.first(where: { $0.id == id }),
-               !filteredTasks.contains(where: { $0.id == id }) {
+               !(hasLoadedInitialFilter ? cachedVisibleTasks : computeFilteredTasks()).contains(where: { $0.id == id }) {
                 source = .all
                 selectedSubject = ""
                 status = task.isDeleted ? .deleted : task.isArchived ? .archived : task.isCompleted ? .completed : .active

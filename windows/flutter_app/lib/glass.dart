@@ -112,8 +112,8 @@ class LiquidGlassSurface extends StatelessWidget {
     this.tint,
     this.flatColor,
     this.borderColor,
-    this.blurSigma = 16,
-    this.highlightAlpha = 0.24,
+    this.blurSigma = 22,
+    this.highlightAlpha = 0.34,
   });
 
   @override
@@ -157,12 +157,12 @@ class LiquidGlassSurface extends StatelessWidget {
 
     final glassTint = tint ??
         (dark
-            ? const Color(0xff22252d).withValues(alpha: .66)
-            : Colors.white.withValues(alpha: .72));
+            ? const Color(0xff141c28).withValues(alpha: .28)
+            : Colors.white.withValues(alpha: .32));
     final rimColor = borderColor ??
         (dark
-            ? Colors.white.withValues(alpha: .22)
-            : Colors.white.withValues(alpha: .88));
+            ? Colors.white.withValues(alpha: .26)
+            : Colors.white.withValues(alpha: .72));
 
     return ClipRRect(
       borderRadius: shape,
@@ -180,20 +180,13 @@ class LiquidGlassSurface extends StatelessWidget {
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: shape,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      glassTint.withValues(alpha: (glassTint.a + 0.08).clamp(0, 1)),
-                      glassTint,
-                    ],
-                  ),
-                  border: Border.all(color: rimColor, width: 1.0),
+                  color: glassTint.withValues(alpha: (glassTint.a * 0.28).clamp(0.0, 0.32)),
+                  border: Border.all(color: rimColor, width: 0.9),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: dark ? .26 : .07),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
+                      color: Colors.black.withValues(alpha: dark ? .20 : .05),
+                      blurRadius: 12,
+                      offset: const Offset(0, 3),
                     ),
                   ],
                 ),

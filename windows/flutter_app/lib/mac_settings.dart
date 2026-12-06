@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -139,10 +140,15 @@ class MacFormSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
-    final cardBg = dark ? const Color(0xff27282b) : Colors.white;
+    final glassOn = LiquidGlassScope.isEnabled(context);
+    final cardBg = glassOn
+        ? (dark
+            ? const Color(0xff1c222e).withValues(alpha: .54)
+            : Colors.white.withValues(alpha: .66))
+        : (dark ? const Color(0xff27282b) : Colors.white);
     final border = dark
-        ? Colors.white.withValues(alpha: .09)
-        : Colors.black.withValues(alpha: .08);
+        ? Colors.white.withValues(alpha: glassOn ? .14 : .09)
+        : Colors.black.withValues(alpha: glassOn ? .08 : .08);
     final divider = dark
         ? Colors.white.withValues(alpha: .07)
         : Colors.black.withValues(alpha: .07);
@@ -1090,8 +1096,18 @@ class _MacSettingsDialogState extends State<MacSettingsDialog> {
       (Glyph.refresh, t('Software Update', '软件更新')),
     ];
 
-    final headerBg = dark ? const Color(0xff232427) : const Color(0xffeaeaee);
-    final bodyBg = dark ? const Color(0xff1d1e20) : const Color(0xfff4f4f6);
+    final rainyActive =
+        RainyGlassState.fromPreferences(widget.host.db.preferences).isActiveToday;
+    final headerBg = rainyActive
+        ? (dark
+            ? const Color(0xff1a202c).withValues(alpha: .64)
+            : const Color(0xffeff3f5).withValues(alpha: .68))
+        : (dark ? const Color(0xff232427) : const Color(0xffeaeaee));
+    final bodyBg = rainyActive
+        ? (dark
+            ? const Color(0xff141923).withValues(alpha: .72)
+            : const Color(0xfff4f7f8).withValues(alpha: .74))
+        : (dark ? const Color(0xff1d1e20) : const Color(0xfff4f4f6));
     final divider = dark
         ? Colors.white.withValues(alpha: .08)
         : Colors.black.withValues(alpha: .09);
@@ -1100,75 +1116,432 @@ class _MacSettingsDialogState extends State<MacSettingsDialog> {
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: EdgeInsets.all(screenWidth < 520 ? 8 : 16),
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: bodyBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: dark
-                ? Colors.white.withValues(alpha: .14)
-                : Colors.black.withValues(alpha: .12),
-            width: 0.9,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: rainyActive ? 22 : 0,
+            sigmaY: rainyActive ? 22 : 0,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? .48 : .18),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
+          child: Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: bodyBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: dark
+                    ? Colors.white.withValues(alpha: .16)
+                    : Colors.black.withValues(alpha: .12),
+                width: 0.9,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? .48 : .18),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                Container(
+                  color: headerBg,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (var i = 0; i < tabs.length; i++)
+                                  _MacTabButton(
+                                    icon: tabs[i].$1,
+                                    label: tabs[i].$2,
+                                    selected: _tab == i,
+                                    onTap: () => setState(() => _tab = i),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: t('Close', '关闭'),
+                        onPressed: () => Navigator.pop(context),
+                        icon: Mark(Glyph.close, size: 14, color: colors.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(height: 0.8, color: divider),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(screenWidth < 520 ? 12 : 20),
+                    child: MacSettingsBody(
+                      host: widget.host,
+                      tab: _tab,
+                      onRefresh: () {
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// iPhone-aligned full-screen grouped inset Settings screen for straight-bar phones.
+class IphoneMobileSettingsView extends StatefulWidget {
+  final MacSettingsHost host;
+  final int? initialTab;
+
+  const IphoneMobileSettingsView({
+    super.key,
+    required this.host,
+    this.initialTab,
+  });
+
+  @override
+  State<IphoneMobileSettingsView> createState() =>
+      _IphoneMobileSettingsViewState();
+}
+
+class _IphoneMobileSettingsViewState extends State<IphoneMobileSettingsView> {
+  late int? _activeTab = widget.initialTab?.clamp(0, 7);
+
+  @override
+  Widget build(BuildContext context) {
+    final db = widget.host.db;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).colorScheme;
+    final rainy = RainyGlassState.fromPreferences(db.preferences);
+    final rainyActive = rainy.isActiveToday;
+    String t(String en, String zh) => _tr(context, en, zh);
+
+    final tabTitles = <int, String>{
+      0: t('Account', '账户'),
+      1: t('General', '通用'),
+      2: t('Appearance', '外观与雨雾玻璃'),
+      3: t('Tasks', '任务'),
+      4: t('Data', '数据'),
+      5: 'ManageBac',
+      6: 'Planora AI',
+      7: t('Software Update', '软件更新'),
+    };
+
+    final pageBg = rainyActive
+        ? Colors.transparent
+        : (dark ? const Color(0xff000000) : const Color(0xfff2f2f7));
+    final navBg = rainyActive
+        ? (dark
+            ? const Color(0xff111622).withValues(alpha: .48)
+            : Colors.white.withValues(alpha: .54))
+        : (dark ? const Color(0xff111113) : const Color(0xfff9f9fb));
+
+    Widget badge(Glyph glyph, Color bg) => Container(
+          width: 29,
+          height: 29,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          alignment: Alignment.center,
+          child: Mark(glyph, size: 15, color: Colors.white),
+        );
+
+    Widget navRow({
+      required Glyph icon,
+      required Color badgeColor,
+      required String label,
+      String? detailText,
+      required int tab,
+    }) {
+      return InkWell(
+        onTap: () => setState(() => _activeTab = tab),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
+            children: [
+              badge(icon, badgeColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (detailText != null && detailText.isNotEmpty) ...[
+                Text(
+                  detailText,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Mark(Glyph.right, size: 13, color: colors.onSurfaceVariant),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final displayName = string(db.preferences, 'name').trim().isNotEmpty
+        ? string(db.preferences, 'name').trim()
+        : 'Planora Student';
+    final curriculum = string(db.preferences, 'curriculum', 'IB').toUpperCase();
+    final initialChar = displayName.substring(0, 1).toUpperCase();
+
+    final rootBody = ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        MacFormSection(
+          children: [
+            InkWell(
+              onTap: () => setState(() => _activeTab = 0),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: colors.primary,
+                      child: Text(
+                        initialChar,
+                        style: TextStyle(
+                          color: colors.onPrimary,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            displayName,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            t(
+                              'ManageBac Account · $curriculum',
+                              'ManageBac 账户与资料 · $curriculum',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Mark(Glyph.right, size: 13, color: colors.onSurfaceVariant),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
+        const SizedBox(height: 18),
+        MacFormSection(
           children: [
-            Container(
-              color: headerBg,
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Center(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (var i = 0; i < tabs.length; i++)
-                              _MacTabButton(
-                                icon: tabs[i].$1,
-                                label: tabs[i].$2,
-                                selected: _tab == i,
-                                onTap: () => setState(() => _tab = i),
+            navRow(
+              icon: Glyph.settings,
+              badgeColor: const Color(0xff8e8e93),
+              label: t('General', '通用'),
+              tab: 1,
+            ),
+            navRow(
+              icon: Glyph.palette,
+              badgeColor: const Color(0xff007aff),
+              label: t('Appearance & Rainy Glass', '外观与雨雾玻璃'),
+              detailText: rainyActive ? t('Rainy', '雨雾') : null,
+              tab: 2,
+            ),
+            navRow(
+              icon: Glyph.tasks,
+              badgeColor: const Color(0xff34c759),
+              label: t('Tasks & Deadlines', '任务与排序'),
+              tab: 3,
+            ),
+            navRow(
+              icon: Glyph.drive,
+              badgeColor: const Color(0xffff9500),
+              label: t('Data & Backups', '数据与备份'),
+              tab: 4,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        MacFormSection(
+          children: [
+            navRow(
+              icon: Glyph.courses,
+              badgeColor: const Color(0xff5856d6),
+              label: 'ManageBac',
+              tab: 5,
+            ),
+            navRow(
+              icon: Glyph.sparkles,
+              badgeColor: const Color(0xffaf52de),
+              label: 'Planora AI',
+              tab: 6,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        MacFormSection(
+          children: [
+            navRow(
+              icon: Glyph.refresh,
+              badgeColor: const Color(0xff0a84ff),
+              label: t('Software Update', '软件更新'),
+              detailText: 'v$kWindowsAppVersion',
+              tab: 7,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final detailBody = _activeTab == null
+        ? null
+        : SingleChildScrollView(
+            key: ValueKey(_activeTab),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+            child: MacSettingsBody(
+              host: widget.host,
+              tab: _activeTab!,
+              onRefresh: () {
+                if (mounted) setState(() {});
+              },
+            ),
+          );
+
+    return PopScope(
+      canPop: _activeTab == null || widget.initialTab != null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _activeTab != null) {
+          setState(() => _activeTab = null);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: pageBg,
+        body: Stack(
+          children: [
+            if (rainyActive)
+              Positioned.fill(
+                child: RainyFogBackdrop(intensity: rainy.effectiveIntensity),
+              ),
+            Column(
+              children: [
+                ClipRect(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: rainyActive ? 20 : 0,
+                      sigmaY: rainyActive ? 20 : 0,
+                    ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: navBg,
+                        border: Border(
+                          bottom: BorderSide(
+                            color: dark
+                                ? Colors.white.withValues(alpha: .10)
+                                : Colors.black.withValues(alpha: .08),
+                            width: 0.6,
+                          ),
+                        ),
+                      ),
+                      child: SafeArea(
+                        bottom: false,
+                        child: SizedBox(
+                          height: 48,
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 92,
+                                child: _activeTab != null
+                                    ? TextButton.icon(
+                                        onPressed: () =>
+                                            setState(() => _activeTab = null),
+                                        icon: Mark(
+                                          Glyph.left,
+                                          size: 14,
+                                          color: colors.primary,
+                                        ),
+                                        label: Text(
+                                          t('Settings', '设置'),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      )
+                                    : null,
                               ),
-                          ],
+                              Expanded(
+                                child: Text(
+                                  _activeTab == null
+                                      ? t('Settings', '设置')
+                                      : (tabTitles[_activeTab!] ??
+                                            t('Settings', '设置')),
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 92,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: Text(
+                                      t('Done', '完成'),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: t('Close', '关闭'),
-                    onPressed: () => Navigator.pop(context),
-                    icon: Mark(Glyph.close, size: 14, color: colors.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            Container(height: 0.8, color: divider),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(screenWidth < 520 ? 12 : 20),
-                child: MacSettingsBody(
-                  host: widget.host,
-                  tab: _tab,
-                  onRefresh: () {
-                    if (mounted) setState(() {});
-                  },
                 ),
-              ),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: detailBody ?? rootBody,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1351,25 +1724,32 @@ class MacSettingsBody extends StatelessWidget {
                   trailing: MacInlinePicker<String>(
                     value: db.language,
                     items: [
-                      ('system', t('Follow Windows', '跟随 Windows'), null),
+                      (
+                        'system',
+                        (Platform.isAndroid || Platform.isIOS)
+                            ? t('Follow System', '跟随系统')
+                            : t('Follow Windows', '跟随 Windows'),
+                        null,
+                      ),
                       ('en', 'English', null),
                       ('zh', '简体中文', null),
                     ],
                     onChanged: (v) => updatePrefs({'language': v}),
                   ),
                 ),
-                MacFormRow(
-                  label: t('When Closing the Main Window', '关闭主窗口'),
-                  trailing: MacInlinePicker<String>(
-                    value: string(db.preferences, 'closeBehavior', 'ask'),
-                    items: [
-                      ('ask', t('Ask Every Time', '每次询问'), null),
-                      ('tray', t('Minimize to Tray', '最小化到托盘'), null),
-                      ('quit', t('Quit Planora', '退出 Planora'), null),
-                    ],
-                    onChanged: (v) => updatePrefs({'closeBehavior': v}),
+                if (!Platform.isAndroid && !Platform.isIOS)
+                  MacFormRow(
+                    label: t('When Closing the Main Window', '关闭主窗口'),
+                    trailing: MacInlinePicker<String>(
+                      value: string(db.preferences, 'closeBehavior', 'ask'),
+                      items: [
+                        ('ask', t('Ask Every Time', '每次询问'), null),
+                        ('tray', t('Minimize to Tray', '最小化到托盘'), null),
+                        ('quit', t('Quit Planora', '退出 Planora'), null),
+                      ],
+                      onChanged: (v) => updatePrefs({'closeBehavior': v}),
+                    ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 16),
@@ -1450,7 +1830,9 @@ class MacSettingsBody extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             MacFormSection(
-              title: t('Visual Material (Windows & Android)', '视觉材质（Windows 与 Android）'),
+              title: (Platform.isAndroid || Platform.isIOS)
+                  ? t('Liquid Glass Material', '液态玻璃材质')
+                  : t('Visual Material (Windows & Android)', '视觉材质（Windows 与 Android）'),
               footer: t(
                 'Refractive translucent Liquid Glass surfaces with blur and specular highlights. Turn off for crisp opaque flat surfaces.',
                 '为卡片、分段控制器与底栏启用带模糊和镜面高光的液态玻璃材质；关闭后切换为简洁纯色平面样式。',

@@ -45,30 +45,36 @@ inline float2 slidingDropLayer(float2 uv, float t, float scale) {
     float2 st = fract(box) - float2(0.5, 0.0);
 
     // Organic sinusoidal path around dust specks (depends on screen Y so trail aligns).
-    float x = n.x - 0.5;
+    float x = (n.x - 0.5) * 0.72;
     float w = scaled.y * 9.5;
     float wiggle = sin(3.0 * w) * pow(sin(w), 6.0);
-    x += (0.42 - abs(x)) * wiggle * 0.44;
+    x += (0.34 - abs(x)) * wiggle * 0.40;
 
-    // Hang briefly then accelerate downward from top (0.12) toward bottom (0.90).
+    // Hang briefly then accelerate downward from top (0.14) toward bottom (0.86).
     float phase = fract(t * 0.16 + n.z);
-    float dropY = mix(0.14, 0.88, pow(phase, 1.75));
+    float dropY = mix(0.16, 0.84, pow(phase, 1.75));
     float xDist = (st.x - x) * 0.5;
     float yDist = st.y - dropY;
+
+    // Smoothly fade near every cell boundary so adjacent grid cells never show visible seams.
+    float cellFade = smoothstep(0.0, 0.08, st.y)
+                   * (1.0 - smoothstep(0.92, 1.0, st.y))
+                   * (1.0 - smoothstep(0.36, 0.48, abs(st.x)));
+
     // Slightly elongated tear-drop dome in physical screen proportions.
     float dropRad = length(float2(xDist, yDist * 0.85));
-    float mainDrop = 1.0 - smoothstep(0.018, 0.052, dropRad);
+    float mainDrop = (1.0 - smoothstep(0.018, 0.052, dropRad)) * cellFade;
 
     // Trailing micro-droplets left above the descending drop (st.y < dropY).
     float aboveMask = 1.0 - smoothstep(dropY - 0.04, dropY + 0.02, st.y);
-    float trailTaper = smoothstep(0.03, 0.14, st.y) * smoothstep(-0.02, 0.40, dropY - st.y);
+    float trailTaper = smoothstep(0.04, 0.16, st.y) * smoothstep(-0.02, 0.36, dropY - st.y);
     float trailR = sqrt(max(trailTaper, 0.0));
     float wakeY = (fract(scaled.y * 7.5) - 0.5) / 7.5;
     float wakeDist = length(float2(xDist, wakeY));
-    float trailDrops = (1.0 - smoothstep(0.010, 0.034 * max(trailR, 0.25), wakeDist)) * aboveMask * trailTaper;
+    float trailDrops = (1.0 - smoothstep(0.010, 0.032 * max(trailR, 0.25), wakeDist)) * aboveMask * trailTaper * cellFade;
 
     // Continuous wiped fog-free trail path left behind the drop.
-    float trailWidth = (1.0 - smoothstep(0.018, 0.054 * max(trailR, 0.35), abs(xDist))) * aboveMask * trailTaper;
+    float trailWidth = (1.0 - smoothstep(0.016, 0.048 * max(trailR, 0.35), abs(xDist))) * aboveMask * trailTaper * cellFade;
     float fogCleared = clamp(max(mainDrop, trailWidth * 0.92), 0.0, 1.0);
     float heightMask = max(mainDrop, trailDrops * 0.85);
     return float2(heightMask, fogCleared);

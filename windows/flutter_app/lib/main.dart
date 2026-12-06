@@ -482,17 +482,29 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     onChanged: () => change(() {}),
   );
 
-  Future<void> _openSettingsModal({int initialTab = 0}) async {
+  Future<void> _openSettingsModal({int? initialTab}) async {
     change(() {
       showAccountMenu = false;
       showHelpMenu = false;
     });
     if (!mounted) return;
+    final width = MediaQuery.sizeOf(context).width;
+    if ((Platform.isAndroid || Platform.isIOS) && width < 600) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => IphoneMobileSettingsView(
+            host: _settingsHost,
+            initialTab: initialTab,
+          ),
+        ),
+      );
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (_) => MacSettingsDialog(
         host: _settingsHost,
-        initialTab: initialTab,
+        initialTab: initialTab ?? 0,
       ),
     );
   }
@@ -939,46 +951,40 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     }
 
     final glassOn = LiquidGlassScope.isEnabled(context);
-    final barContent = SafeArea(
-      top: false,
-      child: SizedBox(
-        height: 60,
-        child: Row(
-          children: [
-            tabItem(Glyph.home, t('Home', '首页'), Screen.home),
-            tabItem(Glyph.tasks, t('Tasks', '任务'), Screen.tasks),
-            Expanded(
-              child: Center(
-                child: Tooltip(
-                  message: t('New Task', '新建任务'),
-                  child: Material(
-                    color: activeColor,
-                    shape: const CircleBorder(),
-                    elevation: glassOn ? 4 : 2,
-                    child: InkWell(
-                      onTap: () => edit(),
-                      customBorder: const CircleBorder(),
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Center(
-                          child: Mark(
-                            Glyph.plus,
-                            size: 20,
-                            color: dark ? Colors.black : Colors.white,
-                          ),
-                        ),
+    final tabRow = Row(
+      children: [
+        tabItem(Glyph.home, t('Home', '首页'), Screen.home),
+        tabItem(Glyph.tasks, t('Tasks', '任务'), Screen.tasks),
+        Expanded(
+          child: Center(
+            child: Tooltip(
+              message: t('New Task', '新建任务'),
+              child: Material(
+                color: activeColor,
+                shape: const CircleBorder(),
+                elevation: glassOn ? 4 : 2,
+                child: InkWell(
+                  onTap: () => edit(),
+                  customBorder: const CircleBorder(),
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Center(
+                      child: Mark(
+                        Glyph.plus,
+                        size: 20,
+                        color: dark ? Colors.black : Colors.white,
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            tabItem(Glyph.courses, t('Courses', '课程'), Screen.courses),
-            tabItem(Glyph.sparkles, 'AI', Screen.assistant),
-          ],
+          ),
         ),
-      ),
+        tabItem(Glyph.courses, t('Courses', '课程'), Screen.courses),
+        tabItem(Glyph.sparkles, 'AI', Screen.assistant),
+      ],
     );
 
     if (!glassOn) {
@@ -987,26 +993,25 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
           color: barBg,
           border: Border(top: BorderSide(color: line, width: 0.6)),
         ),
-        child: barContent,
+        child: SafeArea(
+          top: false,
+          child: SizedBox(height: 60, child: tabRow),
+        ),
       );
     }
 
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          decoration: BoxDecoration(
-            color: barBg.withValues(alpha: dark ? .74 : .78),
-            border: Border(
-              top: BorderSide(
-                color: dark
-                    ? Colors.white.withValues(alpha: .16)
-                    : Colors.white.withValues(alpha: .90),
-                width: 0.8,
-              ),
-            ),
-          ),
-          child: barContent,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+        child: LiquidGlassSurface(
+          radius: 30,
+          blurSigma: 24,
+          highlightAlpha: 0.36,
+          tint: dark
+              ? const Color(0xff141c28).withValues(alpha: .30)
+              : Colors.white.withValues(alpha: .36),
+          child: SizedBox(height: 60, child: tabRow),
         ),
       ),
     );
@@ -1021,6 +1026,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     final fullBleedAssistant = screen == Screen.assistant && detail == null;
     if (mobileShell) {
       return Scaffold(
+        extendBody: LiquidGlassScope.isEnabled(context),
         backgroundColor: rainyActive
             ? Colors.transparent
             : (fullBleedAssistant && dark

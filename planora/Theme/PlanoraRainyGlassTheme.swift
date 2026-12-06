@@ -342,7 +342,77 @@ enum PlanoraRainyGlassController {
     }
 }
 
+@MainActor
+enum PlanoraRainyPhotoCache {
+    #if canImport(AppKit)
+    private static var cache: [String: NSImage] = [:]
+    static func image(named resourceName: String) -> NSImage? {
+        if let cached = cache[resourceName] { return cached }
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "jpg"),
+              let img = NSImage(contentsOf: url) else {
+            return nil
+        }
+        cache[resourceName] = img
+        return img
+    }
+    #elseif canImport(UIKit)
+    private static var cache: [String: UIImage] = [:]
+    static func image(named resourceName: String) -> UIImage? {
+        if let cached = cache[resourceName] { return cached }
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "jpg"),
+              let img = UIImage(contentsOfFile: url.path) else {
+            return nil
+        }
+        cache[resourceName] = img
+        return img
+    }
+    #endif
+
+    static func swiftUIImage(named resourceName: String, fallback assetFallback: String) -> Image {
+        #if canImport(AppKit)
+        if let nsImage = image(named: resourceName) {
+            return Image(nsImage: nsImage)
+        }
+        #elseif canImport(UIKit)
+        if let uiImage = image(named: resourceName) {
+            return Image(uiImage: uiImage)
+        }
+        #endif
+        return Image(assetFallback)
+    }
+
+    private static var hasPrewarmed = false
+    static func prewarm() {
+        guard !hasPrewarmed else { return }
+        hasPrewarmed = true
+        let names = ["rainy_forest_day", "rainy_city_night", "rainy_glass_texture"]
+        let urls = names.compactMap { name in
+            Bundle.main.url(forResource: name, withExtension: "jpg").map { (name, $0) }
+        }
+        guard !urls.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for (name, url) in urls {
+                #if canImport(AppKit)
+                guard let img = NSImage(contentsOf: url) else { continue }
+                await MainActor.run {
+                    if cache[name] == nil { cache[name] = img }
+                }
+                #elseif canImport(UIKit)
+                guard let img = UIImage(contentsOfFile: url.path) else { continue }
+                await MainActor.run {
+                    if cache[name] == nil { cache[name] = img }
+                }
+                #endif
+            }
+        }
+    }
+}
+
 struct PlanoraRainyGlassBackdrop: View {
+    static func prewarmAssets() {
+        PlanoraRainyPhotoCache.prewarm()
+    }
+
     let intensity: PlanoraRainIntensity
     var previewElapsed: TimeInterval? = nil
 
@@ -359,7 +429,7 @@ struct PlanoraRainyGlassBackdrop: View {
                 if let previewElapsed {
                     shaderWindowStack(size: safeSize, elapsed: previewElapsed, isDark: isDark)
                 } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
                         let elapsed = timeline.date.timeIntervalSinceReferenceDate
                             .truncatingRemainder(dividingBy: 3600.0)
                         shaderWindowStack(size: safeSize, elapsed: elapsed, isDark: isDark)
@@ -392,6 +462,7 @@ struct PlanoraRainyGlassBackdrop: View {
                 .opacity(intensity.condensationTextureOpacity * (isDark ? 0.85 : 1.0))
         }
         .compositingGroup()
+        .drawingGroup(opaque: true)
         .layerEffect(
             ShaderLibrary.rainyWindow(
                 .float2(Float(size.width), Float(size.height)),
@@ -410,8 +481,8 @@ struct PlanoraRainyGlassBackdrop: View {
                         Color(red: 0.05, green: 0.08, blue: 0.13).opacity(intensity.fogOpacity * 0.22),
                     ]
                     : [
-                        Color(red: 0.91, green: 0.94, blue: 0.93).opacity(intensity.fogOpacity * 0.42),
-                        Color(red: 0.88, green: 0.91, blue: 0.90).opacity(intensity.fogOpacity * 0.26),
+                        Color(red: 0.91, green: 0.94, blue: 0.93).opacity(intensity.fogOpacity * 0.36),
+                        Color(red: 0.88, green: 0.91, blue: 0.90).opacity(intensity.fogOpacity * 0.22),
                     ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -421,17 +492,6 @@ struct PlanoraRainyGlassBackdrop: View {
     }
 
     private func resolvedBundlePhoto(resourceName: String, assetFallback: String) -> Image {
-        if let url = Bundle.main.url(forResource: resourceName, withExtension: "jpg") {
-            #if canImport(AppKit)
-            if let nsImage = NSImage(contentsOf: url) {
-                return Image(nsImage: nsImage)
-            }
-            #elseif canImport(UIKit)
-            if let uiImage = UIImage(contentsOfFile: url.path) {
-                return Image(uiImage: uiImage)
-            }
-            #endif
-        }
-        return Image(assetFallback)
+        PlanoraRainyPhotoCache.swiftUIImage(named: resourceName, fallback: assetFallback)
     }
 }

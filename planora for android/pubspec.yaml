@@ -1,7 +1,7 @@
 name: planora_android
 description: Planora universal Android application (iOS-aligned 5-tab UI + Liquid Glass)
 publish_to: none
-version: 2.5.6+69
+version: 2.5.7+70
 
 environment:
   sdk: '>=3.9.0 <4.0.0'

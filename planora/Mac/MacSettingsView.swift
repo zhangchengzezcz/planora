@@ -215,9 +215,16 @@ struct MacSettingsView: View {
         .environment(\.planoraAppearance, store.appearanceSettings)
         .preferredColorScheme(store.appearanceSettings.displayMode.colorScheme)
         .scrollContentBackground(store.appearanceSettings.rainyGlass.isActiveToday ? .hidden : .automatic)
-        .background {
+        .toolbarBackgroundVisibility(
+            store.appearanceSettings.rainyGlass.isActiveToday ? .hidden : .automatic,
+            for: .windowToolbar
+        )
+        .containerBackground(for: .window) {
             if store.appearanceSettings.rainyGlass.isActiveToday {
                 PlanoraRainyGlassBackdrop(intensity: store.appearanceSettings.rainyGlass.effectiveIntensity)
+                    .ignoresSafeArea()
+            } else {
+                Color(nsColor: .windowBackgroundColor)
             }
         }
         .sheet(item: $agreementDocument) { PlanoraPrivacyAgreementView(document: $0) }

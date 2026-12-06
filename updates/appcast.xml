@@ -9,6 +9,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.7</title>
+            <pubDate>Sun, 06 Dec 2026 19:50:07 +0800</pubDate>
+            <sparkle:version>70</sparkle:version>
+            <sparkle:shortVersionString>2.5.7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.7
+
+## 中文
+- **全界面透出与深浅色一致化**：修复左侧导航栏不透明问题，模糊透出雨雾玻璃背景；同步修复浅色模式卡片、设置顶部栏透明、写作过程页面与任务表格交替白黑横纹 Bug。
+- **实机流畅度与原生液态玻璃升级**：采用 Apple 官方 WWDC25 `GlassEffectContainer` + `@Namespace` + `.glassEffectID` 重构分段切换动画，新增异步惰性任务过滤与后台图片预解码缓存，24fps 节流渲染彻底消除卡顿与雨滴网格接缝。
+
+## English
+- **Consistent Rainy Fog Glass Transparency (Light & Dark)**: Fixed translucent frosted sidebar, Light mode `GlassPanel` cards, Settings toolbar transparency, Writing Process canvas, and Tasks alternating table row bands.
+- **Smooth Performance & Native WWDC25 Liquid Glass**: Rebuilt segmented glass transitions with `GlassEffectContainer` + `@Namespace` + `.glassEffectID`, added async lazy task filtering & pre-warmed image decoding cache, 24fps backdrop throttling, and seamless droplet cell blending.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.7/Planora-2.5.7-macOS.zip" length="23600644" type="application/octet-stream" sparkle:edSignature="+g9MtrnvahwskjM/BOlZw+VpoaShv7Xgigl4+bGAlHSKSX0Le4MZdh0pDoUTvIZVA/61ondS115+/eaCapcQCA=="/>
+        </item>
+        <item>
             <title>2.5.6</title>
             <pubDate>Sun, 06 Dec 2026 17:38:05 +0800</pubDate>
             <sparkle:version>69</sparkle:version>
@@ -67,31 +86,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   - Replaced crushed multi-column desktop task rows on phones with clean mobile task cards, made onboarding copy platform-accurate with proper SafeArea bottom clearance, and constrained narrow Settings rows/pickers to prevent overflow on 360px devices.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.5/Planora-2.5.5-macOS.zip" length="22513126" type="application/octet-stream" sparkle:edSignature="he+XLI7z0lQ7O7DTW+Zu6A99T3smYZOlbseits+GqmVf1DeIdD0EUji+OwxIrY4xyzTYScVzE4mTM3IIIHOHBQ=="/>
-        </item>
-        <item>
-            <title>2.5.4</title>
-            <pubDate>Fri, 04 Dec 2026 19:40:26 +0800</pubDate>
-            <sparkle:version>67</sparkle:version>
-            <sparkle:shortVersionString>2.5.4</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.4
-
-## 中文
-- **彻底修复 macOS 更新后需要重复授予「屏幕录制 / 输入监控」权限的问题**：
-  - 将 macOS 正式版与 Sparkle 内嵌组件签名由临时 ad-hoc（每次构建更换哈希，导致系统 TCC 强制重签）升级为固定团队标识证书签名（Team `TK2NMDS7ZC`，由内向外完整重签 Sparkle XPC 服务与框架）。以后升级不再需要从系统设置中删掉应用重新导入，并会在从系统设置切回 Planora 时自动刷新权限状态。
-  *(注：首次从旧版临时签名更新至 2.5.4 时系统可能会完成最后一次确认，此后 2.5.4 及所有后续版本将永久保留 TCC 权限，不再重置。)*
-- **新增通用 Android 版（iOS 同款界面风格）**：
-  - 独立发布 `Planora-2.5.4-Android.apk`（支持 arm64 / armv7 / x86_64 通用设备），采用与 iOS 版一致的 5 标签底部导航栏（首页、任务、居中绿色 `+` 新建、课程、Planora AI），支持本地数据持久化及 ManageBac WebView 同步。
-
-## English
-- **Permanent Fix for macOS TCC Re-Authorization Across Updates**:
-  - Replaced ephemeral ad-hoc signing (`cdhash`) with persistent Team `TK2NMDS7ZC` certificate signing (inside-out signing for `Sparkle.framework` XPC services, `Updater.app`, `Autoupdate`, and the main app bundle), and added automatic permission refresh on `NSApplication.didBecomeActiveNotification` when returning from System Settings.
-  *(Note: Upgrading from earlier ad-hoc builds onto 2.5.4 may require one final TCC approval; from 2.5.4 onward, Screen Recording & Input Monitoring permissions stay preserved across all future Sparkle/DMG updates.)*
-- **Universal Android Release with iOS-Identical Navigation**:
-  - Added universal Android support (`Planora-2.5.4-Android.apk`) matching the iOS 5-tab mobile layout (Home, Tasks, centered `+` Create, Courses, AI) with native local storage and ManageBac WebView sync.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.4/Planora-2.5.4-macOS.zip" length="22475405" type="application/octet-stream" sparkle:edSignature="2d84Eb1vSU0OkaMmvwMCfAIx96Mgi4Ohs6pyRC0jCkK1cXZSSX7iK0ID5NxqfGyie7EiWfELJ7DVoykCBATlCw=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -184,6 +178,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: azmPw10q1TXCgCA2YzqjrMP4nCeTrZdobDqnYdlLy+SmHaBVDkL+PZ1M8m3kxz8g+R3ZvC7kfPDTTmUuIjQ4Dw==
-length: 17392
+edSignature: 3P/x5vAG6YIT9LwOSBgBreuTIMXp6UByQshY74HvejIFefrE+0HfVjT3VCQjI6aek522S9cVppd8qG41KMtPAQ==
+length: 16515
 -->

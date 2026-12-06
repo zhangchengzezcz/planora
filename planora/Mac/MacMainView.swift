@@ -69,19 +69,17 @@ struct MacMainView: View {
                 .navigationTitle((selection ?? .home).title)
         }
         .navigationSplitViewStyle(.balanced)
-        .background {
+        .containerBackground(for: .window) {
             if rainyActive {
                 PlanoraRainyGlassBackdrop(intensity: store.appearanceSettings.rainyGlass.effectiveIntensity)
+                    .ignoresSafeArea()
+            } else if selection == .intelligence && colorScheme == .dark {
+                Color(red: 0.018, green: 0.020, blue: 0.028)
+            } else {
+                Color(nsColor: .windowBackgroundColor)
             }
         }
-        .containerBackground(
-            rainyActive
-                ? AnyShapeStyle(.clear)
-                : (selection == .intelligence && colorScheme == .dark
-                    ? AnyShapeStyle(Color(red: 0.018, green: 0.020, blue: 0.028))
-                    : AnyShapeStyle(.windowBackground)),
-            for: .window
-        )
+        .toolbarBackgroundVisibility(rainyActive ? .hidden : .automatic, for: .windowToolbar)
         .environment(\.macUnifiedTaskToolbar, true)
         .windowToolbarFullScreenVisibility(.visible)
         .onPreferenceChange(MacActiveTaskPreference.self) { activeTaskID = $0 }
@@ -171,7 +169,10 @@ struct MacMainView: View {
             if tab == .tasks { selection = .tasks }
         }
         .background { ManageBacAutomaticSyncHost(store: store) }
-        .onAppear(perform: acceptPendingSync)
+        .onAppear {
+            acceptPendingSync()
+            PlanoraRainyGlassBackdrop.prewarmAssets()
+        }
         .onAppear(perform: acceptPendingTask)
         .task {
             await LocalAIModelManager.shared.restoreDownloads()
@@ -363,6 +364,8 @@ private struct MacSidebar: View {
     @Binding var searchText: String
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.planoraAppearance) private var appearance
     @State private var isShowingAccountMenu = false
     @State private var isShowingHelp = false
     @Query(
@@ -441,6 +444,7 @@ private struct MacSidebar: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
 
             Divider()
 
@@ -472,6 +476,26 @@ private struct MacSidebar: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
+        }
+        .background {
+            if appearance.rainyGlass.isActiveToday {
+                ZStack {
+                    PlanoraRainyPhotoCache.swiftUIImage(
+                        named: colorScheme == .dark ? "rainy_city_night" : "rainy_forest_day",
+                        fallback: colorScheme == .dark ? "RainyCityNight" : "RainyForestDay"
+                    )
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 26)
+                    .opacity(colorScheme == .dark ? 0.56 : 0.72)
+
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .opacity(colorScheme == .dark ? 0.60 : 0.62)
+                }
+                .clipped()
+                .ignoresSafeArea()
+            }
         }
         .overlay(alignment: .bottomLeading) {
             Group {

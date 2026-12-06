@@ -92,52 +92,39 @@ private struct MacGlassModePicker<Value: Hashable>: View {
     var showsLabels = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var pillNamespace
     @State private var pointerX: CGFloat?
     @State private var dragOffset: CGFloat = 0
-    @State private var isSettling = false
-    @State private var hasAppeared = false
 
     private var width: CGFloat { CGFloat(values.count) * MacModePickerGeometry.segmentWidth(labels: values.map(label), showsLabels: showsLabels) }
     private var selectedIndex: Int { values.firstIndex(of: selection) ?? 0 }
-    private var isGlassActive: Bool { pointerX != nil || isSettling }
 
     var body: some View {
-        GlassEffectContainer {
+        GlassEffectContainer(spacing: 4) {
             GeometryReader { geometry in
                 let segmentWidth = geometry.size.width / CGFloat(max(1, values.count))
                 let offset = lensOffset(segmentWidth: segmentWidth, width: geometry.size.width)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary.opacity(0.65))
+                    Capsule()
+                        .fill(.quaternary.opacity(0.60))
+
                     if !values.isEmpty {
-                        Color.clear
-                            .frame(width: max(0, segmentWidth - 6), height: isGlassActive ? 36 : 32,
-                                   alignment: .leading)
-                            .overlay {
-                                if !isGlassActive {
-                                    modeLabel(values[selectedIndex]).foregroundStyle(.primary)
-                                }
-                            }
-                            .background {
-                                Capsule().fill(.regularMaterial).opacity(isGlassActive ? 0 : 1)
-                                    .animation(reduceMotion || isGlassActive ? nil : .smooth(duration: 0.18),
-                                               value: isGlassActive)
-                            }
-                            .glassEffect(isGlassActive ? .clear.interactive() : .identity, in: Capsule())
+                        Capsule()
+                            .fill(.clear)
+                            .frame(width: max(0, segmentWidth - 6), height: 32)
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .glassEffectID("activeSegment", in: pillNamespace)
                             .offset(x: offset)
-                            .animation(reduceMotion ? nil : (pointerX == nil
-                                ? .spring(duration: 0.65, bounce: 0.08)
-                                : .interactiveSpring(response: 0.24, dampingFraction: 0.86)),
-                                       value: pointerX)
                             .accessibilityHidden(true)
                     }
+
                     HStack(spacing: 0) {
                         ForEach(Array(values.enumerated()), id: \.element) { index, value in
                             Button { select(index) } label: {
                                 modeLabel(value)
-                                .foregroundStyle(index == selectedIndex ? .primary : .secondary)
-                                .opacity(!isGlassActive && index == selectedIndex ? 0 : 1)
-                                .frame(width: segmentWidth, height: 38)
-                                .contentShape(Rectangle())
+                                    .foregroundStyle(index == selectedIndex ? .primary : .secondary)
+                                    .frame(width: segmentWidth, height: 38)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .help(label(value))
@@ -147,43 +134,47 @@ private struct MacGlassModePicker<Value: Hashable>: View {
                     }
                 }
                 .contentShape(Capsule())
-                .highPriorityGesture(DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        guard isEnabled else { return }
-                        if pointerX == nil {
-                            let startIndex = MacModePickerGeometry.index(at: value.startLocation.x,
-                                width: geometry.size.width, count: values.count)
-                            dragOffset = startIndex == selectedIndex
-                                ? (CGFloat(selectedIndex) + 0.5) * segmentWidth - value.startLocation.x : 0
-                        }
-                        pointerX = value.location.x + dragOffset
-                    }
-                    .onEnded { value in
-                        guard isEnabled else { pointerX = nil; return }
-                        withAnimation(reduceMotion ? nil : .spring(duration: 0.65, bounce: 0.08)) {
-                            if let index = MacModePickerGeometry.index(at: value.location.x + dragOffset,
-                                width: geometry.size.width, count: values.count) {
-                                select(index)
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            guard isEnabled else { return }
+                            if pointerX == nil {
+                                let startIndex = MacModePickerGeometry.index(
+                                    at: value.startLocation.x,
+                                    width: geometry.size.width,
+                                    count: values.count
+                                )
+                                dragOffset = startIndex == selectedIndex
+                                    ? (CGFloat(selectedIndex) + 0.5) * segmentWidth - value.startLocation.x
+                                    : 0
                             }
-                            pointerX = nil
+                            pointerX = value.location.x + dragOffset
                         }
-                    })
-                .animation(pointerX == nil && !reduceMotion ? .smooth(duration: 0.65) : nil,
-                           value: selectedIndex)
+                        .onEnded { value in
+                            guard isEnabled else {
+                                pointerX = nil
+                                return
+                            }
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0.04)) {
+                                if let index = MacModePickerGeometry.index(
+                                    at: value.location.x + dragOffset,
+                                    width: geometry.size.width,
+                                    count: values.count
+                                ) {
+                                    selection = values[index]
+                                }
+                                pointerX = nil
+                            }
+                        }
+                )
+                .animation(
+                    reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0.04),
+                    value: selectedIndex
+                )
             }
         }
         .frame(width: width, height: 38)
         .opacity(isEnabled ? 1 : 0.5)
-        .task(id: selection) {
-            guard hasAppeared else { hasAppeared = true; return }
-            isSettling = true
-            do {
-                try await Task.sleep(for: .milliseconds(950))
-            } catch {
-                return
-            }
-            isSettling = false
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
         .accessibilityValue(label(selection))
@@ -217,8 +208,9 @@ private struct MacGlassModePicker<Value: Hashable>: View {
     private func select(_ index: Int) {
         guard isEnabled, values.indices.contains(index) else { return }
         guard selection != values[index] else { return }
-        isSettling = true
-        selection = values[index]
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0.04)) {
+            selection = values[index]
+        }
     }
 }
 

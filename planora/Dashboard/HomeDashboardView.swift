@@ -150,7 +150,7 @@ struct HomeDashboardView: View {
     }
 
     private func contentStack(snapshot: HomeDashboardSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
+        LazyVStack(alignment: .leading, spacing: 18) {
             HomeHeader(store: store) { curriculum in
                 requestCurriculumSwitch(to: curriculum)
             }
