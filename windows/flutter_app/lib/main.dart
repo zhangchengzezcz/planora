@@ -1540,10 +1540,18 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
     };
   }
 
-  Widget scroll(Widget widget) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(24, 18, 24, 27),
-    child: widget,
-  );
+  Widget scroll(Widget widget) {
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        compact ? 14 : 24,
+        compact ? 14 : 18,
+        compact ? 14 : 24,
+        27,
+      ),
+      child: widget,
+    );
+  }
   Widget plate(
     Widget child, {
     double radius = 22,
@@ -2630,7 +2638,10 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               InkWell(
                 onTap: () => change(() => monthOrWeek--),
@@ -2647,7 +2658,6 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                   child: Mark(Glyph.left, size: 13, color: colors.onPrimary),
                 ),
               ),
-              const SizedBox(width: 8),
               InkWell(
                 onTap: () => change(() => monthOrWeek = 0),
                 borderRadius: BorderRadius.circular(999),
@@ -2677,7 +2687,6 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
               InkWell(
                 onTap: () => change(() => monthOrWeek++),
                 borderRadius: BorderRadius.circular(999),
@@ -3093,7 +3102,7 @@ class _Desk extends State<Desk> with WidgetsBindingObserver {
         month ? monthView() : weekView(),
       ], gap: 10),
       radius: 24,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 14 : 20),
     );
   }
 

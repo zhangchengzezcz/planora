@@ -102,19 +102,23 @@ void main() {
 
     await tester.pumpWidget(Planora(db));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
 
     // Tasks card layout replaces crushed desktop multi-column table
     await tester.tap(find.text('Tasks').last);
     await tester.pumpAndSettle();
     expect(find.text('IB Physics Extended Essay Draft & Microgrid Simulation'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     // Settings modal renders cleanly on 360px phone
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Appearance'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('Appearance'));
     await tester.pumpAndSettle();
     expect(find.text('Liquid Glass'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 

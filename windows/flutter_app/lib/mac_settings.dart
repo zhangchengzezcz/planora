@@ -1073,8 +1073,9 @@ class _MacSettingsDialogState extends State<MacSettingsDialog> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
-    final width = math.min(720.0, size.width - 32);
-    final height = math.min(580.0, size.height - 32);
+    final pad = size.width < 520 ? 16.0 : 32.0;
+    final width = math.min(720.0, size.width - pad);
+    final height = math.min(580.0, size.height - pad);
     String t(String en, String zh) => _tr(context, en, zh);
 
     final tabs = [
