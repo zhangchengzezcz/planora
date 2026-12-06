@@ -42,12 +42,12 @@
 
 body {
   margin: 0;
+  min-height: 100vh;
   color: var(--ink);
   background-color: #f7f8f7;
   background-image:
     radial-gradient(60% 42% at 15% 0%, rgba(214, 236, 226, 0.34), transparent 72%),
     radial-gradient(52% 38% at 88% 8%, rgba(242, 220, 204, 0.30), transparent 72%);
-  background-attachment: fixed;
 }
 
 :root[data-theme="dark"] body {
@@ -92,12 +92,35 @@ img {
   margin-inline: auto;
 }
 
-.gl-top-bar {
+[id] {
+  scroll-margin-top: 76px;
+}
+
+.gl-header-dock {
   position: sticky;
-  top: 12px;
+  top: 0;
   z-index: 30;
+  width: 100%;
+  padding: 10px 0;
+  background: rgba(247, 248, 247, 0.82);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--rule);
+}
+
+:root[data-theme="dark"] .gl-header-dock {
+  background: rgba(14, 17, 16, 0.82);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .gl-header-dock {
+    background: rgba(14, 17, 16, 0.82);
+  }
+}
+
+.gl-top-bar {
   width: min(var(--measure), calc(100% - 2 * var(--gutter)));
-  margin: 12px auto 0;
+  margin-inline: auto;
 }
 
 .gl-mobile-header {
@@ -107,7 +130,7 @@ img {
 .gl-mobile-nav-strip {
   margin-top: 8px;
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
@@ -409,7 +432,7 @@ img {
 
 .gl-platforms {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -628,17 +651,18 @@ img {
 }
 
 @media (min-width: 920px) {
-  :lang(zh-Hans) .hero-break {
+  :lang(en) .hero-break {
     display: none;
   }
-  .hero-break::after {
+  :lang(en) .hero-break::after {
     content: " ";
   }
 }
 
 @media (max-width: 940px) {
   .gl-topic-grid,
-  .gl-pillar-grid {
+  .gl-pillar-grid,
+  .gl-platforms {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .gl-showcase-grid {
@@ -650,6 +674,9 @@ img {
 }
 
 @media (max-width: 680px) {
+  [id] {
+    scroll-margin-top: 112px;
+  }
   .gl-desktop-only {
     display: none !important;
   }

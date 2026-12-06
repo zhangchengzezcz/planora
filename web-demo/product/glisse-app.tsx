@@ -321,7 +321,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
                 </div>
                 {rel ? (
                   <>
-                    <Button variant="filled" onClick={() => go(rel.url)}>
+                    <Button size="lg" variant="filled" onClick={() => go(rel.url)}>
                       {label}
                     </Button>
                     <div className="gl-release-row">
@@ -350,7 +350,7 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
                 <h3>{title}</h3>
                 <p>{req}</p>
               </div>
-              <Button onClick={() => go(demo)}>{label}</Button>
+              <Button size="lg" onClick={() => go(demo)}>{label}</Button>
               <div className="gl-release-row">
                 <span>{t.appleNote}</span>
                 <a className="gl-inline-link" href="https://github.com/zhangchengzezcz/planora">
@@ -501,40 +501,42 @@ function PlanoraProductApp({ data }: { data: BootstrapData }) {
 
   return (
     <div className="gl-page" data-glisse-refraction="off">
-      <div className="gl-top-bar gl-desktop-only">
-        <Toolbar aria-label={t.nav} items={desktopToolbarItems} />
-      </div>
-      <div className="gl-top-bar gl-mobile-header">
-        <Toolbar
-          aria-label={t.nav}
-          items={[
-            <Glass key="m-brand" variant="clear" style={{ borderRadius: 999, padding: "4px 12px" }}>
-              <a className="gl-brand" href={homeUrl}>
-                <img src={asset("icon.png")} width={20} height={20} alt="" />
-                <span>Planora</span>
-              </a>
-            </Glass>,
-            "spacer",
-            <div key="m-actions" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Button
-                size="sm"
-                icon={dark ? themeIcons.light : themeIcons.dark}
-                aria-label={language === "zh" ? "切换外观" : "Toggle theme"}
-                onClick={() => setDark((prev) => !prev)}
-              />
-              <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
-                {t.langLink}
-              </Button>
-              <Button size="sm" variant="filled" onClick={() => go(`${homeUrl}#download`)}>
-                {t.download}
-              </Button>
-            </div>,
-          ]}
-        />
-        <div className="gl-mobile-nav-strip">
-          <Toolbar aria-label={t.explore} items={[navGroup]} />
+      <header className="gl-header-dock">
+        <div className="gl-top-bar gl-desktop-only">
+          <Toolbar aria-label={t.nav} items={desktopToolbarItems} />
         </div>
-      </div>
+        <div className="gl-top-bar gl-mobile-header">
+          <Toolbar
+            aria-label={t.nav}
+            items={[
+              <Glass key="m-brand" variant="clear" style={{ borderRadius: 999, padding: "4px 12px" }}>
+                <a className="gl-brand" href={homeUrl}>
+                  <img src={asset("icon.png")} width={20} height={20} alt="" />
+                  <span>Planora</span>
+                </a>
+              </Glass>,
+              "spacer",
+              <div key="m-actions" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Button
+                  size="sm"
+                  icon={dark ? themeIcons.light : themeIcons.dark}
+                  aria-label={language === "zh" ? "切换外观" : "Toggle theme"}
+                  onClick={() => setDark((prev) => !prev)}
+                />
+                <Button size="sm" data-lang-switch={otherLang} onClick={() => go(otherUrl, otherLang)}>
+                  {t.langLink}
+                </Button>
+                <Button size="sm" variant="filled" onClick={() => go(`${homeUrl}#download`)}>
+                  {t.download}
+                </Button>
+              </div>,
+            ]}
+          />
+          <div className="gl-mobile-nav-strip">
+            <Toolbar aria-label={t.explore} items={[navGroup]} />
+          </div>
+        </div>
+      </header>
       <main id="main">{isOverview ? renderOverview() : renderDetail(page)}</main>
       <footer className="gl-shell gl-footer">
         <strong>Planora</strong>
