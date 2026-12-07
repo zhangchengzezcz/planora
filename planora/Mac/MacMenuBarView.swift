@@ -42,7 +42,10 @@ struct MacMenuBarView: View {
     let onOpenMain: () -> Void
     let onAskAI: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Query(sort: \PlanoraTask.createdDate) private var tasks: [PlanoraTask]
+    @Query(
+        filter: #Predicate<PlanoraTask> { !$0.isCompleted && $0.deletedDate == nil && $0.archivedDate == nil },
+        sort: \PlanoraTask.createdDate
+    ) private var tasks: [PlanoraTask]
     @State private var connection = ManageBacConnectionStorage.load()
 
     static func rankedOpenTasks(_ tasks: [PlanoraTask]) -> [PlanoraTask] {

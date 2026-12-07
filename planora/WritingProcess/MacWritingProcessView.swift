@@ -128,7 +128,7 @@ struct MacWritingProcessView: View {
             get: { previewFrameID != nil },
             set: { if !$0 { previewFrameID = nil } }
         )) {
-            if let project = controller.activeProject, let frameID = previewFrameID {
+            if let project = controller.activeProject, previewFrameID != nil {
                 WritingFrameLightboxSheet(
                     project: project,
                     selectedFrameID: $previewFrameID,

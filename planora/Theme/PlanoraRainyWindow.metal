@@ -10,10 +10,6 @@ inline float3 rainyHash31(float p) {
     return fract(float3((p3.x + p3.y) * p3.z, (p3.x + p3.z) * p3.y, (p3.y + p3.z) * p3.x));
 }
 
-inline float rainyNoise(float t) {
-    return sin(t + sin(t * 2.13 + 0.7) * 0.55) * 0.5 + 0.5;
-}
-
 // Micro condensation droplets static on the pane.
 inline float staticDropsLayer(float2 uv, float t) {
     uv *= 38.0;

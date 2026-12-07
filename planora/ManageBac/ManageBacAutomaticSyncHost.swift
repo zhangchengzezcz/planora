@@ -7,7 +7,6 @@ struct ManageBacAutomaticSyncHost: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @Query(sort: \PlanoraTask.createdDate) private var tasks: [PlanoraTask]
     @State private var session: ManageBacWebSession?
     @State private var snapshot = ManageBacConnectionStorage.load()
     @State private var lastAttemptDate: Date?
@@ -73,8 +72,9 @@ struct ManageBacAutomaticSyncHost: View {
 
         isSyncing = true
         lastAttemptDate = Date()
+        let currentTasks = (try? modelContext.fetch(FetchDescriptor<PlanoraTask>())) ?? []
         let newSession = ManageBacWebSession()
-        newSession.taskInstructionChecks = ManageBacTaskInstructions.cachedChecks(for: tasks, schoolHost: snapshot.schoolHost)
+        newSession.taskInstructionChecks = ManageBacTaskInstructions.cachedChecks(for: currentTasks, schoolHost: snapshot.schoolHost)
         newSession.onSnapshotReady = { incoming in
             guard snapshot.belongsToSameConnection(as: ManageBacConnectionStorage.load()) else { throw CancellationError() }
             return try importSnapshot(incoming)
@@ -95,7 +95,7 @@ struct ManageBacAutomaticSyncHost: View {
         guard ManageBacConnectionStorage.load()?.schoolHost == snapshot.schoolHost else {
             throw CancellationError()
         }
-        let currentTasks = (try? modelContext.fetch(FetchDescriptor<PlanoraTask>())) ?? tasks
+        let currentTasks = (try? modelContext.fetch(FetchDescriptor<PlanoraTask>())) ?? []
         let summary = try ManageBacTaskImporter.importSnapshot(
             snapshot,
             currentCurriculum: store.curriculum,

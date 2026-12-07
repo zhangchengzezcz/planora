@@ -269,7 +269,25 @@ class _RainyShaderAssets {
   static ui.Image? nightPhoto;
   static ui.Image? fogTexture;
   static bool _loading = false;
+  static int _activeBackdrops = 0;
   static final ValueNotifier<int> version = ValueNotifier<int>(0);
+
+  static void acquire() {
+    _activeBackdrops++;
+    ensureLoaded();
+  }
+
+  static void release() {
+    if (_activeBackdrops > 0) _activeBackdrops--;
+    if (_activeBackdrops == 0) {
+      dayPhoto?.dispose();
+      nightPhoto?.dispose();
+      fogTexture?.dispose();
+      dayPhoto = null;
+      nightPhoto = null;
+      fogTexture = null;
+    }
+  }
 
   static void ensureLoaded() {
     if (_loading || (program != null && fogTexture != null)) return;
@@ -296,7 +314,11 @@ class _RainyShaderAssets {
         'assets/rainy_glass_texture.jpg',
         'packages/planora/assets/rainy_glass_texture.jpg',
       ]);
-      version.value++;
+      if (_activeBackdrops == 0) {
+        release();
+      } else {
+        version.value++;
+      }
     } finally {
       _loading = false;
     }
@@ -342,7 +364,7 @@ class _RainyFogBackdropState extends State<RainyFogBackdrop>
   @override
   void initState() {
     super.initState();
-    _RainyShaderAssets.ensureLoaded();
+    _RainyShaderAssets.acquire();
     _ticker = createTicker((elapsed) {
       final micros = elapsed.inMicroseconds;
       if (micros - _lastStepMicros < _frameIntervalMicros) return;
@@ -355,6 +377,7 @@ class _RainyFogBackdropState extends State<RainyFogBackdrop>
   void dispose() {
     _ticker.dispose();
     _elapsedSeconds.dispose();
+    _RainyShaderAssets.release();
     super.dispose();
   }
 

@@ -20,57 +20,66 @@ struct MacTaskWorkspaceView: View {
     @State private var isExportingJSON = false
     @State private var exportDocument = TaskBackupDocument()
     @State private var exportError: String?
-    @State private var cachedVisibleTasks: [PlanoraTask] = []
+    @State private var bucketedRows: [MacTaskStatus: [TaskRowSnapshot]] = [:]
+    @State private var taskByID: [PlanoraTask.ID: PlanoraTask] = [:]
     @State private var cachedSubjects: [String] = []
     @State private var hasLoadedInitialFilter = false
 
-    private struct FilterTrigger: Equatable {
-        let count: Int
-        let signature: Int
-        let status: MacTaskStatus
-        let source: MacTaskSource
-        let selectedSubject: String
-        let searchText: String
-        let sortOrder: PlanoraTaskSortOrder
-    }
+    private struct TaskRowSnapshot: Identifiable, Equatable {
+        let id: PlanoraTask.ID
+        let title: String
+        let typeSymbol: String
+        let gradeSummary: String
+        let isManageBacCompleted: Bool
+        let subjectDisplay: String
+        let plannedDateText: String
+        let deadlineText: String
+        let priorityTitle: String
+        let prioritySymbol: String
 
-    private var filterTrigger: FilterTrigger {
-        var hasher = Hasher()
-        for task in tasks {
-            hasher.combine(task.id)
-            hasher.combine(task.isCompleted)
-            hasher.combine(task.isArchived)
-            hasher.combine(task.isDeleted)
-            hasher.combine(task.isPinned)
-            hasher.combine(task.importance)
-            hasher.combine(task.title)
-            hasher.combine(task.subject)
-            hasher.combine(task.deadline)
+        private static let dateFormatter: DateFormatter = {
+            let formatter = DateFormatter()
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            return formatter
+        }()
+
+        init(task: PlanoraTask) {
+            self.id = task.id
+            self.title = task.title
+            self.typeSymbol = task.type.symbol
+            self.gradeSummary = task.manageBacAssessmentSummary ?? "—"
+            self.isManageBacCompleted = task.isManageBacCompleted
+            self.subjectDisplay = PlanoraFormat.subjectDisplayName(task.subject)
+            self.plannedDateText = task.plannedDate.map { Self.dateFormatter.string(from: $0) } ?? "—"
+            self.deadlineText = task.deadline.map { Self.dateFormatter.string(from: $0) } ?? "—"
+            self.priorityTitle = task.priorityDisplayTitle
+            self.prioritySymbol = task.displayPriority.symbol
         }
-        return FilterTrigger(
-            count: tasks.count,
-            signature: hasher.finalize(),
-            status: status,
-            source: source,
-            selectedSubject: selectedSubject,
-            searchText: searchText,
-            sortOrder: store.taskDisplaySettings.sortOrder
-        )
     }
 
     private var subjects: [String] {
         cachedSubjects
     }
 
-    private func computeFilteredTasks() -> [PlanoraTask] {
-        tasks.filter { task in
-            let statusMatch: Bool
-            switch status {
-            case .active: statusMatch = !task.isCompleted && !task.isArchived && !task.isDeleted
-            case .completed: statusMatch = task.isCompleted && !task.isArchived && !task.isDeleted
-            case .archived: statusMatch = task.isArchived && !task.isDeleted
-            case .deleted: statusMatch = task.isDeleted
-            }
+    private func buildBucketsAndIndex() -> (
+        buckets: [MacTaskStatus: [TaskRowSnapshot]],
+        byID: [PlanoraTask.ID: PlanoraTask],
+        subjects: [String]
+    ) {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        var rawBuckets: [MacTaskStatus: [PlanoraTask]] = [
+            .active: [],
+            .completed: [],
+            .archived: [],
+            .deleted: [],
+        ]
+        var index: [PlanoraTask.ID: PlanoraTask] = Dictionary(minimumCapacity: tasks.count)
+        var subjectSet = Set<String>()
+
+        for task in tasks {
+            index[task.id] = task
+            if !task.subject.isEmpty { subjectSet.insert(task.subject) }
 
             let sourceMatch: Bool
             switch source {
@@ -79,17 +88,37 @@ struct MacTaskWorkspaceView: View {
             case .manageBac: sourceMatch = task.isManageBacTask
             case .subject: sourceMatch = selectedSubject.isEmpty || task.subject == selectedSubject
             }
+            guard sourceMatch else { continue }
 
-            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let searchMatch = query.isEmpty
                 || task.title.localizedCaseInsensitiveContains(query)
                 || task.subject.localizedCaseInsensitiveContains(query)
                 || task.notes.localizedCaseInsensitiveContains(query)
-            return statusMatch && sourceMatch && searchMatch
+            guard searchMatch else { continue }
+
+            let bucket: MacTaskStatus = task.isDeleted
+                ? .deleted
+                : (task.isArchived ? .archived : (task.isCompleted ? .completed : .active))
+            rawBuckets[bucket, default: []].append(task)
         }
-        .planoraSorted {
-            PlanoraTaskOrdering.areInListOrder($0, $1, sortOrder: store.taskDisplaySettings.sortOrder)
+
+        let sortOrder = store.taskDisplaySettings.sortOrder
+        var snapshots: [MacTaskStatus: [TaskRowSnapshot]] = [:]
+        for statusKey in MacTaskStatus.allCases {
+            let sorted = (rawBuckets[statusKey] ?? []).planoraSorted {
+                PlanoraTaskOrdering.areInListOrder($0, $1, sortOrder: sortOrder)
+            }
+            snapshots[statusKey] = sorted.map(TaskRowSnapshot.init)
         }
+        return (snapshots, index, subjectSet.sorted())
+    }
+
+    private func rebuildTaskCaches() {
+        let built = buildBucketsAndIndex()
+        bucketedRows = built.buckets
+        taskByID = built.byID
+        cachedSubjects = built.subjects
+        hasLoadedInitialFilter = true
     }
 
     var body: some View {
@@ -111,13 +140,15 @@ struct MacTaskWorkspaceView: View {
     }
 
     @ViewBuilder private var workspace: some View {
-        let visibleTasks = hasLoadedInitialFilter ? cachedVisibleTasks : computeFilteredTasks()
+        let visibleRows = hasLoadedInitialFilter
+            ? (bucketedRows[status] ?? [])
+            : (buildBucketsAndIndex().buckets[status] ?? [])
 
         VStack(spacing: 0) {
-            filters(taskCount: visibleTasks.count)
+            filters(taskCount: visibleRows.count)
             Divider()
 
-            if visibleTasks.isEmpty {
+            if visibleRows.isEmpty {
                 Group {
                     if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ContentUnavailableView(
@@ -130,25 +161,25 @@ struct MacTaskWorkspaceView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Table(visibleTasks, selection: $tableSelection) {
-                    TableColumn(String(localized: "Task")) { task in
+                Table(visibleRows, selection: $tableSelection) {
+                    TableColumn(String(localized: "Task")) { row in
                         HStack(spacing: 8) {
-                            Image(systemName: task.type.symbol)
+                            Image(systemName: row.typeSymbol)
                                 .foregroundStyle(.secondary)
-                            Text(task.title).lineLimit(1)
+                            Text(row.title).lineLimit(1)
                         }
                     }
                     .width(min: 220, ideal: 330)
 
-                    TableColumn(String(localized: "ManageBac Result")) { task in
-                        Text(task.manageBacAssessmentSummary ?? "—")
+                    TableColumn(String(localized: "ManageBac Result")) { row in
+                        Text(row.gradeSummary)
                             .font(.body.weight(.semibold))
                             .monospacedDigit()
                     }
                     .width(min: 110, ideal: 150)
 
-                    TableColumn("ManageBac · " + String(localized: "Status")) { task in
-                        if task.isManageBacCompleted {
+                    TableColumn("ManageBac · " + String(localized: "Status")) { row in
+                        if row.isManageBacCompleted {
                             Label(String(localized: "Completed"), systemImage: "checkmark.seal")
                                 .foregroundStyle(Color.planoraDeepGreen)
                         } else {
@@ -157,28 +188,29 @@ struct MacTaskWorkspaceView: View {
                     }
                     .width(min: 110, ideal: 140)
 
-                    TableColumn(String(localized: "Subject")) { task in
-                        Text(PlanoraFormat.subjectDisplayName(task.subject)).lineLimit(1)
+                    TableColumn(String(localized: "Subject")) { row in
+                        Text(row.subjectDisplay).lineLimit(1)
                     }
                     .width(min: 120, ideal: 180)
 
-                    TableColumn(String(localized: "Planned Date")) { task in
-                        Text(task.plannedDate?.formatted(date: .abbreviated, time: .omitted) ?? "—")
+                    TableColumn(String(localized: "Planned Date")) { row in
+                        Text(row.plannedDateText)
                     }
                     .width(110)
 
-                    TableColumn(String(localized: "Deadline")) { task in
-                        Text(task.deadline?.formatted(date: .abbreviated, time: .omitted) ?? "—")
+                    TableColumn(String(localized: "Deadline")) { row in
+                        Text(row.deadlineText)
                     }
                     .width(110)
 
-                    TableColumn(String(localized: "Priority")) { task in
-                        Label(task.priorityDisplayTitle, systemImage: task.displayPriority.symbol)
+                    TableColumn(String(localized: "Priority")) { row in
+                        Label(row.priorityTitle, systemImage: row.prioritySymbol)
                     }
                     .width(90)
                 }
+                .transaction { $0.animation = nil }
                 .contextMenu(forSelectionType: PlanoraTask.ID.self) { ids in
-                    if let id = ids.first, let task = tasks.first(where: { $0.id == id }) {
+                    if let id = ids.first, let task = taskByID[id] ?? tasks.first(where: { $0.id == id }) {
                         Button(String(localized: "Task Details"), systemImage: "doc.text") {
                             detailTaskID = task.id
                         }
@@ -233,15 +265,20 @@ struct MacTaskWorkspaceView: View {
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .scrollContentBackground(appearance.rainyGlass.isActiveToday ? .hidden : .automatic)
         .background(appearance.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
-        .task(id: filterTrigger) {
-            // Defer filtering past the active animation frame so Liquid Glass segmented switches stay fluid.
-            if hasLoadedInitialFilter {
-                await Task.yield()
-                guard !Task.isCancelled else { return }
+        .onAppear {
+            rebuildTaskCaches()
+            if let selection, tableSelection.isEmpty {
+                tableSelection = [selection]
+                detailTaskID = selection
             }
-            cachedSubjects = Array(Set(tasks.map(\.subject).filter { !$0.isEmpty })).sorted()
-            cachedVisibleTasks = computeFilteredTasks()
-            hasLoadedInitialFilter = true
+        }
+        .onChange(of: source) { _, _ in rebuildTaskCaches() }
+        .onChange(of: selectedSubject) { _, _ in rebuildTaskCaches() }
+        .onChange(of: searchText) { _, _ in rebuildTaskCaches() }
+        .onChange(of: store.taskDisplaySettings.sortOrder) { _, _ in rebuildTaskCaches() }
+        .onChange(of: tasks.count) { _, _ in rebuildTaskCaches() }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
+            rebuildTaskCaches()
         }
         .preference(key: MacActiveTaskPreference.self,
                     value: tableSelection.count == 1 ? tableSelection.first : nil)
@@ -251,8 +288,8 @@ struct MacTaskWorkspaceView: View {
                 detailTaskID = nil
                 return
             }
-            if let task = tasks.first(where: { $0.id == id }),
-               !(hasLoadedInitialFilter ? cachedVisibleTasks : computeFilteredTasks()).contains(where: { $0.id == id }) {
+            if let task = taskByID[id] ?? tasks.first(where: { $0.id == id }),
+               !(bucketedRows[status] ?? []).contains(where: { $0.id == id }) {
                 source = .all
                 selectedSubject = ""
                 status = task.isDeleted ? .deleted : task.isArchived ? .archived : task.isCompleted ? .completed : .active
@@ -260,12 +297,6 @@ struct MacTaskWorkspaceView: View {
             let desired = Set([id])
             if tableSelection != desired { tableSelection = desired }
             detailTaskID = id
-        }
-        .onAppear {
-            if let selection, tableSelection.isEmpty {
-                tableSelection = [selection]
-                detailTaskID = selection
-            }
         }
         .sheet(isPresented: $isShowingBulkActions) {
             BulkTaskActionsView(

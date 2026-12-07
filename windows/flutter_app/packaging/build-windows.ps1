@@ -28,7 +28,7 @@ try {
   if ($InnoSetup -and (Test-Path $InnoSetup)) {
     & $InnoSetup "/DBundleDir=$bundle" "/DPackageArch=$arch" "/DOutputFolder=$OutputDirectory" (Join-Path $PSScriptRoot "Planora.iss")
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
-    Get-FileHash -Algorithm SHA256 (Join-Path $OutputDirectory "Planora-2.5.7-Windows-$arch-Setup.exe")
+    Get-FileHash -Algorithm SHA256 (Join-Path $OutputDirectory "Planora-2.6.0-Windows-$arch-Setup.exe")
   } else {
     Write-Warning "Inno Setup is not installed. Only the native executable bundle was produced."
   }

@@ -267,14 +267,14 @@ struct PlanoraPrivacyWelcome: View {
                 Text(t("What's New", "新功能")).font(.headline).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: rowGap) {
-                feature("photo.on.rectangle.angled", t("Fixed macOS System Photos Avatar Picker", "Mac 头像系统相册图库修复"),
-                    t("Fixed the Mac profile avatar picker so choosing Photos reliably opens the system Photos library sheet and supports HEIC/iCloud photos.", "修复 Mac 个人主页点击「从相册选择」无法唤起系统照片图库的问题，改为原生菜单直连系统 Photos 图库并兼容 HEIC/iCloud 图片。"))
+                feature("gauge.with.dots.needle.33percent", t("Lightweight Architecture & Zero Idle Overhead", "2.6.0 轻量化架构与零闲置占用"),
+                    t("Eliminated 20s priority polling and root SwiftData re-queries, evicts Rainy Glass textures when disabled, and shrinks release bundles with stripped binaries and optimized textures.", "移除后台频繁轮询与全窗口级联重算，关闭雨雾外观即刻释放图像缓存，并大幅精简应用体积与二进制符号。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0, reduceMotion: reduceMotion))
-                feature("cloud.rain", t("Rainy Fog Glass & Accurate Grade Trigger", "雨雾玻璃特别外观与精准低分判定"),
-                    t("Activates misty forest/neon rainy glass on synced ≤4 scores (1–2 heavy rain) without mistaking raw quiz points like 3/5 for level 5, with translucent sidebar, Settings bar, and light cards.", "同步到 ≤4 分自动开启当日雨雾玻璃（1–2 分大雨），优先识别总评等级不再被 3/5 小测分误触发；侧栏、设置顶栏、写作过程与浅色卡片同步透出。"))
+                feature("checklist.checked", t("Zero-Stutter Task Switching & Native Glass", "任务切栏零卡顿与原生液态玻璃"),
+                    t("Pre-bucketed task row snapshots make switching to Completed instant with zero animation drop, preserving smooth native macOS Liquid Glass segment transitions.", "任务列表按状态预分栏并缓存格式化数据，「进行中 / 已完成」切换瞬间响应不掉帧，分段液态玻璃滑块丝滑过渡。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.045, reduceMotion: reduceMotion))
-                feature("sparkles.rectangle.stack", t("WWDC25 Liquid Glass & Smooth Performance", "WWDC25 液态玻璃与实机性能重塑"),
-                    t("Unified GlassEffectContainer pill transitions eliminate segment stutter, paired with background image prewarming, 24fps shader throttling, seamless droplets, and lazy task filtering.", "采用 WWDC25 GlassEffectContainer 消除分段滑动卡顿，配合后台图像预解码、24fps 着色节流、无缝雨滴边缘与异步惰性任务筛选，流畅省电。"))
+                feature("photo.on.rectangle.angled", t("System Photos Avatar & Accurate Rainy Glass", "系统相册头像与精准低分雨雾玻璃"),
+                    t("Fixed the Mac avatar picker to reliably open the system Photos library, paired with translucent sidebar/Settings/light cards and baseline-seeded ≤4 grade detection.", "修复 Mac 头像选择直接唤起系统照片图库并兼容 HEIC/iCloud 图片；同步优化雨雾玻璃透出效果与低分精准判定。"))
                     .modifier(WelcomeFeatureTransition(visible: appeared || reduceMotion, delay: 0.09, reduceMotion: reduceMotion))
             }
         }

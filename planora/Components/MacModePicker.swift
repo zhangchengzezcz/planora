@@ -51,29 +51,50 @@ struct MacNativeModePicker<Value: Hashable>: NSViewRepresentable {
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.parent = self
-        configure(control)
+        configure(control, coordinator: context.coordinator)
     }
 
-    private func configure(_ control: NSSegmentedControl) {
-        if control.segmentCount != values.count { control.segmentCount = values.count }
-        for (index, value) in values.enumerated() {
-            let caption = label(value)
-            control.setLabel(showsLabels ? caption : "", forSegment: index)
-            control.setImage(showsLabels ? nil : NSImage(systemSymbolName: symbol(value),
-                accessibilityDescription: caption), forSegment: index)
-            control.setToolTip(caption, forSegment: index)
-            control.setWidth(MacModePickerGeometry.segmentWidth(labels: [caption], showsLabels: showsLabels), forSegment: index)
+    private func configure(_ control: NSSegmentedControl, coordinator: Coordinator? = nil) {
+        let labels = values.map(label)
+        let symbols = values.map(symbol)
+        let nextKey = Coordinator.CacheKey(
+            showsLabels: showsLabels,
+            labels: labels,
+            symbols: symbols,
+            title: title
+        )
+        if coordinator?.lastKey != nextKey {
+            if control.segmentCount != values.count { control.segmentCount = values.count }
+            for index in values.indices {
+                let caption = labels[index]
+                control.setLabel(showsLabels ? caption : "", forSegment: index)
+                control.setImage(
+                    showsLabels ? nil : NSImage(systemSymbolName: symbols[index], accessibilityDescription: caption),
+                    forSegment: index
+                )
+                control.setToolTip(caption, forSegment: index)
+                control.setWidth(MacModePickerGeometry.segmentWidth(labels: [caption], showsLabels: showsLabels), forSegment: index)
+            }
+            control.setAccessibilityLabel(title)
+            coordinator?.lastKey = nextKey
         }
         let index = values.firstIndex(of: selection) ?? -1
         // Leave native tracking and material transitions untouched on unrelated view updates.
         if control.selectedSegment != index { control.selectedSegment = index }
-        control.isEnabled = isEnabled
-        control.setAccessibilityLabel(title)
+        if control.isEnabled != isEnabled { control.isEnabled = isEnabled }
     }
 
     @MainActor
     final class Coordinator: NSObject {
+        struct CacheKey: Equatable {
+            let showsLabels: Bool
+            let labels: [String]
+            let symbols: [String]
+            let title: String
+        }
+
         var parent: MacNativeModePicker
+        var lastKey: CacheKey?
         init(_ parent: MacNativeModePicker) { self.parent = parent }
 
         @objc func selectionChanged(_ sender: NSSegmentedControl) {
@@ -93,11 +114,29 @@ private struct MacGlassModePicker<Value: Hashable>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var pillNamespace
+    @State private var visualSelection: Value
     @State private var pointerX: CGFloat?
     @State private var dragOffset: CGFloat = 0
 
+    init(
+        selection: Binding<Value>,
+        values: [Value],
+        title: String,
+        label: @escaping (Value) -> String,
+        symbol: @escaping (Value) -> String,
+        showsLabels: Bool = false
+    ) {
+        _selection = selection
+        self.values = values
+        self.title = title
+        self.label = label
+        self.symbol = symbol
+        self.showsLabels = showsLabels
+        _visualSelection = State(initialValue: selection.wrappedValue)
+    }
+
     private var width: CGFloat { CGFloat(values.count) * MacModePickerGeometry.segmentWidth(labels: values.map(label), showsLabels: showsLabels) }
-    private var selectedIndex: Int { values.firstIndex(of: selection) ?? 0 }
+    private var selectedIndex: Int { values.firstIndex(of: visualSelection) ?? values.firstIndex(of: selection) ?? 0 }
 
     var body: some View {
         GlassEffectContainer(spacing: 4) {
@@ -161,7 +200,13 @@ private struct MacGlassModePicker<Value: Hashable>: View {
                                     width: geometry.size.width,
                                     count: values.count
                                 ) {
-                                    selection = values[index]
+                                    let chosen = values[index]
+                                    visualSelection = chosen
+                                    var t = Transaction()
+                                    t.animation = nil
+                                    withTransaction(t) {
+                                        selection = chosen
+                                    }
                                 }
                                 pointerX = nil
                             }
@@ -171,6 +216,11 @@ private struct MacGlassModePicker<Value: Hashable>: View {
                     reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0.04),
                     value: selectedIndex
                 )
+                .onChange(of: selection) { _, updated in
+                    if visualSelection != updated {
+                        visualSelection = updated
+                    }
+                }
             }
         }
         .frame(width: width, height: 38)
@@ -207,9 +257,15 @@ private struct MacGlassModePicker<Value: Hashable>: View {
 
     private func select(_ index: Int) {
         guard isEnabled, values.indices.contains(index) else { return }
-        guard selection != values[index] else { return }
+        let chosen = values[index]
+        guard selection != chosen || visualSelection != chosen else { return }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0.04)) {
-            selection = values[index]
+            visualSelection = chosen
+        }
+        var t = Transaction()
+        t.animation = nil
+        withTransaction(t) {
+            selection = chosen
         }
     }
 }

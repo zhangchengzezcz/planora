@@ -195,21 +195,21 @@ class _PlanoraWelcomeScreenState extends State<PlanoraWelcomeScreen> {
                     Glyph.palette,
                     isMobile
                         ? t(
-                            'iPhone-Style Settings & Glisse Floating Glass',
-                            'iPhone 风格设置页与 Glisse 悬浮液态玻璃',
+                            'Slimmer App Size & Instant GPU Memory Freeing',
+                            '安装包瘦身减重与雨雾显存即时释放',
                           )
                         : t(
-                            'Rainy Fog Glass & Glisse Optical Liquid Glass',
-                            '雨雾玻璃特别外观与 Glisse 高通透液态玻璃',
+                            'Lean Architecture & Instant GPU Texture Release',
+                            '2.6.0 轻量化减重与雨雾资源即时释放',
                           ),
                     isMobile
                         ? t(
-                            'Rebuilt compact phone Settings with iOS grouped sections and a floating Glisse refractive 5-tab capsule bar; tablets keep wide multi-tab controls.',
-                            '直板手机设置升级为 iOS 分组列表与悬浮 Glisse 液态玻璃底栏，平板保持宽屏高效多标签控制中心。',
+                            'Enabled R8 shrinking, resource pruning, compressed droplet textures, and reference-counted GPU texture disposal when Rainy Glass is turned off.',
+                            '启用 Android R8 代码压缩与资源裁剪、精简纹理体积，关闭雨雾外观后自动销毁底层 GPU 图像纹理。',
                           )
                         : t(
-                            'Optical Rainy Fog Glass with translucent Settings dialogs and upgraded Glisse clarity, paired with accurate baseline-seeded ManageBac ≤4 low-grade detection.',
-                            '升级高通透 Glisse 液态玻璃与磨砂透明设置弹窗，雨雾玻璃修复小测原始分误触并自动建立首次同步基线。',
+                            'Compressed glass droplet textures, upgraded Glisse optical clarity, and automatically disposes Rainy Glass GPU textures whenever disabled.',
+                            '精简着色纹理体积并升级 Glisse 液态玻璃通透度，关闭雨雾外观后即刻释放底层 GPU 图像资源。',
                           ),
                   ),
                   const SizedBox(height: 20),
@@ -217,21 +217,21 @@ class _PlanoraWelcomeScreenState extends State<PlanoraWelcomeScreen> {
                     isMobile ? Glyph.refresh : Glyph.film,
                     isMobile
                         ? t(
-                            'Seamless 24fps Rainy Glass & Android OTA',
-                            '无接缝 24fps 雨雾玻璃与专属 Android 更新',
+                            'iPhone-Style Settings, Glisse Bar & Android OTA',
+                            'iPhone 风格设置、Glisse 底栏与专属更新',
                           )
                         : t(
-                            '24fps Performance & EE Writing Process Capture',
-                            '24fps 性能节流与 EE 写作过程全采集',
+                            '24fps Rainy Shader, Writing Capture & Silent Sync',
+                            '24fps 低耗雨雾、写作取证与静默全量同步',
                           ),
                     isMobile
                         ? t(
-                            'Eliminates droplet grid seams with smooth 24fps throttling and adds a dedicated Android APK updater without Windows branding.',
-                            '消除雨滴网格接缝并通过 24fps 节流大幅提升流畅度；专属 Android 更新通道直接匹配 APK 发布。',
+                            'Grouped iOS Settings on phones, floating Glisse capsule tab bar, 24fps seamless rain shader, and dedicated Android APK updater.',
+                            '直板手机配备 iPhone 风格分组设置页与悬浮 Glisse 液态玻璃底栏，结合 24fps 无缝雨雾与专属 Android 更新通道。',
                           )
                         : t(
-                            'Eliminates droplet grid seams at a smooth 24fps, plus EE foreground app duration tracking, silent ManageBac sync, and A4 Storyboard export.',
-                            '消除雨滴接缝并通过 24fps 节流降低 GPU 负载；支持 EE 写作前台应用时长采集、后台静默同步与故事板导出。',
+                            'Smooth 24fps seamless rain shader with translucent Settings dialog, EE foreground app duration capture, and A4 Storyboard PDF export.',
+                            '24fps 无缝雨雾结合磨砂半透明设置弹窗，支持 EE 写作前台应用时长采集与故事板导出。',
                           ),
                   ),
                   const SizedBox(height: 20),
@@ -239,21 +239,21 @@ class _PlanoraWelcomeScreenState extends State<PlanoraWelcomeScreen> {
                     Glyph.sparkles,
                     isMobile
                         ? t(
-                            'Rebuilt Planora AI & Complete ManageBac Sync',
-                            'Planora AI 重构理解与统一 ManageBac 同步',
+                            'Accurate Low-Grade Trigger & Planora AI',
+                            '低分精准判定与重构 Planora AI',
                           )
                         : t(
-                            '3-Vendor Local GPU AI & Rebuilt Chat',
-                            '本地三卡 AI 加速与重构自然语言对话',
+                            'Accurate Low-Grade Baseline & 3-Vendor GPU AI',
+                            '低分基线判定与三卡本地 AI 加速',
                           ),
                     isMobile
                         ? t(
-                            'Connect DeepSeek, OpenAI, Qwen, Kimi, or custom APIs with smart task context, Markdown tables, and official ManageBac sign-in.',
-                            '支持 DeepSeek、OpenAI、通义千问、Kimi 与自定义 API，具备任务上下文理解、表格渲染与官方统一登录。',
+                            'Baseline-seeded ManageBac ≤4 score detection without false sub-score triggers, alongside DeepSeek, OpenAI, Qwen, and Kimi support.',
+                            '首次同步建立历史成绩基线，准确识别 ManageBac ≤4 分总评，配合多模型切换与 Markdown 表格渲染。',
                           )
                         : t(
-                            'Supports NVIDIA CUDA, AMD Vulkan/ROCm, and Intel Vulkan/SYCL local acceleration alongside single-API model switching and Markdown tables.',
-                            '支持 NVIDIA/AMD/Intel 显卡加速本机离线模型，配合单 API 切模型、自主联网检索与 Markdown 表格。',
+                            'Baseline-seeded ManageBac ≤4 grade detection paired with CUDA/Vulkan/SYCL local GGUF inference and single-API model switching.',
+                            '准确识别 ManageBac ≤4 分总评并支持三卡本地 GPU 加速与单 API 切换模型。',
                           ),
                   ),
                   SizedBox(height: compact ? 22 : 30),

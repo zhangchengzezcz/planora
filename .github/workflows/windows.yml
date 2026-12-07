@@ -6,11 +6,11 @@ on:
       tag_name:
         description: 'GitHub Release tag name'
         required: true
-        default: 'windows-v2.5.7'
+        default: 'windows-v2.6.0'
       release_title:
         description: 'GitHub Release title'
         required: true
-        default: 'Planora Windows 2.5.7'
+        default: 'Planora Windows 2.6.0'
 
 permissions:
   contents: write
@@ -54,7 +54,7 @@ jobs:
         run: |
           $outDir = Join-Path $env:RUNNER_TEMP "planora-win-release"
           & windows/flutter_app/packaging/build-windows.ps1 -OutputDirectory $outDir
-          $exe = Join-Path $outDir "Planora-2.5.7-Windows-x64-Setup.exe"
+          $exe = Join-Path $outDir "Planora-2.6.0-Windows-x64-Setup.exe"
           if (-not (Test-Path $exe)) {
             throw "Missing expected Windows installer at $exe"
           }
@@ -64,26 +64,26 @@ jobs:
         shell: pwsh
         run: |
           $notes = @(
-            "# Planora Windows 2.5.7",
+            "# Planora Windows 2.6.0",
             "",
             "## 中文",
-            "- **雨雾玻璃无缝精修与 24fps 性能节流**：消除雨滴网格接缝并将背景着色器稳定为低功耗 24fps；设置弹窗开启雨雾玻璃后同步呈现磨砂半透明背景。",
-            "- **Glisse 风格高通透液态玻璃**：重构光学边缘折射、色散微高光与玻璃通透度，解决背景纹理被乳白遮盖的问题。",
+            "- **轻量化资源与显存即时释放**：压缩雨滴纹理资产体积，关闭雨雾玻璃后自动释放底层 GPU 图像资源，降低空闲内存占用。",
+            "- **全端同步 2.6.0 升级页、Glisse 高通透液态玻璃与低分精准判定**：更新应用内 2.6.0 引导亮点，优化 24fps 着色节流并避免小测原始分误触。",
             "",
             "## English",
-            "- **Seamless Rainy Fog Glass & 24fps Throttle**: Eliminates droplet grid seams, caps background rain shader ticks to 24fps, and adds translucent frosted backdrops to Settings dialogs.",
-            "- **Glisse-Style Optical Liquid Glass**: Upgraded refraction tint and chromatic edge bevel for crisp clarity over textured scenes."
+            "- **Slimmer Assets & Immediate GPU Release**: Compressed rainy droplet textures and disposes decoded Rainy Glass GPU images whenever disabled.",
+            "- **2.6.0 What's New, Glisse Liquid Glass & Grade Accuracy**: Updated upgrade notes, 24fps rainy backdrop throttle, and baseline-seeded grade detection."
           )
           $notes -join "`n" | Set-Content -Path "$env:RUNNER_TEMP\windows-notes.md" -Encoding UTF8
 
       - name: Publish Windows GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag_name || 'windows-v2.5.7' }}
-          TITLE: ${{ inputs.release_title || 'Planora Windows 2.5.7' }}
+          TAG: ${{ inputs.tag_name || 'windows-v2.6.0' }}
+          TITLE: ${{ inputs.release_title || 'Planora Windows 2.6.0' }}
         shell: pwsh
         run: |
-          $exe = Join-Path $env:RUNNER_TEMP "planora-win-release\Planora-2.5.7-Windows-x64-Setup.exe"
+          $exe = Join-Path $env:RUNNER_TEMP "planora-win-release\Planora-2.6.0-Windows-x64-Setup.exe"
           $notes = Join-Path $env:RUNNER_TEMP "windows-notes.md"
           $tag = $env:TAG
           $title = $env:TITLE

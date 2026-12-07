@@ -429,11 +429,20 @@ enum PlanoraRainyPhotoCache {
             }
         }
     }
+
+    static func evict() {
+        cache.removeAll()
+        hasPrewarmed = false
+    }
 }
 
 struct PlanoraRainyGlassBackdrop: View {
     static func prewarmAssets() {
         PlanoraRainyPhotoCache.prewarm()
+    }
+
+    static func releaseAssets() {
+        PlanoraRainyPhotoCache.evict()
     }
 
     let intensity: PlanoraRainIntensity

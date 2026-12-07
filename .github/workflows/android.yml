@@ -6,11 +6,11 @@ on:
       tag_name:
         description: 'GitHub Release tag name'
         required: true
-        default: 'android-v2.5.7'
+        default: 'android-v2.6.0'
       release_title:
         description: 'GitHub Release title'
         required: true
-        default: 'Planora Android 2.5.7'
+        default: 'Planora Android 2.6.0'
 
 permissions:
   contents: write
@@ -87,33 +87,33 @@ jobs:
           unset ANDROID_KEYSTORE_BASE64
           test -s "$ANDROID_STORE_FILE"
           cd "$GITHUB_WORKSPACE/planora_android"
-          flutter build apk --release --no-pub
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.5.7-Android.apk
-          ls -lh build/app/outputs/flutter-apk/Planora-2.5.7-Android.apk
+          flutter build apk --release --no-pub --target-platform android-arm64,android-arm
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Planora-2.6.0-Android.apk
+          ls -lh build/app/outputs/flutter-apk/Planora-2.6.0-Android.apk
 
       - name: Write Android release notes
         run: |
           cat > /tmp/android-notes.md <<'EOF'
-          # Planora Android 2.5.7
+          # Planora Android 2.6.0
 
           ## 中文
-          - **直板手机 iPhone 风格设置页**：手机小屏设置重构为 iOS 分组列表与圆角彩色图标设计并适配雨雾玻璃透明效果；平板端保持高效多标签布局。
-          - **专属 Android 软件更新通道**：修复检查更新显示 Windows 信息问题，自动匹配 `android-v*` APK 发布并支持直接跳转安装。
-          - **Glisse 悬浮液态玻璃底栏 & 24fps 雨雾玻璃**：升级高通透玻璃折射着色器、消除雨滴网格接缝，优化滚动与动画流畅度。
+          - **Android R8 瘦身减重与显存释放**：开启 R8 代码压缩与资源裁剪、精简纹理体积并移除冗余原生 ABI，大幅缩小 APK 安装包体积；关闭雨雾外观后自动销毁 GPU 纹理。
+          - **直板手机 iPhone 风格设置与悬浮 Glisse 液态玻璃底栏**：手机小屏配备 iOS 分组列表设置与悬浮高通透玻璃底栏，专属 Android OTA 更新不再误跳 Windows 弹窗。
+          - **精准低分基线与 2.6.0 升级页同步焕新**。
 
           ## English
-          - **iPhone-Aligned Phone Settings**: Rebuilt compact mobile Settings with grouped iOS-style rows and Liquid Glass backdrop support (tablets retain multi-tab layout).
-          - **Dedicated Android OTA Updater**: Fixed Android update checker previously referencing Windows; now matches `android-v*` APK releases with native Android branding.
-          - **Floating Glisse Liquid Glass Tab Bar & 24fps Rainy Shader**: Upgraded transparent glass optics and eliminated droplet grid seams for smooth mobile performance.
+          - **R8 Shrinking & GPU Texture Release**: Enabled Android R8 code/resource shrinking, compressed droplet assets, targeted mobile ABIs, and disposes Rainy Glass GPU images when off.
+          - **iPhone-Style Phone Settings & Floating Glisse Bar**: Grouped iOS Settings on phones, floating refractive 5-tab glass bar, and dedicated Android OTA updates.
+          - **Accurate Grade Baseline & Updated 2.6.0 What's New**.
           EOF
 
       - name: Publish Android GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag_name || 'android-v2.5.7' }}
-          TITLE: ${{ inputs.release_title || 'Planora Android 2.5.7' }}
+          TAG: ${{ inputs.tag_name || 'android-v2.6.0' }}
+          TITLE: ${{ inputs.release_title || 'Planora Android 2.6.0' }}
         run: |
-          APK="$GITHUB_WORKSPACE/planora_android/build/app/outputs/flutter-apk/Planora-2.5.7-Android.apk"
+          APK="$GITHUB_WORKSPACE/planora_android/build/app/outputs/flutter-apk/Planora-2.6.0-Android.apk"
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --repo "${{ github.repository }}" --clobber
           else

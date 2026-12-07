@@ -176,6 +176,10 @@ final class LocalAIModelManager {
         startInstallation(model, source: source)
     }
 
+    var hasInterruptedDownloads: Bool {
+        !(downloadDefaults?.stringArray(forKey: LocalAIDownloadPolicy.resumeKey) ?? []).isEmpty
+    }
+
     func restoreDownloads() async {
         await refreshModels()
         retryInterruptedDownloads()
