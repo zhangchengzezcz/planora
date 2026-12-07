@@ -726,7 +726,7 @@ private extension View {
 private struct MacProfileView: View {
     @Bindable var store: PlanoraStore
     @Environment(\.openSettings) private var openSettings
-    @State private var isChoosingAvatarSource = false
+    @State private var isShowingPhotosPicker = false
     @State private var isChoosingAvatarFile = false
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var avatarError: String?
@@ -735,8 +735,23 @@ private struct MacProfileView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 18) {
-                    Button {
-                        isChoosingAvatarSource = true
+                    Menu {
+                        Button(String(localized: "Choose from Photos"), systemImage: "photo.on.rectangle") {
+                            DispatchQueue.main.async {
+                                isShowingPhotosPicker = true
+                            }
+                        }
+                        Button(String(localized: "Choose Image File"), systemImage: "folder") {
+                            DispatchQueue.main.async {
+                                isChoosingAvatarFile = true
+                            }
+                        }
+                        if ProfileAvatarStorage.hasCustomAvatar {
+                            Divider()
+                            Button(String(localized: "Use Initials"), systemImage: "person.crop.circle") {
+                                removeAvatar()
+                            }
+                        }
                     } label: {
                         ProfileAvatarView(name: store.userName, size: 72)
                             .overlay(alignment: .bottomTrailing) {
@@ -746,8 +761,10 @@ private struct MacProfileView: View {
                                     .background(.regularMaterial, in: Circle())
                             }
                     }
-                    .buttonStyle(.plain)
-                    .help(String(localized: "Edit"))
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(String(localized: "Change Profile Photo"))
                     .contextMenu {
                         if ProfileAvatarStorage.hasCustomAvatar {
                             Button(String(localized: "Use Initials"), systemImage: "person.crop.circle") {
@@ -817,28 +834,12 @@ private struct MacProfileView: View {
             .padding(28)
         }
         .background(store.appearanceSettings.rainyGlass.isActiveToday ? Color.clear : Color(nsColor: .windowBackgroundColor))
-        .confirmationDialog(
-            String(localized: "Change Profile Photo"),
-            isPresented: $isChoosingAvatarSource,
-            titleVisibility: .visible
-        ) {
-            PhotosPicker(
-                selection: $selectedAvatarItem,
-                matching: .images,
-                preferredItemEncoding: .automatic
-            ) {
-                Label(String(localized: "Choose from Photos"), systemImage: "photo.on.rectangle")
-            }
-            Button(String(localized: "Choose Image File"), systemImage: "folder") {
-                isChoosingAvatarFile = true
-            }
-            if ProfileAvatarStorage.hasCustomAvatar {
-                Button(String(localized: "Use Initials"), systemImage: "person.crop.circle") {
-                    removeAvatar()
-                }
-            }
-            Button(String(localized: "Cancel"), role: .cancel) { }
-        }
+        .photosPicker(
+            isPresented: $isShowingPhotosPicker,
+            selection: $selectedAvatarItem,
+            matching: .images,
+            preferredItemEncoding: .compatible
+        )
         .fileImporter(
             isPresented: $isChoosingAvatarFile,
             allowedContentTypes: [.image],
@@ -875,7 +876,13 @@ private struct MacProfileView: View {
 
     private func updateAvatar(from item: PhotosPickerItem) async {
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
+            let data: Data?
+            if let raw = try await item.loadTransferable(type: Data.self) {
+                data = raw
+            } else {
+                data = try await item.loadTransferable(type: MacPickedAvatarFile.self)?.data
+            }
+            guard let data else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             try ProfileAvatarStorage.save(data: data)
@@ -883,6 +890,16 @@ private struct MacProfileView: View {
             avatarError = error.localizedDescription
         }
         selectedAvatarItem = nil
+    }
+}
+
+private struct MacPickedAvatarFile: Transferable {
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            Self(data: try Data(contentsOf: received.file))
+        }
     }
 }
 

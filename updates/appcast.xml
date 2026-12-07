@@ -9,6 +9,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Stable Planora updates for macOS.</description>
         <language>en</language>
         <item>
+            <title>2.5.7.1</title>
+            <pubDate>Mon, 07 Dec 2026 20:05:27 +0800</pubDate>
+            <sparkle:version>71</sparkle:version>
+            <sparkle:shortVersionString>2.5.7.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.7.1
+
+## 中文
+- **Mac 头像系统相册图库修复**：重构个人主页头像更换入口，修复从确认弹窗唤起 `PhotosPicker` 时因响应链竞争导致系统照片图库无法弹出的问题，改为原生菜单直连系统 Photos 图库并兼容 HEIC / iCloud 图片；新增系统照片图库权限说明 (`NSPhotoLibraryUsageDescription`)。
+- **包含 2.5.7 全部体验与性能升级**：雨雾玻璃精准低分判定（不再被 `3/5` 小测分误触发）、侧栏 / 设置顶栏 / 写作过程 / 浅色卡片玻璃透出、WWDC25 `GlassEffectContainer` 动画顺滑优化、24fps 着色节流与升级引导页同步焕新。
+
+## English
+- **Fixed macOS System Photos Avatar Picker**: Replaced the confirmation dialog wrapper that conflicted with `PhotosPicker` presentation on macOS; now presents a native menu directly invoking the system Photos library sheet with `FileRepresentation` fallback for HEIC/iCloud images and `NSPhotoLibraryUsageDescription`.
+- **Includes All 2.5.7 Visual & Performance Improvements**: Baseline-seeded Rainy Fog Glass trigger (eliminates false `(5)` triggers on `3/5` raw quiz points), translucent sidebar/Settings/Writing Process/Light cards, WWDC25 `GlassEffectContainer` transitions, 24fps backdrop throttling, and updated What's New page.
+]]></description>
+            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.7.1/Planora-2.5.7.1-macOS.zip" length="23611056" type="application/octet-stream" sparkle:edSignature="DA+TyJ0RVgTx2tAsM7SsNS9GoLIKp/LW43MzfOaEFo7YSlSgP4y5F3CDi6cO7AgeZ5jxk62JnTFBQt+Rbq6bBA=="/>
+        </item>
+        <item>
             <title>2.5.7</title>
             <pubDate>Sun, 06 Dec 2026 20:32:32 +0800</pubDate>
             <sparkle:version>70</sparkle:version>
@@ -59,35 +78,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   - Compacted the "Quit Planora" control in the macOS menu bar popover while preserving its dedicated obsidian glass appearance.
 ]]></description>
             <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.6/Planora-2.5.6-macOS.zip" length="23574551" type="application/octet-stream" sparkle:edSignature="tmSI0Fep5q+P9PnYBZ7qD3pMGOTb+Q9++CyroDTdmhQgYhSPCnSe3058xnwmUVGoJuC3KENcWE/7LYk++W2CDw=="/>
-        </item>
-        <item>
-            <title>2.5.5</title>
-            <pubDate>Sun, 06 Dec 2026 12:29:04 +0800</pubDate>
-            <sparkle:version>68</sparkle:version>
-            <sparkle:shortVersionString>2.5.5</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Planora 2.5.5
-
-## 中文
-- **macOS 写作过程与 AI 优化**：
-  - 修复 Mac AI 输入法上屏时的占位符重叠问题，保持权限与持久化签名（Team `TK2NMDS7ZC`）跨更新免重复授权。
-  - EE 写作过程支持按用户确认授权读取**前台应用与使用时长**并导出至故事板 PDF，同时保留键鼠活动记录。
-- **网页交互演示全新升级（区分电脑版与手机版）**：
-  - 浏览器演示页面与苹果风格产品官网分离，并在桌面端提供**「电脑版 Desktop / 手机版 Mobile」实时切换**：电脑版展示完整双栏仪表盘、侧边导航、任务分栏检查器与全屏面板；手机版采用与 iOS/Android 一致的 5 标签底部导航，同时修复移动端界面堆叠与顶部按钮遮挡问题。
-  - 交互演示新增 **Planora AI / Mini v10**（含 Markdown 表格与一键加入任务）、**EE 写作过程与前置授权提示**、ManageBac 老师原文与可开关液态玻璃材质演示。
-- **Android 移动端界面修复（独立 `planora for android/` 工程）**：
-  - 修复手机窄屏下的任务多列文字挤压堆叠、欢迎页文案平台适配、安全区底部间距及设置弹窗行宽溢出问题。
-
-## English
-- **macOS Writing Process & AI Polish**:
-  - Fixed macOS IME pre-edit placeholder overlap in Planora AI, kept persistent Team `TK2NMDS7ZC` signing for uninterrupted Screen Recording & Input Monitoring TCC permissions across updates, and added opt-in Foreground App Usage & Active Time tracking with Storyboard PDF export.
-- **Upgraded Interactive Web Demo (Desktop & Mobile Editions)**:
-  - Separated from the Apple-style product showcase (`web-demo/product/`), the live browser demo now provides distinct **Desktop Edition** (sidebar navigation, split Tasks inspector, multi-column dashboard) and **Mobile Edition** (iOS/Android-aligned 5-tab bar) views, updated with **Planora AI / Mini v10** (Markdown tables & task drafts), **EE Writing Process** (consent flow & app usage chart), ManageBac literal instructions, and a live **Liquid Glass** toggle, while fixing all mobile overlapping and stacking bugs.
-- **Android Mobile UI Fixes (`planora for android/`)**:
-  - Replaced crushed multi-column desktop task rows on phones with clean mobile task cards, made onboarding copy platform-accurate with proper SafeArea bottom clearance, and constrained narrow Settings rows/pickers to prevent overflow on 360px devices.
-]]></description>
-            <enclosure url="https://github.com/zhangchengzezcz/planora/releases/download/2.5.5/Planora-2.5.5-macOS.zip" length="22513126" type="application/octet-stream" sparkle:edSignature="he+XLI7z0lQ7O7DTW+Zu6A99T3smYZOlbseits+GqmVf1DeIdD0EUji+OwxIrY4xyzTYScVzE4mTM3IIIHOHBQ=="/>
         </item>
         <item>
             <title>1.7.8</title>
@@ -180,6 +170,6 @@ The Mac app is ad-hoc signed, without Apple Developer ID signing or notarization
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: Xw2Hw/hFOnq7ei5/zrxSJiCqCLmUcS9rCtaFqnBgG3L/kyocr4wJfIuQrSbYoqMdYwJGfpXu1wFEuHjc4pXRAg==
-length: 17115
+edSignature: 5ErphesCdazaPnGlK78HJxXGm7aDCX7SRl8H0jsSPr1Jm89dEuUBw6Zohh+G+vglSdTEh1igX45fxBZRIvlbAA==
+length: 15983
 -->

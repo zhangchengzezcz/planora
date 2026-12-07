@@ -39,6 +39,8 @@
 	<string>Copyright © 2026 Planora</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Planora uses a photo you choose from Photos to set your local profile avatar.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>
