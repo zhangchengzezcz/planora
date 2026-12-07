@@ -4,7 +4,11 @@
 -keep class io.flutter.plugin.** { *; }
 -keep class io.flutter.util.** { *; }
 -keep class io.flutter.view.** { *; }
--keep class io.flutter.embedding.** { *; }
+-keep class !io.flutter.embedding.engine.deferredcomponents.PlayStoreDeferredComponentManager**, !io.flutter.embedding.android.FlutterPlayStoreSplitApplication,io.flutter.embedding.** { *; }
+# Standalone APKs do not install deferred components from Google Play.
+-dontwarn com.google.android.play.core.splitcompat.SplitCompatApplication
+-dontwarn com.google.android.play.core.splitinstall.**
+-dontwarn com.google.android.play.core.tasks.**
 -keepclassmembers class * {
     @androidx.annotation.Keep *;
 }
