@@ -22,7 +22,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.zhangchengze.planora"
+        applicationId = "com.zhangchengze.planora.memorypreview"
         minSdk = 24
         targetSdk = maxOf(35, flutter.targetSdkVersion)
         versionCode = flutter.versionCode
@@ -41,7 +41,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

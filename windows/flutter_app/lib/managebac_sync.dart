@@ -28,6 +28,23 @@ enum ManageBacSyncPhase {
 String _tr(BuildContext context, String en, String zh) =>
     Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
 
+Future<T?> showManageBacBrowser<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  required bool barrierDismissible,
+}) {
+  if (!Platform.isAndroid) {
+    return showDialog<T>(context: context, builder: builder,
+        barrierDismissible: barrierDismissible);
+  }
+  // Do not composite the onboarding/settings screen behind a native WebView.
+  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<T>(
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+    pageBuilder: (context, _, _) => Scaffold(body: SafeArea(child: builder(context))),
+  ));
+}
+
 /// Native Mac-parity ManageBac connection & silent sync dialog.
 /// - Connect mode loads `https://signin.managebac.com/` without manual school domain entry.
 /// - Quick/Full Sync mode keeps WebView2 hidden while cookies are valid and only
@@ -388,8 +405,10 @@ class _ManageBacConnectionFlowDialogState
     _watchdog?.cancel();
     final res = await _controller!.callAsyncJavaScript(
       functionBody: _courseScript,
+      arguments: {'pageBatchSize': Platform.isAndroid ? 1 : 10},
     );
     final raw = res?.value;
+    if (!mounted || _closed) return;
     if (raw is! String) throw StateError('Unable to read courses.');
     final payload = jsonDecode(raw) as RecordData;
     _courses
@@ -913,7 +932,7 @@ class _ManageBacConnectionFlowDialogState
                   children: [
                     if (_envReady)
                       Positioned(
-                        left: _showsWebView
+                        left: Platform.isAndroid || _showsWebView
                             ? 0
                             : -(constraints.maxWidth + 4000),
                         top: 0,
@@ -1175,7 +1194,7 @@ class _ManageBacSettingsDialogState extends State<ManageBacSettingsDialog> {
 
   Future<void> _launchFlow({ManageBacSyncMode? mode}) async {
     final snapshot = ManageBacConnectionSnapshot.fromPrefs(widget.db.preferences);
-    await showDialog<bool>(
+    await showManageBacBrowser<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => ManageBacConnectionFlowDialog(
@@ -1435,7 +1454,7 @@ Future<String?> readManageBacTaskInstructions(
       ),
     );
   }
-  return showDialog<String?>(
+  return showManageBacBrowser<String?>(
     context: context,
     barrierDismissible: false,
     builder: (dialogContext) => _ManageBacInstructionReaderDialog(
@@ -1666,10 +1685,10 @@ class _ManageBacInstructionReaderDialogState
                   children: [
                     if (_envReady)
                       Positioned(
-                        left: _needsLogin ? 0 : -(constraints.maxWidth + 5000),
+                        left: Platform.isAndroid || _needsLogin ? 0 : -(constraints.maxWidth + 5000),
                         top: 0,
-                        width: _needsLogin ? constraints.maxWidth : 1024,
-                        height: _needsLogin ? constraints.maxHeight : 768,
+                        width: Platform.isAndroid || _needsLogin ? constraints.maxWidth : 1024,
+                        height: Platform.isAndroid || _needsLogin ? constraints.maxHeight : 768,
                         child: InAppWebView(
                         webViewEnvironment: _env,
                         initialUrlRequest: URLRequest(
@@ -1821,15 +1840,18 @@ readDocument(document, location.href);
 const paginationURLs = [...new Set(Array.from(document.querySelectorAll('a[href*="/student/classes/my?page="]'))
   .map(link => absolute(link.getAttribute('href')))
   .filter(url => url && new URL(url).origin === location.origin))];
-const pages = await Promise.allSettled(paginationURLs.slice(0, 10).map(async url => {
-  const response = await fetch(url, { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'text/html' } });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  return { html: await response.text(), url: response.url || url };
-}));
-for (const page of pages) {
-  if (page.status !== 'fulfilled') continue;
-  const doc = new DOMParser().parseFromString(page.value.html, 'text/html');
-  readDocument(doc, page.value.url);
+const urls = paginationURLs.slice(0, 10);
+for (let start = 0; start < urls.length; start += pageBatchSize) {
+  const pages = await Promise.allSettled(urls.slice(start, start + pageBatchSize).map(async url => {
+    const response = await fetch(url, { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'text/html' } });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return { html: await response.text(), url: response.url || url };
+  }));
+  for (const page of pages) {
+    if (page.status !== 'fulfilled') continue;
+    const doc = new DOMParser().parseFromString(page.value.html, 'text/html');
+    readDocument(doc, page.value.url);
+  }
 }
 const main = document.querySelector('main') || document.body;
 const programmeText = normalize(main?.querySelector('[class*=programme],[class*=program],[class*=year-group],[data-testid*=programme],nav[aria-label*=breadcrumb]')?.textContent)

@@ -435,6 +435,7 @@ class PlanoraOnboardingFlow extends StatefulWidget {
 class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
   int _step = 0; // 0: Features, 1: Name, 2: Curriculum, 3: Subjects
   bool _manualFocused = true;
+  bool _openingManageBac = false;
   late final TextEditingController _nameController = TextEditingController(
     text: string(widget.db.preferences, 'name'),
   );
@@ -472,22 +473,28 @@ class _PlanoraOnboardingFlowState extends State<PlanoraOnboardingFlow> {
   }
 
   Future<void> _connectManageBac() async {
-    setState(() => _manualFocused = false);
-    final completed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      builder: (_) => ManageBacConnectionFlowDialog(
-        db: widget.db,
-        syncMode: ManageBacSyncMode.full,
-        allowSkip: true,
-        onSkip: () {},
-        onWorkspaceUpdated: () {},
-      ),
-    );
-    if (completed == true && mounted) {
-      await _finishOnboarding();
-    } else if (mounted) {
-      setState(() => _manualFocused = true);
+    if (_openingManageBac) return;
+    _openingManageBac = true;
+    try {
+      setState(() => _manualFocused = false);
+      final completed = await showManageBacBrowser<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => ManageBacConnectionFlowDialog(
+          db: widget.db,
+          syncMode: ManageBacSyncMode.full,
+          allowSkip: true,
+          onSkip: () {},
+          onWorkspaceUpdated: () {},
+        ),
+      );
+      if (completed == true && mounted) {
+        await _finishOnboarding();
+      } else if (mounted) {
+        setState(() => _manualFocused = true);
+      }
+    } finally {
+      _openingManageBac = false;
     }
   }
 

@@ -1,0 +1,39 @@
+name: Android memory preview APK
+on:
+  push:
+    branches: [codex/android-memory-preview]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build isolated release-mode preview
+        run: |
+          ln -s "$GITHUB_WORKSPACE/planora for android" "$GITHUB_WORKSPACE/planora_android"
+          cd "$GITHUB_WORKSPACE/planora_android"
+          flutter pub get
+          flutter create --platforms=android --org com.zhangchengze --project-name planora /tmp/android_template
+          cp /tmp/android_template/android/gradlew android/
+          cp /tmp/android_template/android/gradle/wrapper/* android/gradle/wrapper/
+          cp /tmp/android_template/android/{settings.gradle.kts,gradle.properties} android/
+          sed -i 's/-Xmx8G/-Xmx4G/g; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=2G/g' android/gradle.properties
+          echo 'android.enableJetifier=true' >> android/gradle.properties
+          chmod +x android/gradlew
+          find "$HOME/.pub-cache/hosted" -name 'build.gradle*' -type f -exec sed -i 's/proguard-android.txt/proguard-android-optimize.txt/g' {} +
+          flutter build apk --release --no-pub --target-platform android-arm64,android-arm
+          cp build/app/outputs/flutter-apk/app-release.apk /tmp/Planora-Android-Memory-Preview.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memory-preview
+          path: /tmp/Planora-Android-Memory-Preview.apk
+          retention-days: 3
